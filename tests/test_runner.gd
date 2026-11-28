@@ -16,6 +16,11 @@ const TESTS := [
 	"test_quests_supply",
 	"test_quests_courier",
 	"test_save_roundtrip",
+	"test_building",
+	"test_campfire",
+	"test_storage",
+	"test_market_events",
+	"test_market_events_save",
 ]
 
 var _failures := 0
@@ -271,10 +276,206 @@ func test_transport() -> void:
 	check(w.is_paved(road_pt), "road tiles count as paved")
 
 
+## A buildable open tile a little way out of the first town (off-road, no trees).
+func _open_tile(w: WorldModel) -> Vector2i:
+	var c: Vector2i = w.towns[0].tile
+	for r in range(14, 40):
+		for dx in range(-r, r + 1):
+			for t in [c + Vector2i(dx, r), c + Vector2i(dx, -r)]:
+				if GameState.build_blocker("palisade", t) in ["", "You need 1 timber."] and not w.is_override(t + Vector2i.RIGHT) \
+						and w.is_walkable(t + Vector2i.RIGHT) and GameState.build_blocker("tent", t + Vector2i.RIGHT).begins_with("You need"):
+					return t
+	return Vector2i.MAX
+
+
+func test_building() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var t := _open_tile(w)
+	check(t != Vector2i.MAX, "found an open tile to build on")
+	check(GameState.build_blocker("palisade", t) != "", "can't build without materials")
+	check(GameState.build_blocker("palisade", w.towns[0].tile) != "", "can't build in a town")
+	var road_pt: Vector2i = w.roads[0].points[w.roads[0].points.size() / 2]
+	GameState.add_cargo("timber", 10)
+	check(GameState.build_blocker("palisade", road_pt) != "" or w.nearest_town(w.tile_center(road_pt)).distance < 11 * w.tile_size, "walls can't block a road")
+	check(GameState.build("palisade", t) == "", "built a palisade")
+	check(GameState.cargo_qty("timber") == 9, "palisade cost 1 timber")
+	check(GameState.build_blocker("palisade", t) != "", "can't build two things on one tile")
+	check(GameState.build("campfire", t + Vector2i.RIGHT) == "", "built a campfire next to it")
+	check(GameState.cargo_qty("timber") == 7, "campfire cost 2 timber")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.new_game(1)
+	GameState.from_save(saved)
+	check(GameState.structure_at(t).get("id", "") == "palisade", "structures survive a save")
+	check(GameState.is_lit(t + Vector2i.RIGHT), "fire still lit after load")
+	check(GameState.dismantle(t + Vector2i.RIGHT) == "", "dismantled the campfire")
+	check(GameState.cargo_qty("timber") == 8, "dismantling refunds half (1 of 2 timber)")
+	check(GameState.structure_at(t + Vector2i.RIGHT).is_empty(), "campfire gone")
+	var old := {"version": 2, "game": {"player": {"gold": 1, "transport": ""}}}
+	check(SaveSystem._migrate(old).game.structures == [], "v2 saves migrate with no structures")
+
+
+func test_campfire() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var t := _open_tile(w)
+	GameClock.set_time(20.0)  # dusk of day 1
+	GameState.add_cargo("timber", 2)
+	GameState.build("campfire", t)
+	var c := w.tile_center(t)
+	check(GameState.is_lit(t), "a new fire is lit")
+	check(not GameState.camp_at(c + Vector2(3 * w.tile_size, 0)).is_empty(), "3 tiles from the fire is safe")
+	check(GameState.camp_at(c + Vector2(8 * w.tile_size, 0)).is_empty(), "8 tiles away is not")
+	GameState.add_cargo("cloth", 3)
+	GameState.add_cargo("timber", 1)
+	var tent := t + Vector2i(2, 0)
+	check(GameState.build("tent", tent) == "", "built a tent by the fire")
+	check(GameState.rest_in_tent(tent, true) != "", "can't sleep while hunted")
+	check(GameState.rest_in_tent(tent, false).begins_with("The fire won't last"), "6 hours of fuel won't last from 20:00 to 07:00")
+	check(GameState.feed_fire(t) != "", "can't feed the fire without timber")
+	GameState.add_cargo("timber", 5)
+	check(GameState.feed_fire(t) == "", "fed the fire")
+	check(is_equal_approx(GameState.fuel_hours_left(t), 12.0), "12 hours of fuel")
+	GameState.player.health = 10.0
+	check(GameState.rest_in_tent(tent, false) == "", "slept in the tent")
+	check(is_equal_approx(GameClock.hour_f(), 7.0), "woke at 07:00")
+	check(GameState.health() == GameState.health_max(), "woke fully healed")
+	check(is_equal_approx(GameState.fuel_hours_left(t), 1.0), "the night burned 11 hours of fuel")
+	GameClock.advance(2.0)
+	check(not GameState.is_lit(t), "fire burns out")
+	check(GameState.camp_at(c).is_empty(), "a dead fire is not safe")
+	check(GameState.feed_fire(t) == "" and GameState.is_lit(t), "relit with more timber")
+	for i in 3:
+		GameState.feed_fire(t)
+	check(GameState.feed_fire(t) != "", "fuel is capped at 24 hours")
+
+
+func test_storage() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var t := _open_tile(w)
+	GameState.player.transport = "ox_wagon"  # room to haul it all
+	GameState.add_cargo("timber", 3)
+	GameState.add_cargo("tools", 1)
+	check(GameState.build("chest", t) == "", "built a chest")
+	GameState.add_cargo("stone", 15)
+	check(GameState.store(t, "stone", 10) == 10, "stored 10 stone")
+	check(GameState.cargo_qty("stone") == 5 and GameState.storage_weight(t) == 40.0, "weights moved into the chest")
+	GameState.add_cargo("timber", 20)
+	check(GameState.store(t, "timber", 9999) == 20, "stored all timber (60 weight more)")
+	GameState.add_cargo("stone", 10)
+	check(GameState.store(t, "stone", 9999) == 5, "chest stops at 120 weight")
+	check(GameState.dismantle(t) != "", "can't take down a full chest")
+	GameState.handle_death()
+	check(GameState.cargo().is_empty() and int(GameState.storage_of(t).stone) == 15, "chest contents survive death")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.new_game(1)
+	GameState.from_save(saved)
+	check(typeof(GameState.storage_of(t).stone) == TYPE_INT and int(GameState.storage_of(t).stone) == 15, "chest contents survive a save as ints")
+	check(GameState.take(t, "stone", 9999) == 15, "took all the stone back")
+	check(not GameState.storage_of(t).has("stone"), "empty entries are removed")
+
+
 func test_sfx_fallbacks() -> void:
-	for id in ["coin", "step", "swing", "hit", "hurt", "mob_die", "alert", "death", "quest_done", "quest_failed", "dawn"]:
+	for id in ["build", "dismantle", "ignite", "chest", "coin", "step", "swing", "hit", "hurt", "mob_die", "alert", "death", "quest_done", "quest_failed", "dawn"]:
 		var s := Sfx.stream_for(id)
 		check(s != null and s.get_length() > 0.02, "sound '%s' has a fallback" % id)
 	var amb: AudioStreamWAV = Sfx.synth("ambience_night")
 	check(amb.loop_mode == AudioStreamWAV.LOOP_FORWARD and is_equal_approx(amb.get_length(), 8.0), "night ambience is an 8 s loop")
 	Sfx.play("coin")  # headless: must be a harmless no-op
+
+
+func _event_for(id: String) -> Dictionary:
+	var me := GameState.market_events
+	var def := Content.get_entry("market_events", id)
+	for t in GameState.world.towns:
+		if me.events_in(t.id).is_empty() and (not def.has("town_types") or def.town_types.has(str(t.type))):
+			var goods := me._goods_for(def, GameState.markets[t.id])
+			if not goods.is_empty():
+				return {"uid": "t" + id, "id": id, "town_id": t.id, "goods": [goods[0]] if not def.get("all_goods", false) else goods,
+					"start_day": GameClock.day(), "end_day": GameClock.day() + 3}
+	return {}
+
+
+func test_market_events() -> void:
+	GameState.new_game(4242)
+	var me := GameState.market_events
+	check(not me.active.is_empty(), "a new game starts with some market events (%d)" % me.active.size())
+	var first: Array = me.active.map(func(e): return [e.id, e.town_id, e.goods])
+	GameState.new_game(4242)
+	check(GameState.market_events.active.map(func(e): return [e.id, e.town_id, e.goods]) == first, "same seed gives the same starting events")
+	me = GameState.market_events
+	for e in me.active.duplicate():
+		me.end_event(e)
+	check(me.active.is_empty(), "events can be ended")
+
+	var ev := _event_for("shortage")
+	check(not ev.is_empty(), "some town fits a shortage")
+	var m: Market = GameState.markets[ev.town_id]
+	var g: String = ev.goods[0]
+	var stock0: float = m.stock[g]
+	var price0 := m.buy_price(g)
+	me.start_event(ev)
+	check(absf(m.stock[g] - stock0 * 0.3) < 0.01, "a shortage cuts stock at once")
+	check(m.buy_price(g) > price0, "a shortage raises the price (%d -> %d)" % [price0, m.buy_price(g)])
+	check(m.consumption_now(g) > float(m.consumption[g]) * 2.0, "a shortage raises consumption")
+	check(me.effect_on(ev.town_id, g) == "dear", "the market row knows the good is in demand")
+	check(not me.is_heard(ev), "news isn't heard until you're near")
+	check(me.hear_news_at(ev.town_id).has(ev), "news is heard in the town itself")
+	check(me.hear_news_at(ev.town_id).is_empty(), "news is only heard once")
+	var far := ""
+	for t in GameState.world.towns:
+		if Vector2(t.tile).distance_to(Vector2(GameState.world.town_by_id[ev.town_id].tile)) > Content.cfg_f("market_events.news_radius_tiles", 700.0):
+			far = t.id
+	check(far != "", "some town is out of news range")
+
+	var glut := _event_for("bumper_harvest")
+	check(not glut.is_empty(), "some town fits a bumper harvest")
+	me.start_event(glut)
+	var gm: Market = GameState.markets[glut.town_id]
+	check(gm.production_now(glut.goods[0]) > float(gm.production[glut.goods[0]]) * 2.0, "a glut raises production")
+	check(me.effect_on(glut.town_id, glut.goods[0]) == "cheap", "a glut makes a good cheap")
+
+	var fest := _event_for("festival")
+	if not fest.is_empty():
+		me.start_event(fest)
+		var fm: Market = GameState.markets[fest.town_id]
+		check(fm.consumption_now(fest.goods[0]) >= float(fm.consumption[fest.goods[0]]) + 2.0, "a festival adds demand even where a good isn't usually used")
+
+	var ended: Array = []  # lambdas capture ints by value, so count in an array
+	var on_end := func(e): ended.append(e)
+	Events.market_event_ended.connect(on_end)
+	me.on_day(int(ev.end_day), Vector2.ZERO, 0)
+	check(not me.active.has(ev), "events end on their last day")
+	Events.market_event_ended.disconnect(on_end)
+	check(ended.size() >= 2, "ending emits market_event_ended")
+	check(m.modifiers.is_empty(), "modifiers are cleared when the event ends")
+
+	me.on_day(GameClock.day() + 10, Vector2.ZERO, 20)
+	check(me.active.size() <= Content.cfg_i("market_events.max_active", 6), "never more than max_active events")
+	var towns := {}
+	for e in me.active:
+		towns[e.town_id] = true
+	check(towns.size() == me.active.size(), "one event per town at a time")
+	check(me.headline(me.active[0]).find("{") < 0, "headlines are filled in: " + me.headline(me.active[0]))
+
+
+func test_market_events_save() -> void:
+	GameState.new_game(4242)
+	var me := GameState.market_events
+	for e in me.active.duplicate():
+		me.end_event(e)
+	var ev := _event_for("shortage")
+	me.start_event(ev)
+	me.hear_news_at(ev.town_id)
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.new_game(1)
+	GameState.from_save(saved)
+	me = GameState.market_events
+	check(me.active.size() == 1 and me.active[0].town_id == ev.town_id, "events restored")
+	check(me.is_heard(me.active[0]), "heard news restored")
+	var m: Market = GameState.markets[ev.town_id]
+	check(m.consumption_now(ev.goods[0]) > float(m.consumption[ev.goods[0]]), "modifiers reapplied after load")
+	check(typeof(me.active[0].end_day) == TYPE_INT, "event days are ints after load")
+	var old: Dictionary = SaveSystem._migrate({"version": 3, "game": {"player": {}}})
+	check(int(old.version) == SaveSystem.VERSION and old.game.has("market_events"), "v3 saves migrate to v4")

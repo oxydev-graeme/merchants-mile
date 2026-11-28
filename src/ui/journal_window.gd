@@ -5,6 +5,7 @@ extends Control
 signal closed
 
 var _list: VBoxContainer
+var _player_pos := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -24,7 +25,8 @@ func _ready() -> void:
 	v.add_child(UiKit.label("Esc or J closes", 12, UiKit.MUTED))
 
 
-func open() -> void:
+func open(player_pos: Vector2 = Vector2.ZERO) -> void:
+	_player_pos = player_pos
 	UiKit.clear(_list)
 	var qs := GameState.quests
 	if qs.active.is_empty():
@@ -34,6 +36,12 @@ func open() -> void:
 		var d := UiKit.label(qs.describe(q), 13, UiKit.MUTED)
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_list.add_child(d)
+	var news: Array = GameState.market_events.heard_events()
+	if not news.is_empty():
+		_list.add_child(UiKit.label("\nNews you've heard", 16, UiKit.GOLD))
+		var here := Vector2(GameState.world.tile_of(_player_pos))
+		for e in news:
+			_list.add_child(TradeWindow.news_label(e, here))
 	var st := GameState.stats
 	_list.add_child(UiKit.label("\nTrades %d · Net trading %+d gold · Quests done %d · Creatures slain %d · Times knocked out %d" % [
 		int(st.get("trades", 0)), int(st.get("profit", 0)), int(st.get("quests_done", 0)), int(st.get("kills", 0)), int(st.get("deaths", 0))], 13, UiKit.MUTED))

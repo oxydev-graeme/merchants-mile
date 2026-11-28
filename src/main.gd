@@ -3,14 +3,18 @@ extends Node2D
 ##
 ##   Main
 ##   ├─ ChunkManager (TileMapLayer terrain)
-##   ├─ Entities (y-sorted): TownNodes, Player (+Camera2D), PackFollower, Mobs
+##   ├─ Entities (y-sorted): TownNodes, StructureNodes, Player (+Camera2D), PackFollower, Mobs
+##   ├─ StructureLayer (keeps StructureNodes in sync with GameState.structures)
 ##   ├─ MobSpawner
 ##   ├─ DayNight (CanvasModulate)
-##   └─ UI CanvasLayer (always processes): Hud, TradeWindow, MapWindow, JournalWindow
+##   ├─ UI CanvasLayer (always processes): Hud, TradeWindow, MapWindow, JournalWindow, BuildWindow, StorageWindow
+##   └─ BuildMode (placement ghost; last child so it sees input before the player)
 ##
 ## Command-line options (after `--`), used for screenshots and testing:
 ##   --new (ignore the save and start a new world)  --seed=N  --hour=H  --town=I (start at the I-th town)  --offset=X,Y (tiles from there)
-##   --mobs=N (spawn N mobs nearby)  --open=trade|map|journal|notices|stable|inn
+##   --mobs=N (spawn N mobs nearby)  --open=trade|map|journal|notices|stable|inn|build|storage
+##   --build=id@dx,dy+id@dx,dy (place structures, tiles from the player, materials free)  --place=id (enter build mode)
+##   --event=id[@I] (start a market event in the start town, or the I-th town, and hear of it)
 ##   --give=good:qty,...  --transport=id  --gold=N  --shot=/abs/path.png  --frames=N (wait before shot)
 
 var world_node: ChunkManager
@@ -23,6 +27,10 @@ var hud: Hud
 var trade: TradeWindow
 var map_window: MapWindow
 var journal: JournalWindow
+var build_window: BuildWindow
+var storage_window: StorageWindow
+var build_mode: BuildMode
+var structure_layer: StructureLayer
 var _args: Dictionary = {}
 var cam: Camera2D
 
@@ -66,6 +74,10 @@ func _ready() -> void:
 	cam.position_smoothing_speed = 8.0
 	player.add_child(cam)
 
+	structure_layer = StructureLayer.new()
+	add_child(structure_layer)
+	structure_layer.setup(entities)
+
 	spawner = MobSpawner.new()
 	add_child(spawner)
 	spawner.setup(entities, player)
@@ -84,6 +96,15 @@ func _ready() -> void:
 	ui.add_child(map_window)
 	journal = JournalWindow.new()
 	ui.add_child(journal)
+	build_window = BuildWindow.new()
+	ui.add_child(build_window)
+	storage_window = StorageWindow.new()
+	ui.add_child(storage_window)
+
+	build_mode = BuildMode.new()
+	build_mode.player = player
+	add_child(build_mode)
+	build_window.picked.connect(build_mode.start)
 
 	world_node.update_center(player.global_position, true)
 	var fresh := GameState.visited.is_empty()
@@ -107,6 +128,55 @@ func _start_position() -> Vector2:
 func _process(_delta: float) -> void:
 	world_node.update_center(player.global_position)
 	_update_town_presence()
+	hud.context_prompt = build_mode.prompt() if build_mode.is_active() else _structure_prompt()
+
+
+const REACH_PX := 22.0
+
+
+func _structure_prompt() -> String:
+	if GameState.current_town_id != "":
+		return ""
+	var t := structure_layer.interactable_near(player.global_position, REACH_PX)
+	if t == Vector2i.MAX:
+		return ""
+	var d := GameState.structure_def(t)
+	if d.has("storage"):
+		return "[E] Open the chest (%d / %d)" % [roundi(GameState.storage_weight(t)), int(GameState.storage_capacity(t))]
+	if d.has("fuel_good"):
+		var fuel := str(Content.get_entry("goods", str(d.fuel_good)).get("name", "")).to_lower()
+		if GameState.is_lit(t):
+			return "[E] Feed the fire (1 %s, %.1f h left; you have %d)" % [fuel, GameState.fuel_hours_left(t), GameState.cargo_qty(str(d.fuel_good))]
+		return "[E] Relight the fire (1 %s; you have %d)" % [fuel, GameState.cargo_qty(str(d.fuel_good))]
+	if d.get("rest", false):
+		return "[E] Sleep in the tent until morning"
+	return ""
+
+
+func _interact_structure() -> bool:
+	var t := structure_layer.interactable_near(player.global_position, REACH_PX)
+	if t == Vector2i.MAX:
+		return false
+	var d := GameState.structure_def(t)
+	if d.has("storage"):
+		storage_window.open(t)
+	elif d.has("fuel_good"):
+		var was_lit := GameState.is_lit(t)
+		var why := GameState.feed_fire(t)
+		Events.message.emit(why if why != "" else ("The fire burns higher: %.1f hours of fuel." % GameState.fuel_hours_left(t) if was_lit else "The fire catches again."))
+	elif d.get("rest", false):
+		var threatened := false
+		for m in get_tree().get_nodes_in_group("mobs"):
+			if m.state == Mob.State.CHASE:
+				threatened = true
+		var why := GameState.rest_in_tent(t, threatened)
+		if why != "":
+			Events.message.emit(why)
+		else:
+			for m in get_tree().get_nodes_in_group("mobs"):
+				m.queue_free()
+			Events.message.emit("You sleep by the fire and wake rested. %s." % GameClock.time_string())
+	return true
 
 
 func _update_town_presence() -> void:
@@ -134,10 +204,14 @@ func _update_town_presence() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact") and GameState.current_town_id != "":
 		trade.open(GameState.current_town_id)
+	elif event.is_action_pressed("interact") and not build_mode.is_active() and _interact_structure():
+		pass
+	elif event.is_action_pressed("build"):
+		build_window.open()
 	elif event.is_action_pressed("map"):
 		map_window.open(player.global_position)
 	elif event.is_action_pressed("journal"):
-		journal.open()
+		journal.open(player.global_position)
 	elif event.is_action_pressed("save"):
 		SaveSystem.save_game(player.global_position)
 	elif event.is_action_pressed("mute"):
@@ -194,6 +268,32 @@ func _run_debug_args() -> void:
 	if _args.has("transport"):
 		GameState.player.transport = str(_args.transport)
 		Events.transport_changed.emit(GameState.transport_id())
+	if _args.has("build"):
+		var pt := w.tile_of(player.global_position + Vector2(0, -3))
+		for spec in str(_args.build).split("+"):
+			var parts := spec.split("@")
+			var off := parts[1].split(",") if parts.size() > 1 else PackedStringArray(["0", "1"])
+			var cost: Dictionary = Content.get_entry("structures", parts[0]).get("cost", {})
+			for g in cost:
+				GameState.add_cargo(g, int(cost[g]))
+			var why := GameState.build(parts[0], pt + Vector2i(int(off[0]), int(off[1])))
+			if why != "":
+				print("--build %s: %s" % [spec, why])
+	if _args.has("event"):
+		var parts := str(_args.event).split("@")
+		var tid: String = w.nearest_town(player.global_position).town.id if parts.size() < 2 else w.towns[int(parts[1])].id
+		var ev := {"uid": str(9000 + GameState.market_events.active.size()), "id": parts[0], "town_id": tid,
+			"goods": GameState.market_events._goods_for(Content.get_entry("market_events", parts[0]), GameState.markets[tid]),
+			"start_day": GameClock.day(), "end_day": GameClock.day() + 4}
+		if not Content.get_entry("market_events", parts[0]).get("all_goods", false):
+			ev.goods = ev.goods.slice(0, 1)
+		if ev.goods.is_empty():
+			print("--event %s: no goods fit %s" % [parts[0], tid])
+		else:
+			GameState.market_events.start_event(ev)
+			GameState.market_events.heard[ev.uid] = true
+	if _args.has("place"):
+		build_mode.start(str(_args.place))
 	cam.reset_smoothing()
 	pack.snap()
 	world_node.update_center(player.global_position, true)
@@ -219,7 +319,13 @@ func _run_debug_args() -> void:
 		"map":
 			map_window.open(player.global_position)
 		"journal":
-			journal.open()
+			journal.open(player.global_position)
+		"build":
+			build_window.open()
+		"storage":
+			var st := structure_layer.interactable_near(player.global_position, 64.0)
+			if st != Vector2i.MAX:
+				storage_window.open(st)
 	for i in 8:
 		await get_tree().process_frame
 	var img := get_viewport().get_texture().get_image()

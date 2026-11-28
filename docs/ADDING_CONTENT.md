@@ -54,6 +54,41 @@ example) shows in the test output and the Godot debugger.
   another trades the old one in at `transport.resale_fraction` (config).
 - Art: `art/sprites/<id>.png`, optional `<id>_walk.png`; else a `color`/`size` placeholder.
 
+## A structure (base building): `data/structures.json`
+```json
+{ "id": "watchtower", "name": "Watchtower", "cost": { "timber": 6, "stone": 2 },
+  "solid": true, "description": "Shown in the build menu.",
+  "color": "#7a5532", "size": [16, 28], "map_color": "#c98a4a" }
+```
+- `cost`: goods taken from cargo (validated). Dismantling refunds half, rounded down.
+- `solid`: blocks the player and mobs (one tile). `allow_on_road`: may sit on roads (campfire).
+- Behaviour comes from optional fields, any combination:
+  - `storage`: weight it holds (a chest; E opens it; survives death).
+  - `fuel_good`, `start_fuel_hours`, `hours_per_fuel`, `max_fuel_hours`: burns fuel (E feeds it).
+  - `safe_radius` (tiles, needs fuel fields): while lit, mobs stay out and don't spawn nearby.
+  - `light_radius` (px): a light that follows the fuel.
+  - `rest`: E sleeps until morning if a lit fire covers it and lasts the night.
+- `map_color`: show it on the map. Art: `art/sprites/<id>.png` (+ `<id>_out.png` for an unlit fire).
+- A new *kind* of behaviour goes in `GameState` (Structures section) and `main._interact_structure`.
+
+## A market event: `data/market_events.json`
+```json
+{ "id": "wedding", "name": "Wedding", "weight": 1, "effect": "dear",
+  "goods": ["wine", "cloth"], "all_goods": true, "town_types": ["market_city"],
+  "days": [2, 3], "cons_add": { "wine": 8, "cloth": 4 }, "stock_mult": 0.6,
+  "headline": "A lord's wedding in {town}: they want {goods}.",
+  "ended": "The wedding in {town} is over." }
+```
+- `goods`: candidates. `needs`: `used` (the town consumes it), `made` (it produces it) or `any`.
+  `all_goods: true` applies to every candidate that fits; otherwise one is picked.
+- Effects while it runs: `prod_mult`, `cons_mult` (multiply the town's rates), `cons_add`
+  (units per day, a number or `{good: n}`; works where the town normally uses none).
+  `stock_mult` hits stock once at the start.
+- `effect`: `dear` (sells high there), `cheap` (buy there) or `scarce`. UI only.
+- `weight`: how often it's picked; `town_types` limits where. `{town}`/`{goods}` fill the text.
+- Global tuning: `market_events` in config.json (daily chances, cap, news radius).
+- Try it: `tools/shot.sh wedding --event=wedding --open=notices` (or `--event=id@I` for town I).
+
 ## A biome: `data/biomes.json`
 Order matters: the first entry whose `rule` matches wins, and the last entry is the fallback.
 ```json

@@ -74,6 +74,12 @@ Static image at the listed size, transparent background, bottom-centre anchored.
 | camel | 16x16 | One-humped camel with bundles tied on, no rider |
 | hand_cart | 14x10 | Small two-wheeled wooden cart piled with sacks, handles forward, no one pulling it |
 | ox_wagon | 22x16 | Ox pulling a four-wheeled covered wagon (canvas top) |
+| campfire | 14x12 | Player-built: ring of stones around burning logs, bright flame (the game adds a light) |
+| campfire_out | 14x12 | Same ring of stones, burnt-out logs and ash, no flame (shown when the fuel runs out) |
+| tent | 22x18 | Player-built: small canvas A-frame travel tent, opening facing the camera |
+| chest | 14x12 | Player-built: iron-banded wooden storage chest, lid closed |
+| palisade | 16x20 | Player-built wall segment: sharpened upright stakes lashed together. Must join seamlessly with copies left, right, above and below (one per tile) |
+| stone_wall | 16x18 | Player-built wall segment: dry-stone wall, stacked grey stones. Same seamless-joining rule as palisade |
 
 Pack animals and carts follow behind the player (they're shown in the Stable tab at 3x too).
 

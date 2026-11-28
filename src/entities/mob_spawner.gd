@@ -1,7 +1,7 @@
 class_name MobSpawner
 extends Node
 ## Spawns mobs off-screen around the player. Rates and caps blend from day to night values
-## (config.json "mobs"). Fewer spawns near roads, none near towns or while in a town.
+## (config.json "mobs"). Fewer spawns near roads, none near towns, lit campfires, or while in a town.
 ## A mob is eligible if its "active" matches the time and its "biomes" include the spot.
 
 var entities: Node2D
@@ -45,7 +45,9 @@ func try_spawn(min_tiles: float = -1.0, max_tiles: float = -1.0) -> Mob:
 		max_tiles = Content.cfg_f("mobs.spawn_max_tiles", 24)
 	var pos := player.global_position + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(min_tiles, max_tiles) * w.tile_size
 	var t := w.tile_of(pos)
-	if not w.is_walkable(t) or w.is_override(t):
+	if not w.is_walkable(t) or w.is_override(t) or not GameState.structure_at(t).is_empty():
+		return null
+	if not GameState.camp_at(pos, 2.0).is_empty():
 		return null
 	var near := w.nearest_town(pos)
 	if not near.is_empty() and near.distance < Content.cfg_f("world.town_safe_radius", 9) * w.tile_size * 2.0:

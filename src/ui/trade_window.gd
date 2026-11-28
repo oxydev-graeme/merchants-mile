@@ -126,7 +126,10 @@ func _build_market() -> void:
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		name_box.add_child(icon)
 		var tag := ""
-		if m.is_producer(g):
+		var fx := GameState.market_events.effect_on(town_id, g)
+		if fx != "":
+			tag = {"dear": "  (in demand!)", "cheap": "  (glut!)", "scarce": "  (scarce)"}[fx]
+		elif m.is_producer(g):
 			tag = "  (made here)"
 		elif m.is_consumer(g):
 			tag = "  (wanted)"
@@ -185,6 +188,7 @@ func _build_notices() -> void:
 			_notices.add_child(_quest_row(q, "Hand in (+%d gold)" % int(q.reward_gold), func():
 				qs.turn_in(q, town_id)
 				_build_notices()))
+	_build_news()
 	_notices.add_child(UiKit.label("Notice board", 16, UiKit.GOLD))
 	var offers := qs.offers_for(town_id)
 	if offers.is_empty():
@@ -195,6 +199,33 @@ func _build_notices() -> void:
 			if why != "":
 				Events.message.emit(why)
 			_build_notices()))
+
+
+## News from the road: every market event the player has heard of, nearest first.
+func _build_news() -> void:
+	var me := GameState.market_events
+	var w := GameState.world
+	var here := Vector2(w.town_by_id[town_id].tile)
+	var news: Array = me.heard_events()
+	news.sort_custom(func(a, b): return here.distance_to(Vector2(w.town_by_id[a.town_id].tile)) < here.distance_to(Vector2(w.town_by_id[b.town_id].tile)))
+	_notices.add_child(UiKit.label("News from the road", 16, UiKit.GOLD))
+	if news.is_empty():
+		_notices.add_child(UiKit.label("No news. Word of shortages and gluts reaches towns nearby.", 14, UiKit.MUTED))
+	for e in news:
+		_notices.add_child(news_label(e, here))
+
+
+static func news_label(e: Dictionary, from_tile: Vector2) -> Label:
+	var me := GameState.market_events
+	var t: Dictionary = GameState.world.town_by_id[e.town_id]
+	var dist := int(Vector2(t.tile).distance_to(from_tile))
+	var where := "here" if dist < 1 else "%d tiles away" % dist
+	var left := me.days_left(e)
+	var when := "ends today" if left < 1 else ("about %d more day%s" % [left, "" if left == 1 else "s"])
+	var col := UiKit.GOOD if str(me.def_of(e).get("effect", "")) == "cheap" else UiKit.GOLD
+	var l := UiKit.label("%s  (%s, %s)" % [me.headline(e), where, when], 14, col)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
 
 
 func _quest_row(q: Dictionary, action: String, cb: Callable) -> Control:

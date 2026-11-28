@@ -100,3 +100,11 @@ The [4× contact sheet](contact_sheet.png) shows the merchant beside the town sp
 Drew the pack mule, one-humped camel, two-wheeled hand cart and covered ox wagon at native resolution with the original daylight palette. The Stable portraits use the standing profile so the mule's panniers, camel's hump, projecting cart handles and yoked ox are visible. Each transport has twelve walk frames. The animals alternate planted hooves, and the carts turn their wheels as their loads rise and settle by one pixel.
 
 Reviewed the [contact sheet](contact_sheet.png) at 4× and the transports beside the merchant on terrain at 3×. Spaced the cart shafts apart and darkened the camel's muzzle for contrast on sand. The updated verifier passed all 59 game PNGs, including the dimensions, palette, transparency, bottom-row contact, distinct directional poses and 4× sheet placement. Visual review used the exported frames. Godot playback remains untested.
+
+## Round 4
+
+Drew six camp sprites at native resolution with the shared daylight palette. The lit and spent fires share a stone ring. The flame sits between crossed logs, leaving the surrounding light to Godot. The travel tent has a tied-back canvas flap and a dark opening facing the camera. Two iron bands follow the curve of the chest’s closed lid.
+
+Reviewed the camp beside the merchant on grass and sand at 3×. The first stone wall read as diagonal stripes, so I redrew it with staggered courses and carried individual stones across the tile edge. I also lightened the ash behind the charred logs so their crossed shape survives at play scale.
+
+The [contact sheet](contact_sheet.png) shows each wall as a single segment and as a 3×2 block on the game’s 16-pixel grid. The updated verifier passed all 65 game PNGs and checked both blocks for gaps and correct overlap. Visual review used the exported sprites and terrain composites.

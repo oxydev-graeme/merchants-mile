@@ -6,15 +6,21 @@ extends Node
 var world: WorldModel
 var markets: Dictionary = {}       ## town_id -> Market
 var quests: QuestSystem
+var market_events: MarketEvents   ## shortages, gluts, festivals; see src/economy/market_events.gd
 var player: Dictionary = {}        ## gold, cargo {good: qty}, health, last_town, transport, pos (only in saves)
 var known_prices: Dictionary = {}  ## town_id -> {"day", "hour", "buy": {g: int}, "sell": {g: int}, "stock": {g: int}}
 var visited: Dictionary = {}       ## town_id -> true
 var current_town_id: String = ""   ## town the player is standing in, or ""
 var stats: Dictionary = {}         ## counters for fun and future achievements
+var structures: Dictionary = {}    ## tile Vector2i -> {"id", "x", "y", ["lit_until"], ["storage": {g: qty}]}
+var _fires: Array[Vector2i] = []   ## tiles of campfires (cache for the per-frame safe-zone checks)
 
 
 func _ready() -> void:
 	Events.hour_changed.connect(_on_hour)
+	Events.day_started.connect(_on_day)
+	Events.player_entered_town.connect(hear_news, CONNECT_DEFERRED)  # after "You enter"
+	Events.market_event_started.connect(_on_market_event_started)
 	# Forward game events to quest templates (QuestSystem is recreated per game, GameState isn't).
 	Events.mob_killed.connect(func(id, pos): _to_quests("mob_killed", {"mob_id": id, "position": pos}))
 	Events.player_entered_town.connect(func(tid): _to_quests("entered_town", {"town_id": tid}))
@@ -51,8 +57,12 @@ func new_game(seed_value: int = -1) -> void:
 	visited = {}
 	current_town_id = ""
 	stats = {"trades": 0, "profit": 0, "deaths": 0, "kills": 0, "quests_done": 0}
+	structures = {}
+	_fires = []
 	quests = QuestSystem.new()
 	GameClock.set_time(Content.cfg_f("time.start_hour", 8.0))
+	market_events = MarketEvents.new()
+	market_events.on_day(GameClock.day(), world.tile_center(start.tile), Content.cfg_i("market_events.start_events", 3))
 
 
 func _build_markets() -> void:
@@ -69,6 +79,33 @@ func _on_hour(_day: int, _hour: int) -> void:
 	for m in markets.values():
 		m.tick_hours(1.0)
 	quests.on_hour()
+
+
+func _on_day(day: int) -> void:
+	if world == null:
+		return
+	var near := world.town_position(str(player.get("last_town", world.towns[0].id)))
+	market_events.on_day(day, near)
+
+
+## Hear the news in a town (on entering it, or when something starts while you're there).
+func hear_news(town_id: String) -> void:
+	if world == null or market_events == null:
+		return
+	var fresh := market_events.hear_news_at(town_id)
+	if fresh.is_empty():
+		return
+	if fresh.size() <= 2:
+		for e in fresh:
+			Events.message.emit("News: " + market_events.headline(e))
+	else:
+		Events.message.emit("You hear %d pieces of news. The notice board has them." % fresh.size())
+	Events.news_heard.emit(fresh)
+
+
+func _on_market_event_started(_ev: Dictionary) -> void:
+	if current_town_id != "":
+		hear_news(current_town_id)
 
 
 # --- Player ----------------------------------------------------------------------
@@ -232,6 +269,220 @@ func sell_transport() -> String:
 	return ""
 
 
+# --- Structures (base building, data/structures.json) ------------------------------
+# One structure per tile. Built from goods in your cargo; dismantling refunds half.
+# Campfires burn fuel (lit_until is in GameClock.total_hours) and make a safe zone while lit.
+
+func structure_at(t: Vector2i) -> Dictionary:
+	return structures.get(t, {})
+
+
+func structure_def(t: Vector2i) -> Dictionary:
+	return Content.get_entry("structures", str(structure_at(t).get("id", "")))
+
+
+func can_afford_structure(id: String) -> bool:
+	var cost: Dictionary = Content.get_entry("structures", id).get("cost", {})
+	for g in cost:
+		if cargo_qty(g) < int(cost[g]):
+			return false
+	return true
+
+
+## Why `id` can't be built on tile `t`, or "" if it can (ignores the player's own position).
+func build_blocker(id: String, t: Vector2i) -> String:
+	var def := Content.get_entry("structures", id)
+	if def.is_empty():
+		return "Unknown structure."
+	if not structure_at(t).is_empty():
+		return "Something is already built there."
+	if not world.is_walkable(t):
+		return "You can't build there."
+	if world.is_override(t) and not (def.get("allow_on_road", false) and world.is_paved(t)):
+		return "Don't block the road." if world.is_paved(t) else "You can't build there."
+	var near := world.nearest_town(world.tile_center(t))
+	if not near.is_empty() and near.distance < (Content.cfg_f("world.town_safe_radius", 9.0) + 2.0) * world.tile_size:
+		return "The townsfolk won't let you build this close to town."
+	if not can_afford_structure(id):
+		return "You need %s." % cost_text(def.get("cost", {}))
+	return ""
+
+
+## Build `id` on tile `t`, paying from cargo. Returns "" or the reason it failed.
+func build(id: String, t: Vector2i) -> String:
+	var why := build_blocker(id, t)
+	if why != "":
+		return why
+	var def := Content.get_entry("structures", id)
+	var cost: Dictionary = def.get("cost", {})
+	for g in cost:
+		remove_cargo_silent(g, int(cost[g]))
+	var s := {"id": id, "x": t.x, "y": t.y}
+	if def.has("fuel_good"):
+		s.lit_until = GameClock.total_hours + float(def.get("start_fuel_hours", 0.0))
+	if def.has("storage"):
+		s.storage = {}
+	structures[t] = s
+	_index_structures()
+	stats.built = int(stats.get("built", 0)) + 1
+	Events.inventory_changed.emit()
+	Events.structure_built.emit(t)
+	return ""
+
+
+## Take a structure down, refunding half its cost (what fits in your cargo). Returns "" or why not.
+func dismantle(t: Vector2i) -> String:
+	var s := structure_at(t)
+	if s.is_empty():
+		return "There's nothing to take down."
+	if not storage_of(t).is_empty():
+		return "Empty the chest first."
+	var def := structure_def(t)
+	var cost: Dictionary = def.get("cost", {})
+	var lost := 0
+	for g in cost:
+		var back := floori(int(cost[g]) / 2.0)
+		lost += back - add_cargo(g, back)
+	structures.erase(t)
+	_index_structures()
+	Events.inventory_changed.emit()
+	Events.structure_removed.emit(t)
+	return "" if lost == 0 else "You had no room for some of the salvage."
+
+
+func cost_text(cost: Dictionary) -> String:
+	var parts: Array = []
+	for g in cost:
+		parts.append("%d %s" % [int(cost[g]), str(Content.get_entry("goods", g).get("name", g)).to_lower()])
+	return ", ".join(parts)
+
+
+# Fire ---------------------------------------------------------------------------
+
+func is_lit(t: Vector2i) -> bool:
+	return float(structure_at(t).get("lit_until", -1.0)) > GameClock.total_hours
+
+
+func fuel_hours_left(t: Vector2i) -> float:
+	return maxf(0.0, float(structure_at(t).get("lit_until", 0.0)) - GameClock.total_hours)
+
+
+## Put one unit of the fire's fuel good on it. Returns "" or why not.
+func feed_fire(t: Vector2i) -> String:
+	var def := structure_def(t)
+	if not def.has("fuel_good"):
+		return "That doesn't burn."
+	var fuel := str(def.fuel_good)
+	var per := float(def.get("hours_per_fuel", 6.0))
+	if fuel_hours_left(t) + per > float(def.get("max_fuel_hours", 24.0)) + 0.01:
+		return "The fire is already well stocked."
+	if cargo_qty(fuel) < 1:
+		return "You have no %s to burn." % str(Content.get_entry("goods", fuel).get("name", fuel)).to_lower()
+	remove_cargo(fuel, 1)
+	structures[t].lit_until = maxf(GameClock.total_hours, float(structures[t].get("lit_until", 0.0))) + per
+	Events.fire_fed.emit(t)
+	return ""
+
+
+## The lit fire whose safe zone covers `pos` (radius scaled by `margin`):
+## {"tile", "center", "radius"} or {}. Creatures stay out, spawns don't happen.
+func camp_at(pos: Vector2, margin: float = 1.0) -> Dictionary:
+	for t in _fires:
+		if not is_lit(t):
+			continue
+		var r := float(Content.get_entry("structures", str(structures[t].id)).get("safe_radius", 0.0)) * world.tile_size * margin
+		var c := world.tile_center(t)
+		if pos.distance_to(c) < r:
+			return {"tile": t, "center": c, "radius": r}
+	return {}
+
+
+func _index_structures() -> void:
+	_fires.clear()
+	for t in structures:
+		if Content.get_entry("structures", str(structures[t].id)).has("safe_radius"):
+			_fires.append(t)
+
+
+# Rest ---------------------------------------------------------------------------
+
+## Game hours from now until the next wake-up time.
+func hours_until_wake() -> float:
+	var diff := fposmod(Content.cfg_f("time.wake_hour", 7.0) - GameClock.hour_f(), 24.0)
+	return 24.0 if diff < 0.01 else diff
+
+
+## Sleep in a tent until morning. Needs a lit fire covering the tent that lasts the night.
+## `threatened` = a creature is chasing you. Returns "" or why not.
+func rest_in_tent(t: Vector2i, threatened: bool) -> String:
+	if not structure_def(t).get("rest", false):
+		return "You can't sleep there."
+	if threatened:
+		return "You can't sleep with something hunting you."
+	var camp := camp_at(world.tile_center(t))
+	if camp.is_empty():
+		return "It's too dangerous to sleep without a fire nearby."
+	var need := hours_until_wake()
+	if fuel_hours_left(camp.tile) < need:
+		return "The fire won't last until morning. It needs %d more hours of fuel." % ceili(need - fuel_hours_left(camp.tile))
+	GameClock.skip_to_hour(Content.cfg_f("time.wake_hour", 7.0))
+	heal(9999)
+	stats.nights_camped = int(stats.get("nights_camped", 0)) + 1
+	return ""
+
+
+# Storage ------------------------------------------------------------------------
+
+func storage_of(t: Vector2i) -> Dictionary:
+	return structure_at(t).get("storage", {})
+
+
+func storage_capacity(t: Vector2i) -> float:
+	return float(structure_def(t).get("storage", 0.0))
+
+
+func storage_weight(t: Vector2i) -> float:
+	var w := 0.0
+	var st := storage_of(t)
+	for g in st:
+		w += float(Content.get_entry("goods", g).get("weight", 1.0)) * int(st[g])
+	return w
+
+
+## Move up to qty units of a good from cargo into a chest. Returns how many moved.
+func store(t: Vector2i, g: String, qty: int) -> int:
+	if not structure_at(t).has("storage"):
+		return 0
+	var wt := float(Content.get_entry("goods", g).get("weight", 1.0))
+	var room := storage_capacity(t) - storage_weight(t)
+	var n := mini(qty, cargo_qty(g))
+	if wt > 0.0:
+		n = mini(n, floori((room + 0.0001) / wt))
+	if n <= 0:
+		return 0
+	remove_cargo_silent(g, n)
+	var st: Dictionary = structures[t].storage
+	st[g] = int(st.get(g, 0)) + n
+	Events.inventory_changed.emit()
+	Events.storage_changed.emit(t)
+	return n
+
+
+## Move up to qty units of a good from a chest into cargo. Returns how many moved.
+func take(t: Vector2i, g: String, qty: int) -> int:
+	var st := storage_of(t)
+	var n := add_cargo(g, mini(qty, int(st.get(g, 0))))
+	if n <= 0:
+		return 0
+	var left := int(st[g]) - n
+	if left <= 0:
+		st.erase(g)
+	else:
+		st[g] = left
+	Events.storage_changed.emit(t)
+	return n
+
+
 # --- Trading ---------------------------------------------------------------------
 
 ## Buy up to qty units one at a time (price rises as stock falls). Returns units bought.
@@ -333,6 +584,8 @@ func to_save() -> Dictionary:
 		"visited": visited.duplicate(),
 		"quests": quests.to_save(),
 		"stats": stats.duplicate(),
+		"structures": structures.values().map(func(x): return x.duplicate(true)),
+		"market_events": market_events.to_save(),
 	}
 
 
@@ -356,5 +609,23 @@ func from_save(d: Dictionary) -> void:
 	visited = d.get("visited", {})
 	stats = d.get("stats", {})
 	current_town_id = ""
+	structures = {}
+	for e in d.get("structures", []):
+		if typeof(e) != TYPE_DICTIONARY or not Content.has("structures", str(e.get("id", ""))):
+			continue
+		var t := Vector2i(int(e.get("x", 0)), int(e.get("y", 0)))
+		var s := {"id": str(e.id), "x": t.x, "y": t.y}
+		if e.has("lit_until"):
+			s.lit_until = float(e.lit_until)
+		if e.has("storage"):
+			var st := {}
+			for g in e.storage:  # JSON numbers come back as floats
+				if Content.has("goods", g):
+					st[g] = int(e.storage[g])
+			s.storage = st
+		structures[t] = s
+	_index_structures()
 	quests = QuestSystem.new()
 	quests.from_save(d.get("quests", {}))
+	market_events = MarketEvents.new()
+	market_events.from_save(d.get("market_events", {}))

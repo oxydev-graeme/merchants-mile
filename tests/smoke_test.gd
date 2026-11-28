@@ -25,6 +25,10 @@ func _ready() -> void:
 	var w := GameState.world
 	check(main.world_node.loaded_count() >= 49, "chunks loaded around player (%d)" % main.world_node.loaded_count())
 	check(GameState.current_town_id != "", "player starts inside a town")
+	var here := Vector2(w.town_by_id[GameState.current_town_id].tile)
+	var unheard := GameState.market_events.active.filter(func(e):
+		return Vector2(w.town_by_id[e.town_id].tile).distance_to(here) <= Content.cfg_f("market_events.news_radius_tiles", 700.0) and not GameState.market_events.is_heard(e))
+	check(unheard.is_empty(), "news from nearby towns is heard on arrival (%d of %d unheard)" % [unheard.size(), GameState.market_events.active.size()])
 
 	# Night on the open road: mobs should appear.
 	GameClock.set_time(23.0)
@@ -71,6 +75,43 @@ func _ready() -> void:
 	GameState.player.transport = ""
 	Events.transport_changed.emit("")
 	check(not main.pack.visible, "pack animal hidden on foot")
+
+	# Base building: a fire out in the wild keeps a mob out; a palisade is solid.
+	GameClock.set_time(GameClock.total_hours + GameState.hours_until_wake() + 15.0)  # 22:00
+	for m in get_tree().get_nodes_in_group("mobs"):
+		m.queue_free()
+	player.global_position += Vector2(0, 10 * w.tile_size)
+	await _frames(2)
+	var pt := w.tile_of(player.global_position)
+	var fire := Vector2i.MAX
+	for r in range(1, 6):
+		for d in [Vector2i(r, 0), Vector2i(-r, 0), Vector2i(0, r), Vector2i(0, -r)]:
+			if fire == Vector2i.MAX and GameState.build_blocker("campfire", pt + d).begins_with("You need"):
+				fire = pt + d
+	check(fire != Vector2i.MAX, "found a tile for a campfire")
+	GameState.add_cargo("timber", 2)
+	GameState.build("campfire", fire)
+	await _frames(2)
+	check(main.structure_layer.node_count() == 1, "structure node created")
+	player.global_position = w.tile_center(fire) + Vector2(0, 20)
+	var mob: Mob = null
+	for i in 200:
+		mob = main.spawner.try_spawn(2.0, 2.5)
+		if mob:
+			break
+	check(mob == null, "nothing spawns beside a lit fire")
+	var spot := w.tile_center(fire) + Vector2(40, 0)
+	mob = Mob.new()
+	mob.setup("wolf")
+	mob.position = spot
+	main.entities.add_child(mob)
+	await _seconds(1.0)
+	check(mob.global_position.distance_to(w.tile_center(fire)) > 80.0, "a wolf is driven out of the firelight (%.0f px)" % mob.global_position.distance_to(w.tile_center(fire)))
+	check(GameState.health() == GameState.health_max(), "safe by the fire")
+	mob.queue_free()
+	GameState.dismantle(fire)
+	await _frames(2)
+	check(main.structure_layer.node_count() == 0, "structure node removed")
 
 	# Save and load round trip through the real scene.
 	GameState.add_gold(123)

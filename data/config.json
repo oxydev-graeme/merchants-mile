@@ -36,6 +36,7 @@
     "health_max": 100,
     "health_regen": 0.5,
     "health_regen_town": 5,
+    "health_regen_camp": 2,
     "cargo_capacity": 60,
     "start_gold": 200,
     "attack_damage": 10,
@@ -66,5 +67,7 @@
   },
   "audio": { "enabled": true, "sfx_db": -6, "ambience_db": -16, "step_interval": 0.32 },
   "transport": { "resale_fraction": 0.5 },
-  "quests": { "offers_per_town": 2 }
+  "quests": { "offers_per_town": 2 },
+  "market_events": { "daily_chances": [0.8, 0.4], "max_active": 6, "start_events": 3,
+    "news_radius_tiles": 700, "near_player_weight": 3 }
 }

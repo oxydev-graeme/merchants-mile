@@ -18,10 +18,11 @@ src/
                  tile_palette (TileSet from data), lights, ui_kit
   world/         world_model (pure data), world_gen (stages), chunk_manager (streams tiles),
                  map_renderer, day_night, town_node
-  economy/       market.gd (per-town supply/demand pricing)
+  economy/       market.gd (per-town supply/demand pricing), market_events.gd (shortages, gluts, news)
   entities/      player, mob, mob_spawner, sprite_animator, pack_follower
+  building/      structure_node (view), structure_layer (syncs nodes), build_mode (placement)
   quests/        quest_system, quest_template (base class), templates/*.gd
-  ui/            hud, trade_window, map_window, journal_window
+  ui/            hud, trade_window, map_window, journal_window, build_window, storage_window
 tests/           test_runner (unit), smoke_test (real scene, simulated play)
 audio/           optional sound files found by convention     -> docs/AUDIO.md
 tools/           test.sh, shot.sh, world_preview, sound_preview, codex/ (art prompts, logs, results)
@@ -63,6 +64,18 @@ from town type + seed, so tuning `town_types.json` affects existing saves.
 The player only **knows** prices they have seen (`GameState.known_prices`, recorded on visiting
 a market or trading); the map and "Best known elsewhere" use that.
 
+## Market events (src/economy/market_events.gd)
+`data/market_events.json`. `GameState.market_events` (a `MarketEvents`, recreated per game like
+`QuestSystem`) holds the running events as plain Dictionaries and which ones the player has
+heard of. On `Events.day_started` it ends expired events and rolls new ones (seeded by world
+seed + day; towns near the player's last town are favoured). Starting one scales the town's
+stock once; while running, `apply_modifiers()` gives each affected Market a modifier
+(`prod_mult`, `cons_mult`, `cons_add`) that `Market.tick_hours` uses via `production_now` /
+`consumption_now`. Modifiers aren't saved; they're rebuilt from the events on load.
+News: `GameState.hear_news(town)` runs on entering a town (deferred, so it logs after "You
+enter") and when an event starts while you're in one; it marks events within
+`news_radius_tiles` as heard. The notice board, journal, map (rings) and market rows show them.
+
 ## Danger and combat
 - `GameClock.darkness()` 0..1 drives the CanvasModulate tint, lantern and lamp energy, mob
   sight range and spawn rate/cap.
@@ -81,6 +94,20 @@ window; which town types sell what is `sold_by`. Buying trades the old one in at
 `transport.resale_fraction`. Death keeps the transport. `PackFollower` is the visual only: it
 walks the player's recent trail at a fixed gap and redraws on `Events.transport_changed`.
 
+## Base building
+`data/structures.json`. State: `GameState.structures` (tile Vector2i -> {id, x, y, lit_until?,
+storage?}), saved as a list (save v3). One structure per tile; costs come out of cargo.
+`build_blocker` holds the rules (walkable, no objects, not on roads unless `allow_on_road`, not
+within town radius + 2, affordable); `BuildMode.placement_blocker` adds "not on the player".
+`StructureLayer` keeps a `StructureNode` per entry inside the y-sorted Entities node (solid ones
+get a 16x16 StaticBody on layer 1, so player and mobs collide). Campfires: `lit_until` is in
+`GameClock.total_hours`, so fuel burns while you sleep or travel. `GameState.camp_at(pos)` is the
+fire safe zone: mobs are pushed out of it (like towns), the spawner skips 2x its radius, mobs
+give up the chase on a player inside it, and health regenerates faster. Tents skip to morning
+only if a lit fire covers them with enough fuel. Chests survive death (a bank for cargo).
+Input: B opens BuildWindow, picking an entry starts BuildMode (Space/click place, X take down,
+B/Esc stop; the player can't attack meanwhile). E near a structure uses it (main.gd).
+
 ## Audio
 `Sfx` autoload, see docs/AUDIO.md. It listens on `Events` for game sounds (trade, hurt, mob
 alert/hit/kill, quests, dawn); the player calls `Sfx.play` for steps and swings. Playback is
@@ -95,7 +122,7 @@ plain Dictionary (saves as JSON). Behaviour comes from a `QuestTemplate` script 
 
 ## Saving
 `user://save_1.json`: seed, player (incl. position), market stock, known prices, visited towns,
-active quests, stats and clock. F5 saves, F9 loads, autosave on entering a town, continue on
+active quests, stats, structures, market events and clock (save v4). F5 saves, F9 loads, autosave on entering a town, continue on
 launch. Bump `SaveSystem.VERSION` and add to `_migrate()` when the format changes.
 
 ## Art
@@ -109,10 +136,10 @@ project in the editor once so PNGs are imported.
 |---|---|
 | New town type, good, mob, biome, tile | data only, see ADDING_CONTENT.md |
 | New quest type | `src/quests/templates/*.gd` + `quests.json` |
-| Base building | `ChunkManager.object_layer` + a `player_structures` dict in GameState (save it), placement UI; mobs already collide with layer 1 |
+| New structure | data only (`structures.json`); a new behaviour = GameState Structures section + `main._interact_structure` |
 | Gear and affixes | new `data/items.json` + `affixes.json`, inventory in GameState.player, hooks in Player.attack/take_damage |
 | Town services (smith, stable) | another tab in TradeWindow |
 | NPCs walking around towns | child nodes of TownNode |
 | World features (ruins, dungeons) | a new stage in `WorldGen.generate` + overrides/objects |
-| Events (shortages, festivals) | a system on `Events.day_started` that edits Market.production |
+| Market events (shortages, festivals) | data only (`market_events.json`); a new kind of effect = `MarketEvents.apply_modifiers` + `Market.add_modifier` |
 | Controller support | `Controls.BINDINGS` (add joypad events) |

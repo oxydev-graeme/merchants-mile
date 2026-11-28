@@ -16,6 +16,9 @@ var stock: Dictionary = {}
 var production: Dictionary = {}
 var consumption: Dictionary = {}
 var target: Dictionary = {}
+## Temporary modifiers from market events (see MarketEvents). Not saved: rebuilt from the
+## active events on load. good -> {"prod_mult", "cons_mult", "cons_add"}.
+var modifiers: Dictionary = {}
 
 
 static func create(town: Dictionary, rng: RandomNumberGenerator) -> Market:
@@ -46,12 +49,39 @@ func equilibrium_stock(g: String) -> float:
 	return maxf(0.0, target[g] + (production[g] - consumption[g]) / drift)
 
 
+## Production per day including event modifiers.
+func production_now(g: String) -> float:
+	var mo: Dictionary = modifiers.get(g, {})
+	return float(production.get(g, 0.0)) * float(mo.get("prod_mult", 1.0))
+
+
+## Consumption per day including event modifiers.
+func consumption_now(g: String) -> float:
+	var mo: Dictionary = modifiers.get(g, {})
+	return float(consumption.get(g, 0.0)) * float(mo.get("cons_mult", 1.0)) + float(mo.get("cons_add", 0.0))
+
+
+## Stack an event's effect on one good (multipliers multiply, additions add).
+func add_modifier(g: String, prod_mult: float, cons_mult: float, cons_add: float) -> void:
+	if not stock.has(g):
+		return
+	var mo: Dictionary = modifiers.get(g, {"prod_mult": 1.0, "cons_mult": 1.0, "cons_add": 0.0})
+	mo.prod_mult = float(mo.prod_mult) * prod_mult
+	mo.cons_mult = float(mo.cons_mult) * cons_mult
+	mo.cons_add = float(mo.cons_add) + cons_add
+	modifiers[g] = mo
+
+
+func clear_modifiers() -> void:
+	modifiers = {}
+
+
 func tick_hours(hours: float) -> void:
 	var drift := Content.cfg_f("economy.drift_per_day", 0.25)
 	var d := hours / 24.0
 	for g in stock:
 		var s: float = stock[g]
-		s += (production[g] - consumption[g]) * d + (target[g] - s) * drift * d
+		s += (production_now(g) - consumption_now(g)) * d + (target[g] - s) * drift * d
 		stock[g] = maxf(0.0, s)
 
 

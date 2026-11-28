@@ -4,7 +4,7 @@ extends Node
 ## save format changes, so old saves keep loading.
 
 var save_path := "user://save_1.json"  ## tests point this elsewhere
-const VERSION := 2
+const VERSION := 4
 
 
 func has_save() -> bool:
@@ -53,5 +53,11 @@ func _migrate(data: Dictionary) -> Dictionary:
 	if v < 2:  # v2: pack animals and carts
 		data.game.player["transport"] = ""
 		v = 2
+	if v < 3:  # v3: base building
+		data.game["structures"] = []
+		v = 3
+	if v < 4:  # v4: market events (shortages, gluts, festivals)
+		data.game["market_events"] = {}
+		v = 4
 	data.version = v
 	return data

@@ -3,7 +3,7 @@ import sys
 sys.dont_write_bytecode = True
 from atelier import *
 from PIL import ImageFont
-import terrain, travellers, settlement, goods, transports
+import terrain, travellers, settlement, goods, transports, camp
 
 def palette():
     swatch=blank(len(PIGMENTS),1)
@@ -16,7 +16,7 @@ def palette():
 
 def sheet():
     W=1264
-    im=blank(W,1960,'W')
+    im=blank(W,2224,'W')
     pen=ImageDraw.Draw(im)
     pen.fontmode='1'
     def font(name,sz):
@@ -87,6 +87,20 @@ def sheet():
         display('sprites',name+'_walk',center,1660,True)
         txt(center,1920,name,small,'D','mt')
         txt(center,1937,name+'_walk',small,'R','mt')
+    section(1970,'Built camp','WALL SAMPLES   /   3 × 2 TILES ON A 16 PX GRID')
+    for i,name in enumerate(('campfire', 'campfire_out', 'tent', 'chest')):
+        x=28+i*125
+        rect(im,(x,2018,x+121,2169),'I')
+        display('sprites',name,x+61,2158,True,True)
+        txt(x+61,2181,name,small,'D','mt')
+    for i,name in enumerate(('palisade', 'stone_wall')):
+        x=528+i*354
+        rect(im,(x,2018,x+350,2169),'I')
+        display('sprites',name,x+53,2164,True,True)
+        for row in range(2):
+            for col in range(3):
+                display('sprites',name,x+123+64*col,2100+64*row,bottom=True)
+        txt(x+175,2181,name,small,'D','mt')
     return im
 
 if __name__=='__main__':
@@ -94,6 +108,7 @@ if __name__=='__main__':
     settlement.build()
     travellers.build()
     transports.build()
+    camp.build()
     goods.build()
     palette()
     save(sheet(),'','contact_sheet')

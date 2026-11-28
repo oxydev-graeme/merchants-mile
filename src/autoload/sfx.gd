@@ -9,7 +9,7 @@ const AUDIO_DIR := "res://audio/"
 const RATE := 22050
 const POOL_SIZE := 12
 ## Sounds that must not stack up: id -> minimum seconds between plays.
-const COOLDOWN := {"alert": 3.0, "hurt": 0.25, "step": 0.08, "coin": 0.06}
+const COOLDOWN := {"alert": 3.0, "hurt": 0.25, "step": 0.08, "coin": 0.06, "chest": 0.08}
 
 var muted := false
 var _streams: Dictionary = {}   ## id -> AudioStream (loaded or synthesised)
@@ -41,6 +41,10 @@ func _ready() -> void:
 	Events.quest_completed.connect(func(_q): play("quest_done"))
 	Events.quest_failed.connect(func(_q, _r): play("quest_failed"))
 	Events.phase_changed.connect(_on_phase_changed)
+	Events.structure_built.connect(func(t): play("ignite" if GameState.structure_def(t).has("fuel_good") else "build"))
+	Events.structure_removed.connect(func(_t): play("dismantle"))
+	Events.fire_fed.connect(func(_t): play("ignite", -3.0))
+	Events.storage_changed.connect(func(_t): play("chest", -4.0))
 	_amb_day = _ambience_player("ambience_day")
 	_amb_night = _ambience_player("ambience_night")
 
@@ -161,6 +165,14 @@ func synth(id: String) -> AudioStreamWAV:
 			buf = _tones([[392.0, 0.0, 0.3], [311.1, 0.15, 0.5]], 0.35, true)
 		"dawn":
 			buf = _tones([[880.0, 0.0, 1.2], [1318.5, 0.25, 1.2]], 0.18)
+		"build":  # a mallet on a stake: low thunk plus a woody knock
+			buf = _mix(_sweep(140.0, 70.0, 0.14, 0.55, false), _noise(rng, 0.06, 0.35, 1800.0))
+		"dismantle":  # wood coming apart: two knocks and a scrape
+			buf = _mix(_mix(_noise(rng, 0.05, 0.3, 1500.0), _tones([[180.0, 0.08, 0.1]], 0.3)), _whoosh(rng, 0.22))
+		"ignite":  # a whump of flame, then crackle
+			buf = _mix(_whoosh(rng, 0.3), _noise(rng, 0.45, 0.18, 4000.0))
+		"chest":  # a lid knock
+			buf = _mix(_tones([[220.0, 0.0, 0.08]], 0.25), _noise(rng, 0.04, 0.2, 1200.0))
 		"ambience_day":
 			buf = _ambience(rng, false)
 			loop = true

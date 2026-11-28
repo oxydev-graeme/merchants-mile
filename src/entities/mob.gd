@@ -3,7 +3,7 @@ extends CharacterBody2D
 ## A hostile creature defined in data/mobs.json. Simple state machine:
 ##   WANDER -> (player within sight) -> CHASE -> (out of sight*1.3 for give_up_seconds,
 ##   or player safe in town) -> WANDER.
-## Mobs never enter town safe zones. "night" mobs fade away at dawn. Combat is optional by
+## Mobs never enter town safe zones or the circle of a lit campfire. "night" mobs fade away at dawn. Combat is optional by
 ## design: the player out-sprints most mobs and they give up once they lose you.
 
 enum State { WANDER, CHASE }
@@ -57,7 +57,7 @@ func _physics_process(delta: float) -> void:
 	var to_player := _player.global_position - global_position
 	var dist := to_player.length()
 	var sight := lerpf(float(def.get("sight_day", 60)), float(def.get("sight_night", 100)), dark)
-	var safe := GameState.current_town_id != ""
+	var safe := GameState.current_town_id != "" or not GameState.camp_at(_player.global_position).is_empty()
 	var speed := float(def.get("speed", 50))
 	_attack_cd -= delta
 
@@ -92,6 +92,10 @@ func _physics_process(delta: float) -> void:
 		var tpos := GameState.world.tile_center(near.town.tile)
 		if near.distance < safe_r * 1.1:
 			velocity = (global_position - tpos).normalized() * speed
+	# ...and out of the light of a lit campfire.
+	var camp := GameState.camp_at(global_position, 1.1)
+	if not camp.is_empty():
+		velocity = (global_position - camp.center).normalized() * speed
 
 	velocity += _knockback
 	_knockback = _knockback.move_toward(Vector2.ZERO, 900.0 * delta)

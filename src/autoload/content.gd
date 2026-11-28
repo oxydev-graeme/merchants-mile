@@ -7,7 +7,7 @@ extends Node
 ## See docs/ADDING_CONTENT.md.
 
 const DATA_DIR := "res://data/"
-const COLLECTIONS: Array[String] = ["tiles", "biomes", "goods", "town_types", "mobs", "quests", "visuals", "transports"]
+const COLLECTIONS: Array[String] = ["tiles", "biomes", "goods", "town_types", "mobs", "quests", "visuals", "transports", "structures", "market_events"]
 const SINGLES: Array[String] = ["config", "names"]
 const REQUIRED_TILES: Array[String] = ["road", "bridge", "town_floor"]
 
@@ -167,6 +167,32 @@ func _validate() -> void:
 			_ref(owner + " sold_by", "town_types", str(tt))
 		if float(tr.get("capacity", 0)) <= 0.0 or int(tr.get("price", 0)) <= 0:
 			errors.append(owner + ": needs a positive capacity and price")
+	for st in all("structures"):
+		var owner := "structure '%s'" % st.id
+		if typeof(st.get("cost", {})) != TYPE_DICTIONARY or st.get("cost", {}).is_empty():
+			errors.append(owner + ": needs a cost {good: qty}")
+		for g in st.get("cost", {}):
+			_ref(owner + " cost", "goods", str(g))
+		if st.has("fuel_good"):
+			_ref(owner + " fuel_good", "goods", str(st.fuel_good))
+		if st.has("storage") and float(st.storage) <= 0.0:
+			errors.append(owner + ": storage must be positive")
+	for ev in all("market_events"):
+		var owner := "market event '%s'" % ev.id
+		for g in ev.get("goods", []):
+			_ref(owner + " goods", "goods", str(g))
+		for tt in ev.get("town_types", []):
+			_ref(owner + " town_types", "town_types", str(tt))
+		if not ["dear", "cheap", "scarce"].has(str(ev.get("effect", ""))):
+			errors.append(owner + ": 'effect' must be dear, cheap or scarce")
+		if not ["any", "used", "made"].has(str(ev.get("needs", "any"))):
+			errors.append(owner + ": 'needs' must be any, used or made")
+		var add: Variant = ev.get("cons_add", 0)
+		if typeof(add) == TYPE_DICTIONARY:
+			for g in add:
+				_ref(owner + " cons_add", "goods", str(g))
+		if typeof(ev.get("days", [])) != TYPE_ARRAY or ev.get("days", []).is_empty():
+			errors.append(owner + ": needs 'days': [min, max]")
 	for q in all("quests"):
 		var path := str(q.get("script", ""))
 		if not ResourceLoader.exists(path):

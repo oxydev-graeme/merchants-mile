@@ -48,3 +48,31 @@ Newest at the bottom. Design rationale and game pillars are in the Obsidian note
 - **Sound is synthesised until real files exist**, the same placeholder-first rule as art.
   Ambience cross-fades with `GameClock.darkness()`. A mob alert sting tells you you've been seen.
 - **Prompt moved under the player** (it overlapped the message log).
+
+## 2026-11-28 (session 3): base building (by Claude, revisit freely)
+- **Structures are nodes, not tiles.** One per tile, y-sorted with entities so the player walks
+  behind a tent. The object tile layer stays purely generated (simpler to reason about).
+- **Materials are trade goods** (timber, stone, cloth, tools) from your cargo, so building
+  feeds the trade loop: you haul timber out to where you want a camp.
+- **Campfires burn fuel** (6 h per timber, 24 h cap). A permanent safe zone for 2 timber would
+  make nights trivial; fuel makes a camp an ongoing cost and a reason to carry timber.
+- **Tents need a fire that lasts the night**, and not while something is chasing you. The inn
+  stays the cheap option; a camp is for where there's no town.
+- **Chests survive death.** They're a bank for cargo, which makes a halfway depot between
+  two towns a real strategy.
+- **No building within town radius + 2 tiles; walls can't go on roads** (campfires can).
+- **Dismantling refunds half.** Building is a commitment but not a trap.
+- **Building is real-time** (only the menu pauses), so building at dusk is a risk.
+
+## 2026-11-28 (session 4): market events (by Claude, revisit freely)
+- **Events change rates, not prices.** A shortage multiplies consumption and cuts stock once;
+  the normal supply/demand maths does the rest, so your own selling still pushes the price down
+  and the town recovers gradually after the event ends (drift), not with a snap.
+- **News travels.** You only hear of an event in a town within `news_radius_tiles` (700, a few
+  neighbours). Knowing about a festival two towns over is the advantage; the far side of the map
+  stays a gamble. Your own town's events are always visible in its market.
+- **Events favour towns near the player** (3x weight within twice the news radius), otherwise
+  most of them would happen where you'll never go.
+- **One event per town, at most 6 at once, 3 at the start of a game**, so day 1 already has
+  something to chase. Rolls are seeded by world seed + day, so a reload doesn't reroll them.
+- **Effects are tagged dear / cheap / scarce** for the UI only (market row tag, map ring colour).

@@ -9,6 +9,7 @@ var facing := Vector2.DOWN
 var stamina: float
 var exhausted := false
 var knockback := Vector2.ZERO
+var can_attack := true  ## false while placing structures (Space/click builds instead)
 var _attack_cd := 0.0
 var _invuln := 0.0
 var _step_t := 0.0
@@ -69,13 +70,17 @@ func _physics_process(delta: float) -> void:
 	_attack_cd -= delta
 	_invuln -= delta
 	_sprite.modulate.a = 0.5 if _invuln > 0.0 and int(_invuln * 20.0) % 2 == 0 else 1.0
-	var regen := Content.cfg_f("player.health_regen_town", 5.0) if GameState.current_town_id != "" else Content.cfg_f("player.health_regen", 0.5)
+	var regen := Content.cfg_f("player.health_regen", 0.5)
+	if GameState.current_town_id != "":
+		regen = Content.cfg_f("player.health_regen_town", 5.0)
+	elif not GameState.camp_at(global_position).is_empty():
+		regen = Content.cfg_f("player.health_regen_camp", 2.0)
 	GameState.heal(regen * delta)
 	_lantern.energy = GameClock.darkness() * 1.2
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("attack"):
+	if event.is_action_pressed("attack") and can_attack:
 		attack()
 
 

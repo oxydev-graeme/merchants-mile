@@ -1,0 +1,26 @@
+{
+  "structures": [
+    { "id": "campfire", "name": "Campfire", "cost": { "timber": 2 },
+      "solid": false, "allow_on_road": true,
+      "fuel_good": "timber", "start_fuel_hours": 6, "hours_per_fuel": 6, "max_fuel_hours": 24,
+      "safe_radius": 5, "light_radius": 120,
+      "description": "Creatures won't come within 5 tiles of a lit fire. Burns 6 hours per timber; feed it with E.",
+      "color": "#e0742a", "size": [14, 12], "map_color": "#ff9a3c" },
+    { "id": "tent", "name": "Tent", "cost": { "cloth": 3, "timber": 1 },
+      "solid": true, "rest": true,
+      "description": "Sleep until morning (E), as long as a lit fire nearby will burn through the night.",
+      "color": "#c9b48a", "size": [22, 18], "map_color": "#e8dcb8" },
+    { "id": "chest", "name": "Storage chest", "cost": { "timber": 3, "tools": 1 },
+      "solid": true, "storage": 120,
+      "description": "Holds 120 weight of goods (E to open). Whatever is inside stays safe if you're knocked out.",
+      "color": "#8a5a2c", "size": [14, 12], "map_color": "#c98a4a" },
+    { "id": "palisade", "name": "Palisade", "cost": { "timber": 1 },
+      "solid": true,
+      "description": "A wooden stake wall. Blocks creatures (and you).",
+      "color": "#7a5532", "size": [16, 20] },
+    { "id": "stone_wall", "name": "Stone wall", "cost": { "stone": 2 },
+      "solid": true,
+      "description": "A dry-stone wall. Same as a palisade, built from stone instead of timber.",
+      "color": "#8f8c88", "size": [16, 18] }
+  ]
+}

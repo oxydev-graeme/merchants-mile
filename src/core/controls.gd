@@ -13,6 +13,8 @@ const BINDINGS := {
 	"interact": [KEY_E],
 	"map": [KEY_M],
 	"journal": [KEY_J],
+	"build": [KEY_B],
+	"dismantle": [KEY_X],
 	"save": [KEY_F5],
 	"load": [KEY_F9],
 	"mute": [KEY_F8],

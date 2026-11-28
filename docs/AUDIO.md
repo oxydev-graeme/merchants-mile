@@ -19,6 +19,10 @@ Hear the placeholders (writes one .wav per id):
 | death | player dies | long low falling drone |
 | quest_done / quest_failed | quest completes / fails | rising arpeggio / falling pair |
 | dawn | the sun comes up | soft two-note bell |
+| build | a structure is built | low thunk + wood knock |
+| dismantle | a structure is taken down | knocks + scrape |
+| ignite | a campfire is built or fed | flame whump + crackle |
+| chest | goods moved into/out of a chest | lid knock |
 | ambience_day | looped, fades with daylight | light wind + occasional birds |
 | ambience_night | looped, fades in at dusk | stronger wind + crickets |
 

@@ -43,6 +43,16 @@ static func sprite(id: String, fallback: Dictionary = {}) -> Texture2D:
 	return placeholder("ph_" + id, Color.html(str(entry.get("color", "#ff00ff"))), entry.get("size", [12, 12]))
 
 
+## True if art/sprites/<id>.png exists (so callers can skip greybox extras).
+static func has_sprite(id: String) -> bool:
+	return _texture_from(ART_DIR + "sprites/" + id + ".png") != null
+
+
+## The sprite's PNG if there is one, else null (no placeholder).
+static func sprite_or_null(id: String) -> Texture2D:
+	return _texture_from(ART_DIR + "sprites/" + id + ".png")
+
+
 ## Optional walk sheet, or null.
 static func walk_sheet(id: String) -> Texture2D:
 	return _texture_from(ART_DIR + "sprites/" + id + "_walk.png")

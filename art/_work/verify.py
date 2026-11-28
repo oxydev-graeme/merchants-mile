@@ -22,7 +22,7 @@ expected.update({f'sprites/{n}_walk.png':(sprite_sizes[n][0]*3,sprite_sizes[n][1
                  for n in walk_names})
 expected.update({f'icons/{n}.png':(16,16) for n in icon_names})
 numbers = (len(tile_names), len(sprite_sizes), len(walk_names), len(icon_names))
-assert numbers == (18,16,10,15), f'Unexpected inventory: {numbers}'
+assert numbers == (18,22,10,15), f'Unexpected inventory: {numbers}'
 assert len(object_names)==5, 'Expected five object tiles in contract'
 palette_doc = (ROOT/'PALETTE.md').read_text()
 swatches = [tuple(bytes.fromhex(rgb)) for rgb in re.findall(r'`#([A-Fa-f0-9]{6})`',palette_doc)]
@@ -69,6 +69,20 @@ def on_board(source, board, board_bytes):
         if not Image.composite(delta,Image.new('RGB',target.size),mask).getbbox():
             return True
     return False
+
+def check_wall(sprite, path):
+    tile = 16
+    alpha = sprite.getchannel('A')
+    check(alpha.getbbox() == (0, 0, tile, sprite.height), path+' must span the segment')
+    block = Image.new('RGBA', (3*tile, tile+sprite.height))
+    for row in range(2):
+        for col in range(3):
+            block.alpha_composite(sprite, (col*tile, row*tile))
+    # The top silhouette can expose ground. The overlapping row and both
+    # side joins must cover the ground through the body of the wall.
+    body = block.getchannel('A').crop((0, sprite.height-tile, block.width, block.height))
+    check(body.getextrema() == (255,255), path+' leaves gaps in the tiled wall')
+    check(on_board(block, board, board_bytes), path+' missing its 3×2 tiled sample')
 
 print(f'{"File":<34} {"Required":>13} {"Actual":>12}  Result')
 print('-'*67)
@@ -123,6 +137,8 @@ for path,size in expected.items():
                 check(len(set(standings))==4,f'{path} repeats a direction')
             else:
                 check(im.getchannel('A').getbbox()[3]==im.height,path+' floats')
+            if Path(path).stem in ('palisade', 'stone_wall') and im.size == size:
+                check_wall(im, path)
         appears=on_board(im,board,board_bytes)
         check(appears,path+' missing or incorrectly scaled on contact sheet')
         board_ok=board_ok and appears
@@ -137,4 +153,4 @@ for folder in ('tiles','sprites','icons'):
     check(paths=={p for p in expected if p.startswith(folder+'/')},folder+' inventory differs')
 if errors:
     raise SystemExit('\n'.join(errors))
-print(f'\nVerified {len(expected)} game PNGs, palette order, and all 4× contact-sheet placements.')
+print(f'\nVerified {len(expected)} game PNGs, palette order, all 4× placements, and both 3×2 walls.')

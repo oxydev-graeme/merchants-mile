@@ -26,7 +26,7 @@ Obsidian vault: `~/Dropbox/Obsidian/infinite-pixel-rpg/`. This repo is the "how"
 
 ## Commands
 - `tools/test.sh`: unit tests + smoke test (real scene, simulated play), headless.
-- `tools/shot.sh <name> [--seed=N --hour=H --town=I --offset=X,Y --mobs=N --open=trade|map|journal|notices|stable|inn --give=good:qty --gold=N --transport=id]`
+- `tools/shot.sh <name> [--seed=N --hour=H --town=I --offset=X,Y --mobs=N --open=trade|map|journal|notices|stable|inn|build|storage --give=good:qty --gold=N --transport=id --build=id@dx,dy --place=id --event=id[@I]]`
   saves `screenshots/<name>.png`. **Look at a screenshot before calling UI work done.**
 - `godot --headless --path . res://tools/world_preview.tscn -- --seed=N --out=/abs/map.png`
   renders the world map and prints stats (for tuning world gen).

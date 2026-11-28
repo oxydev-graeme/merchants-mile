@@ -7,6 +7,7 @@ const MAX_MESSAGES := 6
 const MESSAGE_SECONDS := 8.0
 
 var player: Player
+var context_prompt := ""  ## set by main each frame: build-mode help or a nearby structure's action
 var _time: Label
 var _where: Label
 var _hp: ProgressBar
@@ -43,7 +44,7 @@ func _ready() -> void:
 	h.add_child(_cargo)
 
 	_prompt = UiKit.label("", 16)
-	_place(_prompt, Control.PRESET_CENTER, Rect2(-250, 28, 500, 26))  # just below the player
+	_place(_prompt, Control.PRESET_CENTER, Rect2(-360, 28, 720, 48))  # just below the player
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_prompt.add_theme_color_override("font_outline_color", Color.BLACK)
 	_prompt.add_theme_constant_override("outline_size", 4)
@@ -55,8 +56,8 @@ func _ready() -> void:
 	_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_log)
 
-	var keys := UiKit.label("WASD move · Shift sprint · Space attack · E town · M map · J journal · F5 save · F9 load · F8 sound", 12, UiKit.MUTED)
-	_place(keys, Control.PRESET_BOTTOM_RIGHT, Rect2(-860, -28, 848, 20))
+	var keys := UiKit.label("WASD move · Shift sprint · Space attack · E use · B build · M map · J journal · F5 save · F9 load · F8 sound", 12, UiKit.MUTED)
+	_place(keys, Control.PRESET_BOTTOM_RIGHT, Rect2(-900, -28, 888, 20))
 	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	keys.add_theme_color_override("font_outline_color", Color.BLACK)
 	keys.add_theme_constant_override("outline_size", 3)
@@ -94,6 +95,8 @@ func _process(_delta: float) -> void:
 	var tid := GameState.current_town_id
 	if tid != "":
 		_where.text = "In %s (%s) · safe" % [GameState.town_name(tid), GameState.town_type_name(tid)]
+	elif player and not GameState.camp_at(player.global_position).is_empty():
+		_where.text = "By your campfire · safe while it burns (%.1f h of fuel)" % GameState.fuel_hours_left(GameState.camp_at(player.global_position).tile)
 	elif player:
 		var near := GameState.world.nearest_town(player.global_position)
 		var biome := GameState.world.biome_id(GameState.world.biome_at(GameState.world.tile_of(player.global_position).x, GameState.world.tile_of(player.global_position).y))
@@ -106,7 +109,7 @@ func _process(_delta: float) -> void:
 		_st.modulate = Color(1, 0.5, 0.5) if player.exhausted else Color.WHITE
 	_gold.text = "%d gold" % GameState.gold()
 	_cargo.text = "Cargo %s / %d" % [_fmt(GameState.cargo_weight()), int(GameState.capacity())]
-	_prompt.text = "[E] Visit %s (market, notices, stable, inn)" % GameState.town_name(tid) if tid != "" else ""
+	_prompt.text = "[E] Visit %s (market, notices, stable, inn)" % GameState.town_name(tid) if tid != "" else context_prompt
 
 
 func _fmt(x: float) -> String:

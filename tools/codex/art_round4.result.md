@@ -1,0 +1,3 @@
+Added all six Round 4 sprites at their specified dimensions using the shared palette. After reviewing them at 3× on grass and sand, I lightened the ash behind the burnt logs and redrew the stone wall in staggered courses.
+
+The updated verifier passed all 65 game PNGs and confirmed both walls join without gaps on the 16-pixel grid. The regenerated [contact sheet](art/contact_sheet.png) shows each wall alone and in a 3×2 block. I recorded the review in the [Round 4 art log](art/ART_LOG.md).
