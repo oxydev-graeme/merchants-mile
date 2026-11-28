@@ -57,6 +57,9 @@ func _physics_process(delta: float) -> void:
 	var to_player := _player.global_position - global_position
 	var dist := to_player.length()
 	var sight := lerpf(float(def.get("sight_day", 60)), float(def.get("sight_night", 100)), dark)
+	if _player.torch_held():
+		# A torch lets you see, and be seen: creatures spot the flame from further off at night.
+		sight *= lerpf(1.0, Content.cfg_f("torch.mob_sight_mult", 1.3), dark)
 	var safe := GameState.current_town_id != "" or not GameState.camp_at(_player.global_position).is_empty()
 	var speed := float(def.get("speed", 50))
 	_attack_cd -= delta

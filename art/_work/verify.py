@@ -1,29 +1,36 @@
 """Validate the delivered files independently against docs/ART_SPEC.md."""
-from pathlib import Path
+import json
 import re
+from pathlib import Path
 from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[1]
+PACK_SLOT = (42, 48, 60, 255)
 spec = (ROOT.parent/'docs/ART_SPEC.md').read_text()
 tiles = spec.split('## Tiles:')[1].split('## Sprites:')[0]
 sprites = spec.split('## Sprites:')[1].split('## Walk cycles')[0]
-icons = spec.split('## Item icons:')[1].split('## Deliverables')[0]
+icons = spec.split('## Item icons:')[1].split('## Item sprites:')[0]
 sprite_sizes = {name:(int(w), int(h)) for name,w,h in
                 re.findall(r'^\| (\w+) \| (\d+)x(\d+) \|',sprites,re.M)}
 tile_names = re.findall(r'^\| (\w+) \|',tiles,re.M)[1:]
 object_names = set(re.findall(r'^\| (\w+) \| OBJECT:',tiles,re.M))
 icon_names = re.search(r'^([a-z_]+(?:, [a-z_]+)+)\.$',icons,re.M)[1].split(', ')
+items = json.loads((ROOT.parent/'data/goods.json').read_text())['goods']
+item_names = [good['id'] for good in items]
 tile_size = tuple(map(int,re.search(r'Size \*\*(\d+)x(\d+)\*\*',tiles).groups()))
 transport_names = ['pack_mule', 'camel', 'hand_cart', 'ox_wagon']
 walk_names = 'player wolf ghoul night_hound bog_lurker sand_scorpion'.split() + transport_names
 expected = {f'tiles/{n}.png':tile_size for n in tile_names}
 expected.update({f'sprites/{n}.png':s for n,s in sprite_sizes.items()})
-expected.update({f'sprites/{n}_walk.png':(sprite_sizes[n][0]*3,sprite_sizes[n][1]*4)
+walk_columns = {name: 8 if name == 'player' else 3 for name in walk_names}
+expected.update({f'sprites/{n}_walk.png':(sprite_sizes[n][0]*walk_columns[n],sprite_sizes[n][1]*4)
                  for n in walk_names})
 expected.update({f'icons/{n}.png':(16,16) for n in icon_names})
+expected.update({f'items/{n}.png':(32,32) for n in item_names})
 numbers = (len(tile_names), len(sprite_sizes), len(walk_names), len(icon_names))
-assert numbers == (18,22,10,15), f'Unexpected inventory: {numbers}'
+assert numbers == (18,23,10,16), f'Unexpected inventory: {numbers}'
 assert len(object_names)==5, 'Expected five object tiles in contract'
+assert sorted(item_names) == sorted(icon_names), 'Pack and trade item IDs differ'
 palette_doc = (ROOT/'PALETTE.md').read_text()
 swatches = [tuple(bytes.fromhex(rgb)) for rgb in re.findall(r'`#([A-Fa-f0-9]{6})`',palette_doc)]
 errors=[]
@@ -38,9 +45,10 @@ def report(path, need, got, start):
 def dims(size):
     return '×'.join(map(str,size))
 
-def on_board(source, board, board_bytes):
+def on_board(source, board, board_bytes, background=None):
     # Find a multicolour opaque run, then verify every opaque pixel in the
-    # entire 4x image at each candidate location, ignoring only transparency.
+    # entire 4x image at each candidate location. Also match the slot
+    # behind transparent pixels when a background is specified.
     choices=[]
     for y in range(source.height):
         row=[source.getpixel((x,y)) for x in range(source.width)]
@@ -53,6 +61,9 @@ def on_board(source, board, board_bytes):
     needle=b''.join(bytes(p[:3])*4 for p in pixels)
     target=source.resize((source.width*4,source.height*4),Image.Resampling.NEAREST)
     mask=target.getchannel('A')
+    if background is not None:
+        slot = Image.new('RGBA', target.size, background)
+        target = Image.alpha_composite(slot, target)
     rgb=target.convert('RGB')
     pos=0
     while (hit:=board_bytes.find(needle,pos))>=0:
@@ -66,7 +77,9 @@ def on_board(source, board, board_bytes):
             continue
         crop=board.crop((x,y,x+target.width,y+target.height))
         delta=ImageChops.difference(rgb,crop)
-        if not Image.composite(delta,Image.new('RGB',target.size),mask).getbbox():
+        if background is None:
+            delta = Image.composite(delta,Image.new('RGB',target.size),mask)
+        if not delta.getbbox():
             return True
     return False
 
@@ -105,7 +118,8 @@ for path,size in expected.items():
     with Image.open(ROOT/path) as im:
         check(im.format=='PNG' and im.mode=='RGBA',path+' must be RGBA PNG')
         check(im.size==size,path+' has the wrong dimensions')
-        px=set(im.convert('RGBA').getdata())
+        rgba = im.convert('RGBA')
+        px=set(rgba.getdata())
         check({p[:3] for p in px if p[3]}<=allowed,path+' uses an unlisted colour')
         alphas={p[3] for p in px}
         if path.startswith('tiles/'):
@@ -121,25 +135,39 @@ for path,size in expected.items():
             check(alphas=={0,255},path+' needs binary transparency')
         if path.startswith('sprites/'):
             if path.endswith('_walk.png'):
-                w,h=size[0]//3,size[1]//4
+                name = Path(path).stem.removesuffix('_walk')
+                cols = walk_columns[name]
+                w,h = sprite_sizes[name]
                 standings=[]
                 for r in range(4):
                     poses=[]
-                    for c in range(3):
+                    for c in range(cols):
                         frame=im.crop((w*c,h*r,w*(c+1),h*(r+1)))
                         poses.append(frame.tobytes())
                         alpha=frame.getchannel('A')
                         check(alpha.getextrema()==(0,255),f'{path} frame {r},{c} needs transparency and artwork')
                         check(alpha.crop((0,h-1,w,h)).getbbox(),f'{path} frame {r},{c} floats')
-                        if c==1:
+                        if c == (0 if name == 'player' else 1):
                             standings.append(frame.tobytes())
-                    check(len(set(poses))==3,f'{path} row {r} repeats a pose')
+                    check(len(set(poses))==cols,f'{path} row {r} repeats a pose')
                 check(len(set(standings))==4,f'{path} repeats a direction')
+            elif Path(path).stem == 'torch_held':
+                flames = []
+                handles = []
+                for i in range(3):
+                    frame = im.crop((5*i,0,5*i+5,12))
+                    check(frame.getpixel((2,11))[3]==255,f'{path} frame {i} needs a centred grip')
+                    flames.append(frame.crop((0,0,5,5)).tobytes())
+                    handles.append(frame.crop((0,5,5,12)).tobytes())
+                check(len(set(flames))==3,path+' needs three distinct flames')
+                check(len(set(handles))==1,path+' handle shifts between frames')
             else:
                 check(im.getchannel('A').getbbox()[3]==im.height,path+' floats')
             if Path(path).stem in ('palisade', 'stone_wall') and im.size == size:
                 check_wall(im, path)
-        appears=on_board(im,board,board_bytes)
+        in_pack = path.startswith(('items/', 'icons/'))
+        background = PACK_SLOT if in_pack else None
+        appears=on_board(rgba,board,board_bytes,background)
         check(appears,path+' missing or incorrectly scaled on contact sheet')
         board_ok=board_ok and appears
         report(path,dims(size),dims(im.size),start)
@@ -148,7 +176,7 @@ check(board_asset.mode=='RGBA' and board_asset.getchannel('A').getextrema()==(25
       'contact sheet must be opaque RGBA')
 check(board_ok,'contact sheet does not show all game assets at 4×')
 report('contact_sheet.png','4× artwork',dims(board.size),start)
-for folder in ('tiles','sprites','icons'):
+for folder in ('tiles','sprites','icons','items'):
     paths={str(p.relative_to(ROOT)) for p in (ROOT/folder).glob('*.png')}
     check(paths=={p for p in expected if p.startswith(folder+'/')},folder+' inventory differs')
 if errors:

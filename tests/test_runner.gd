@@ -21,6 +21,8 @@ const TESTS := [
 	"test_storage",
 	"test_market_events",
 	"test_market_events_save",
+	"test_pathfinding",
+	"test_torch_good",
 ]
 
 var _failures := 0
@@ -479,3 +481,96 @@ func test_market_events_save() -> void:
 	check(typeof(me.active[0].end_day) == TYPE_INT, "event days are ints after load")
 	var old: Dictionary = SaveSystem._migrate({"version": 3, "game": {"player": {}}})
 	check(int(old.version) == SaveSystem.VERSION and old.game.has("market_events"), "v3 saves migrate to v4")
+
+
+## Top-left of a size x size block of open, unbuilt, non-road tiles away from towns.
+func _open_block(w: WorldModel, size: int) -> Vector2i:
+	var c: Vector2i = w.towns[0].tile
+	for r in range(16, 60, 3):
+		for dx in range(-r, r + 1, 3):
+			for o in [c + Vector2i(dx, r), c + Vector2i(dx, -r), c + Vector2i(r, dx), c + Vector2i(-r, dx)]:
+				var ok := true
+				for y in size:
+					for x in size:
+						var t: Vector2i = o + Vector2i(x, y)
+						if Pathfinder.blocked(t) or w.is_override(t) or GameState.build_blocker("palisade", t) not in ["", "You need 1 timber."]:
+							ok = false
+							break
+					if not ok:
+						break
+				if ok:
+					return o
+	return Vector2i.MAX
+
+
+func test_pathfinding() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var o := _open_block(w, 9)
+	check(o != Vector2i.MAX, "found a 9x9 open block")
+	if o == Vector2i.MAX:
+		return
+	var a := o + Vector2i(1, 4)
+	var b := o + Vector2i(7, 4)
+	check(Pathfinder.find_tiles(a, b).size() == 7, "straight path across open ground is 7 tiles")
+	var feet := Vector2(0, 3)
+	var straight := Pathfinder.find_path(w.tile_center(a) + feet, w.tile_center(b) + feet)
+	check(straight.size() == 1, "open ground smooths to one straight leg (%d)" % straight.size())
+	# A wall across the middle, open at the top.
+	GameState.add_cargo("timber", 20)
+	for y in range(2, 9):
+		check(GameState.build("palisade", o + Vector2i(4, y)) == "", "built wall piece %d" % y)
+	var tiles := Pathfinder.find_tiles(a, b)
+	check(tiles.size() > 7, "path goes round the wall (%d tiles)" % tiles.size())
+	check(tiles.all(func(t): return not Pathfinder.blocked(t)), "path never steps on a blocked tile")
+	var pts := Pathfinder.find_path(w.tile_center(a) + feet, w.tile_center(b) + feet)
+	check(pts.size() >= 2, "smoothed path has a turn (%d legs)" % pts.size())
+	var prev := w.tile_center(a) + feet
+	var clear := true
+	for p in pts:
+		clear = clear and Pathfinder.clear_line(prev, p)
+		prev = p
+	check(clear, "every smoothed leg is walkable for the feet box")
+	check(pts[pts.size() - 1].distance_to(w.tile_center(b) + feet) < 0.5, "path ends on the clicked spot")
+	# Clicking a wall walks next to it instead.
+	var wall := o + Vector2i(4, 5)
+	var near := Pathfinder.nearest_open(wall)
+	check(near != wall and not Pathfinder.blocked(near) and Vector2(near - wall).length() <= 1.0, "clicking a wall targets the tile beside it")
+	# Fully enclosed: no path.
+	for d in [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)]:
+		var t: Vector2i = o + Vector2i(1, 1) + d
+		if GameState.structure_at(t).is_empty():
+			GameState.build("palisade", t)
+	check(Pathfinder.find_tiles(o + Vector2i(7, 7), o + Vector2i(1, 1)).is_empty(), "no path into a walled-in tile")
+	check(Pathfinder.find_tiles(a, a + Vector2i(Pathfinder.MAX_SPAN + 5, 0)).is_empty(), "refuses goals beyond MAX_SPAN")
+	# Through a town: the path routes round the market stall instead of into it.
+	var c := w.tile_center(w.towns[0].tile)
+	var start := c + Vector2(0, 12)
+	var goal := c + Vector2(0, -40)
+	var tp := Pathfinder.find_path(start, goal)
+	check(tp.size() >= 2, "a path past the market stall bends round it (%d legs)" % tp.size())
+	var stall := TownNode.footprint("market_stall", c + Vector2(0, -14))
+	var hit := false
+	var from := start
+	for p in tp:
+		for k in 21:
+			var q: Vector2 = from.lerp(p, k / 20.0) + Vector2(0, -3)
+			hit = hit or Rect2(q - Pathfinder.FEET_HALF + Vector2(0.5, 0.5), Pathfinder.FEET_HALF * 2.0 - Vector2.ONE).intersects(stall)
+		from = p
+	check(not hit, "the town path never walks through the stall")
+
+
+func test_torch_good() -> void:
+	GameState.new_game(4242)
+	var torch := Content.get_entry("goods", "torch")
+	check(not torch.is_empty() and bool(torch.get("tradeable", true)), "torches are a tradeable good")
+	var sold := 0
+	for tid in GameState.markets:
+		if GameState.markets[tid].goods().has("torch"):
+			sold += 1
+	check(sold == GameState.markets.size(), "every market stocks torches")
+	GameState.player.torch_lit = true
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.new_game(1)
+	GameState.from_save(saved)
+	check(bool(GameState.player.get("torch_lit", false)), "holding a torch survives a save")

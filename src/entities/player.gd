@@ -1,20 +1,43 @@
 class_name Player
 extends CharacterBody2D
-## The player character: movement, sprint/stamina, melee attack, lantern, taking damage.
-## Persistent player data (gold, cargo, health) lives in GameState.player, not here.
+## The player character: eased movement, click-to-walk (A* via Pathfinder), sprint/stamina,
+## melee attack, a held torch, taking damage.
+## Persistent player data (gold, cargo, health, torch_lit) lives in GameState.player, not here.
+##
+## Movement eases: the walking velocity chases the wanted velocity exponentially (player.accel
+## when speeding up, player.decel when slowing), so starts, stops and turns have weight.
+## Click on the ground to walk there round obstacles; click a creature to walk up and strike it.
+## Any movement key cancels a click path.
 
 signal died
+
+const TORCH_GOOD := "torch"
+const CLICK_MOB_RADIUS := 12.0   ## px from a mob's body that a click counts as "on" it
+const REPATH_SECONDS := 0.3      ## how often a path to a moving target (or a dragged click) updates
 
 var facing := Vector2.DOWN
 var stamina: float
 var exhausted := false
 var knockback := Vector2.ZERO
 var can_attack := true  ## false while placing structures (Space/click builds instead)
+var path := PackedVector2Array()  ## remaining click-to-walk waypoints (feet anchors)
+var _move := Vector2.ZERO         ## eased walking velocity (without knockback)
 var _attack_cd := 0.0
 var _invuln := 0.0
-var _step_t := 0.0
+var _goal := Vector2.INF          ## where the current click path ends
+var _attack_id := 0               ## instance id of a clicked mob we're walking up to (0 = none)
+var _repath_t := 0.0
+var _stuck_t := 0.0
+var _repaths := 0
+var _had_torch := false
+var _sprinting := false
 var _sprite: SpriteAnimator
-var _lantern: PointLight2D
+var _glow: PointLight2D           ## faint light so you can see your own feet at night
+var _torch: Sprite2D
+var _torch_light: PointLight2D
+var _marker: ClickMarker
+var _noise := FastNoiseLite.new()
+var _time := 0.0
 
 
 func _ready() -> void:
@@ -24,24 +47,129 @@ func _ready() -> void:
 	_sprite = SpriteAnimator.new()
 	_sprite.setup("player")
 	add_child(_sprite)
+	_sprite.stepped.connect(_on_step)
 	var shape := CollisionShape2D.new()
 	var rect := RectangleShape2D.new()
 	rect.size = Vector2(8, 6)
 	shape.shape = rect
 	shape.position = Vector2(0, -3)
 	add_child(shape)
-	_lantern = Lights.make(Content.cfg_f("player.lantern_radius", 90.0), Color("#ffe2a8"))
-	_lantern.position = Vector2(0, -8)
-	add_child(_lantern)
+	_glow = Lights.make(Content.cfg_f("player.night_glow_radius", 34.0), Color("#9fb4d8"))
+	_glow.position = Vector2(0, -6)
+	add_child(_glow)
+	_torch = Sprite2D.new()
+	_torch.texture = Visuals.sprite_or_null("torch_held")
+	if _torch.texture == null:
+		_torch.texture = _placeholder_torch()
+	var tw := _torch.texture.get_width()
+	_torch.hframes = 3 if tw % 3 == 0 and tw / 3 < _torch.texture.get_height() else 1
+	_torch.offset = Vector2(0, -_torch.texture.get_height() / 2.0)
+	add_child(_torch)
+	_torch_light = Lights.make(Content.cfg_f("torch.light_radius", 120.0), Color("#ffc27a"))
+	add_child(_torch_light)
+	_marker = ClickMarker.new()
+	add_child(_marker)
+	_noise.seed = 7
+	_noise.frequency = 6.0
 	stamina = Content.cfg_f("player.stamina_max", 100.0)
+	_had_torch = has_torch()
 
+
+# --- Torch ---------------------------------------------------------------------------
+
+func has_torch() -> bool:
+	return GameState.cargo_qty(TORCH_GOOD) > 0
+
+
+## True while the player is holding a lit torch (they must still own one).
+func torch_held() -> bool:
+	return bool(GameState.player.get("torch_lit", false)) and has_torch()
+
+
+func toggle_torch() -> void:
+	if torch_held():
+		GameState.player.torch_lit = false
+		Events.message.emit("You put the torch away.")
+	elif has_torch():
+		GameState.player.torch_lit = true
+		Sfx.play("swing", -12.0, 0.1)
+		Events.message.emit("You light a torch. Creatures will see you from further off.")
+	else:
+		Events.message.emit("You have no torch. Most markets sell them for a few coins.")
+
+
+func _update_torch(delta: float) -> void:
+	_time += delta
+	var dark := GameClock.darkness()
+	var held := torch_held()
+	var owns := has_torch()
+	if owns and not _had_torch:
+		Events.message.emit("You have a torch. Press T to hold it up.")
+	_had_torch = owns
+	_torch.visible = held
+	_glow.energy = dark * 0.5
+	if not held:
+		_torch_light.energy = 0.0
+		return
+	# Hand position per facing row (down, left, right, up), bobbing with the stride.
+	var r := _sprite.row()
+	var hand: Vector2 = [Vector2(-5, -4), Vector2(-5, -5), Vector2(5, -5), Vector2(5, -6)][r]
+	hand.y += _stride_bob()
+	_torch.position = hand
+	# Held up behind the body when walking away from the camera.
+	move_child(_torch, 0 if r == 3 else _sprite.get_index() + 1)
+	if _torch.hframes > 1:
+		_torch.frame = int(_time * 9.0) % 3
+	var n := _noise.get_noise_1d(_time * 10.0)
+	_torch_light.position = hand + Vector2(n * 0.6, -_torch.texture.get_height() + 2.0)
+	_torch_light.energy = (0.2 + dark * 0.8) * (0.9 + 0.12 * n)
+	_torch_light.texture_scale = Content.cfg_f("torch.light_radius", 120.0) * 2.0 / 256.0 * (1.0 + 0.03 * n)
+
+
+## -1, 0 or +1 px with the walk cycle (body rises and dips).
+func _stride_bob() -> float:
+	if _move.length() < 4.0:
+		return 0.0
+	var c := _sprite.column()
+	if _sprite.cols > 3:
+		var phase := c % (_sprite.cols / 2)  # contact, down, passing, up
+		return 1.0 if phase == 1 else (-1.0 if phase == 3 else 0.0)
+	return -1.0 if c != 1 else 0.0
+
+
+func _placeholder_torch() -> Texture2D:
+	var img := Image.create_empty(15, 12, false, Image.FORMAT_RGBA8)
+	var flames := [[Color("#ffd36b"), Color("#f08a2a")], [Color("#ffe58f"), Color("#e9772a")], [Color("#ffd36b"), Color("#f59a32")]]
+	for f in 3:
+		var x0 := f * 5
+		for y in range(6, 12):
+			img.set_pixel(x0 + 2, y, Color("#6b4426"))
+		img.set_pixel(x0 + 1, 6, Color("#3a2a20"))
+		img.set_pixel(x0 + 3, 6, Color("#3a2a20"))
+		var tall := 5 if f == 1 else 4
+		for y in range(6 - tall, 6):
+			var outer: Color = flames[f][1]
+			var inner: Color = flames[f][0]
+			img.set_pixel(x0 + 2, y, inner)
+			if y > 6 - tall + 1:
+				img.set_pixel(x0 + 1, y, outer)
+				img.set_pixel(x0 + 3, y, outer)
+	return ImageTexture.create_from_image(img)
+
+
+# --- Movement ------------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if input != Vector2.ZERO:
+		cancel_path()
 	var on_paved := GameState.world.is_paved(GameState.world.tile_of(global_position))
 	var speed := Content.cfg_f("player.speed", 64.0) * GameState.speed_mult(on_paved)
 	var smax := Content.cfg_f("player.stamina_max", 100.0)
-	var sprinting := Input.is_action_pressed("sprint") and input != Vector2.ZERO and not exhausted
+	var want := input
+	if input == Vector2.ZERO:
+		want = _follow_path(delta)
+	var sprinting := Input.is_action_pressed("sprint") and want != Vector2.ZERO and not exhausted
 	if sprinting:
 		speed *= Content.cfg_f("player.sprint_multiplier", 1.75)
 		stamina -= Content.cfg_f("player.stamina_drain", 20.0) * delta
@@ -52,20 +180,24 @@ func _physics_process(delta: float) -> void:
 		stamina = minf(smax, stamina + Content.cfg_f("player.stamina_regen", 15.0) * delta)
 		if exhausted and stamina >= smax * Content.cfg_f("player.exhausted_recover_fraction", 0.3):
 			exhausted = false
-	if input != Vector2.ZERO:
-		facing = input.normalized()
-	velocity = input * speed + knockback
+	var target := want * speed
+	if not path.is_empty() and path.size() == 1:
+		# Ease into the final click point instead of braking hard on it.
+		target = target.limit_length(maxf(12.0, global_position.distance_to(path[0]) * 7.0))
+	var rate := Content.cfg_f("player.accel", 12.0) if target.length() >= _move.length() else Content.cfg_f("player.decel", 14.0)
+	_move = _move.lerp(target, 1.0 - exp(-rate * delta))
+	if target == Vector2.ZERO and _move.length() < 1.0:
+		_move = Vector2.ZERO
+	if want != Vector2.ZERO:
+		facing = want.normalized()
+	velocity = _move + knockback
 	knockback = knockback.move_toward(Vector2.ZERO, 700.0 * delta)
 	move_and_slide()
-	_sprite.animate(input * speed, facing, delta)
-	if input != Vector2.ZERO:
-		_step_t -= delta * (1.6 if sprinting else 1.0)
-		if _step_t <= 0.0:
-			_step_t = Content.cfg_f("audio.step_interval", 0.32)
-			# Paving rings a little brighter than earth.
-			Sfx.play("step", -4.0 if on_paved else -8.0, 0.15)
-	else:
-		_step_t = 0.0
+	# Don't keep pushing full speed into a wall once we've stopped wanting to.
+	if get_slide_collision_count() > 0 and want == Vector2.ZERO:
+		_move = _move.move_toward(Vector2.ZERO, 300.0 * delta)
+	_sprite.animate(_move, facing, delta)
+	_sprinting = sprinting
 
 	_attack_cd -= delta
 	_invuln -= delta
@@ -76,13 +208,156 @@ func _physics_process(delta: float) -> void:
 	elif not GameState.camp_at(global_position).is_empty():
 		regen = Content.cfg_f("player.health_regen_camp", 2.0)
 	GameState.heal(regen * delta)
-	_lantern.energy = GameClock.darkness() * 1.2
+	_update_torch(delta)
+
+
+
+func _on_step() -> void:
+	var on_paved := GameState.world.is_paved(GameState.world.tile_of(global_position))
+	# Paving rings a little brighter than earth.
+	Sfx.play("step", -4.0 if on_paved else -8.0, 0.15)
+	if _sprinting and not on_paved:
+		_dust()
+
+
+## A couple of pixels of kicked-up dust behind the feet.
+func _dust() -> void:
+	var d := Polygon2D.new()
+	d.polygon = PackedVector2Array([Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)])
+	d.color = Color(0.85, 0.78, 0.62, 0.7)
+	d.top_level = true
+	d.global_position = global_position - facing * 4.0 + Vector2(randf_range(-2, 2), -1)
+	d.z_index = -1
+	add_child(d)
+	var tw := d.create_tween().set_parallel()
+	tw.tween_property(d, "global_position", d.global_position + Vector2(randf_range(-3, 3), -3), 0.35)
+	tw.tween_property(d, "scale", Vector2(2, 2), 0.35)
+	tw.tween_property(d, "modulate:a", 0.0, 0.35)
+	tw.chain().tween_callback(d.queue_free)
+
+
+## Direction (unit or zero) along the click path; pops waypoints as they're reached.
+func _follow_path(delta: float) -> Vector2:
+	var target_mob := _attack_mob()
+	if target_mob:
+		_repath_t -= delta
+		var to := target_mob.global_position - global_position
+		if to.length() <= Content.cfg_f("player.attack_range", 22.0) * 0.8:
+			facing = to.normalized()
+			cancel_path()
+			attack()
+			return Vector2.ZERO
+		if _repath_t <= 0.0:
+			_repath_t = REPATH_SECONDS
+			_set_path(target_mob.global_position, false)
+	elif _attack_id != 0:
+		cancel_path()  # it died or despawned
+	elif Input.is_action_pressed("click") and _goal != Vector2.INF:
+		# Holding the button down steers: the goal follows the cursor.
+		_repath_t -= delta
+		var m := get_global_mouse_position()
+		if _repath_t <= 0.0 and m.distance_to(_goal) > 10.0:
+			_repath_t = REPATH_SECONDS
+			_set_path(m, false)
+	if path.is_empty():
+		return Vector2.ZERO
+	var to_wp := path[0] - global_position
+	var last := path.size() == 1
+	if to_wp.length() < (1.0 if last else 4.0):
+		path.remove_at(0)
+		if path.is_empty():
+			_goal = Vector2.INF
+			_marker.hide_marker()
+			return Vector2.ZERO
+		to_wp = path[0] - global_position
+	# Stuck on something (a mob, a pack animal, a corner)? Re-plan, then give up.
+	if get_real_velocity().length() < 6.0 and _move.length() > 20.0:
+		_stuck_t += delta
+		if _stuck_t > 0.4:
+			_stuck_t = 0.0
+			_repaths += 1
+			if _repaths > 2 or not _set_path(_goal, false):
+				cancel_path()
+				return Vector2.ZERO
+	else:
+		_stuck_t = 0.0
+	return to_wp.normalized()
+
+
+## Plan a path to `pos`. Returns false (and shows a "can't" marker if `announce`) when there's none.
+func _set_path(pos: Vector2, announce: bool) -> bool:
+	var p := Pathfinder.find_path(global_position, pos)
+	if p.is_empty():
+		if announce:
+			_marker.show_at(pos, false)
+		return false
+	path = p
+	_goal = p[p.size() - 1]
+	if _attack_id == 0:
+		_marker.show_at(_goal, true)
+	return true
+
+
+func cancel_path() -> void:
+	path = PackedVector2Array()
+	_goal = Vector2.INF
+	_attack_id = 0
+	_repaths = 0
+	_stuck_t = 0.0
+	_marker.hide_marker()
+
+
+## Left click in the world: strike a creature under the cursor (walking up to it if needed),
+## otherwise walk to the spot.
+func click_at(pos: Vector2) -> void:
+	cancel_path()
+	var mob := _mob_at(pos)
+	if mob and can_attack:
+		var to := mob.global_position - global_position
+		if to.length() <= Content.cfg_f("player.attack_range", 22.0):
+			facing = to.normalized()
+			attack()
+			return
+		_attack_id = mob.get_instance_id()
+		_repath_t = REPATH_SECONDS
+		_set_path(mob.global_position, true)
+		return
+	_repath_t = REPATH_SECONDS
+	_set_path(pos, true)
+
+
+## The mob we're walking up to strike, or null if there's none (or it died).
+func _attack_mob() -> Node2D:
+	if _attack_id == 0:
+		return null
+	var o := instance_from_id(_attack_id)
+	return o as Node2D if is_instance_valid(o) and not o.is_queued_for_deletion() else null
+
+
+func _mob_at(pos: Vector2) -> Node2D:
+	var best: Node2D = null
+	var best_d := CLICK_MOB_RADIUS
+	for m in get_tree().get_nodes_in_group("mobs"):
+		var d: float = (m.global_position + Vector2(0, -5)).distance_to(pos)
+		if d < best_d:
+			best = m
+			best_d = d
+	return best
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("attack") and can_attack:
 		attack()
+	elif event.is_action_pressed("click"):
+		click_at(get_global_mouse_position())
+	elif event.is_action_pressed("torch"):
+		toggle_torch()
+	else:
+		return
+	get_viewport().set_input_as_handled()
 
+
+# --- Combat --------------------------------------------------------------------------
 
 func attack() -> void:
 	if _attack_cd > 0.0:

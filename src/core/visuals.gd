@@ -3,7 +3,8 @@ extends RefCounted
 ## The single place that turns ids into textures. Art is found by convention:
 ##   art/sprites/<id>.png       static sprite (falls back to a coloured placeholder)
 ##   art/sprites/<id>_walk.png  optional 3x4 walk sheet (cols = steps, rows = down/left/right/up)
-##   art/icons/<good_id>.png    trade icons
+##   art/icons/<good_id>.png    trade icons (16x16)
+##   art/items/<good_id>.png    inventory sprites (32x32); fall back to the icon at 2x
 ##   art/tiles/<tile_id>.png    64x16 (4 variants) or 16x16 tiles, used by TilePalette
 ## Dropping a file in is enough; see docs/ART_SPEC.md.
 
@@ -64,6 +65,11 @@ static func icon(good_id: String) -> Texture2D:
 		return tex
 	var good := Content.get_entry("goods", good_id)
 	return placeholder("icon_" + good_id, Color.html(str(good.get("color", "#ff00ff"))), [12, 12])
+
+
+## 32x32 inventory sprite for a good, or null (callers then show the 16x16 icon at 2x).
+static func item(good_id: String) -> Texture2D:
+	return _texture_from(ART_DIR + "items/" + good_id + ".png")
 
 
 static func tile_image(tile_id: String) -> Image:

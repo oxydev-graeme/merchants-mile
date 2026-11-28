@@ -7,15 +7,17 @@ extends Node2D
 ##   ├─ StructureLayer (keeps StructureNodes in sync with GameState.structures)
 ##   ├─ MobSpawner
 ##   ├─ DayNight (CanvasModulate)
-##   ├─ UI CanvasLayer (always processes): Hud, TradeWindow, MapWindow, JournalWindow, BuildWindow, StorageWindow
+##   ├─ Vignette (CanvasLayer 5: screen darkening, hard at night, eased back by a torch)
+##   ├─ UI CanvasLayer 10 (always processes): Hud, TradeWindow, MapWindow, JournalWindow, BuildWindow, StorageWindow,
+##   │     InventoryWindow (I), PauseMenu (Esc). The pixel-font theme (UiKit.theme) is merged into Godot's default theme.
 ##   └─ BuildMode (placement ghost; last child so it sees input before the player)
 ##
 ## Command-line options (after `--`), used for screenshots and testing:
 ##   --new (ignore the save and start a new world)  --seed=N  --hour=H  --town=I (start at the I-th town)  --offset=X,Y (tiles from there)
-##   --mobs=N (spawn N mobs nearby)  --open=trade|map|journal|notices|stable|inn|build|storage
+##   --mobs=N (spawn N mobs nearby)  --open=trade|map|journal|notices|stable|inn|build|storage|pack|menu|settings|controls
 ##   --build=id@dx,dy+id@dx,dy (place structures, tiles from the player, materials free)  --place=id (enter build mode)
 ##   --event=id[@I] (start a market event in the start town, or the I-th town, and hear of it)
-##   --give=good:qty,...  --transport=id  --gold=N  --shot=/abs/path.png  --frames=N (wait before shot)
+##   --torch (give a torch and hold it up)  --walk=left|right|up|down (walking when the shot is taken)  --give=good:qty,...  --transport=id  --gold=N  --shot=/abs/path.png  --frames=N (wait before shot)
 
 var world_node: ChunkManager
 var entities: Node2D
@@ -29,6 +31,8 @@ var map_window: MapWindow
 var journal: JournalWindow
 var build_window: BuildWindow
 var storage_window: StorageWindow
+var inventory: InventoryWindow
+var pause_menu: PauseMenu
 var build_mode: BuildMode
 var structure_layer: StructureLayer
 var _args: Dictionary = {}
@@ -37,6 +41,8 @@ var cam: Camera2D
 
 func _ready() -> void:
 	Controls.ensure()
+	UiKit.install_theme()
+	Settings.load_and_apply()
 	_args = _parse_args()
 	if not GameState.has_game():
 		# Continue the saved game on launch unless told otherwise.
@@ -83,8 +89,12 @@ func _ready() -> void:
 	spawner.setup(entities, player)
 
 	add_child(DayNight.new())
+	var vignette := Vignette.new()
+	vignette.player = player
+	add_child(vignette)
 
 	ui = CanvasLayer.new()
+	ui.layer = 10
 	ui.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(ui)
 	hud = Hud.new()
@@ -100,6 +110,17 @@ func _ready() -> void:
 	ui.add_child(build_window)
 	storage_window = StorageWindow.new()
 	ui.add_child(storage_window)
+	inventory = InventoryWindow.new()
+	inventory.player = player
+	ui.add_child(inventory)
+	pause_menu = PauseMenu.new()
+	ui.add_child(pause_menu)
+	pause_menu.save_requested.connect(func(): SaveSystem.save_game(player.global_position))
+	pause_menu.load_requested.connect(_load_game)
+	pause_menu.new_game_requested.connect(_new_world)
+	pause_menu.quit_requested.connect(_quit)
+	hud.pack_pressed.connect(func(): if not get_tree().paused: inventory.open())
+	hud.menu_pressed.connect(func(): if not get_tree().paused: pause_menu.open())
 
 	build_mode = BuildMode.new()
 	build_mode.player = player
@@ -212,16 +233,39 @@ func _unhandled_input(event: InputEvent) -> void:
 		map_window.open(player.global_position)
 	elif event.is_action_pressed("journal"):
 		journal.open(player.global_position)
+	elif event.is_action_pressed("inventory"):
+		inventory.open()
+	elif event.is_action_pressed("ui_cancel"):
+		pause_menu.open()
 	elif event.is_action_pressed("save"):
 		SaveSystem.save_game(player.global_position)
 	elif event.is_action_pressed("mute"):
 		Sfx.toggle_mute()
 	elif event.is_action_pressed("load"):
-		if SaveSystem.load_game():
-			get_tree().reload_current_scene()
+		_load_game()
 	else:
 		return
 	get_viewport().set_input_as_handled()
+
+
+func _load_game() -> void:
+	if SaveSystem.load_game():
+		get_tree().paused = false
+		get_tree().reload_current_scene()
+	else:
+		Events.message.emit("There's no save to load yet.")
+
+
+func _new_world() -> void:
+	get_tree().paused = false
+	GameState.new_game(-1)
+	get_tree().reload_current_scene()
+
+
+func _quit(save_first: bool) -> void:
+	if save_first:
+		SaveSystem.save_game(player.global_position, false)
+	get_tree().quit()
 
 
 func _on_player_died() -> void:
@@ -231,6 +275,7 @@ func _on_player_died() -> void:
 	var tid := str(GameState.player.last_town)
 	player.global_position = GameState.world.town_position(tid) + Vector2(0, 24)
 	player.stamina = Content.cfg_f("player.stamina_max", 100.0)
+	player.cancel_path()
 	cam.reset_smoothing()
 	pack.snap()
 	GameClock.skip_to_hour(Content.cfg_f("time.wake_hour", 7.0))
@@ -265,6 +310,9 @@ func _run_debug_args() -> void:
 		for pair in str(_args.give).split(","):
 			var gq := pair.split(":")
 			GameState.add_cargo(gq[0], int(gq[1]) if gq.size() > 1 else 1)
+	if _args.has("torch"):
+		GameState.add_cargo("torch", 1)
+		GameState.player.torch_lit = true
 	if _args.has("transport"):
 		GameState.player.transport = str(_args.transport)
 		Events.transport_changed.emit(GameState.transport_id())
@@ -307,6 +355,8 @@ func _run_debug_args() -> void:
 				n -= 1
 	if not _args.has("shot"):
 		return
+	if _args.has("walk"):
+		Input.action_press("move_" + str(_args.walk))
 	for i in int(_args.get("frames", "30")):
 		await get_tree().process_frame
 	match str(_args.get("open", "")):
@@ -322,6 +372,14 @@ func _run_debug_args() -> void:
 			journal.open(player.global_position)
 		"build":
 			build_window.open()
+		"pack":
+			inventory.open()
+		"menu", "settings", "controls":
+			pause_menu.open()
+			if str(_args.open) == "settings":
+				pause_menu._show_settings()
+			elif str(_args.open) == "controls":
+				pause_menu._show_controls()
 		"storage":
 			var st := structure_layer.interactable_near(player.global_position, 64.0)
 			if st != Vector2i.MAX:

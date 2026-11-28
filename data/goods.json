@@ -1,19 +1,20 @@
 {
   "goods": [
-    { "id": "grain",    "name": "Grain",    "base_price": 6,  "weight": 1,   "color": "#e3c565" },
-    { "id": "fish",     "name": "Fish",     "base_price": 7,  "weight": 1,   "color": "#8fb6c9" },
-    { "id": "ale",      "name": "Ale",      "base_price": 12, "weight": 2,   "color": "#c98a3b" },
-    { "id": "wool",     "name": "Wool",     "base_price": 9,  "weight": 1,   "color": "#ece6d6" },
-    { "id": "cloth",    "name": "Cloth",    "base_price": 24, "weight": 1,   "color": "#7f6fb8" },
-    { "id": "timber",   "name": "Timber",   "base_price": 10, "weight": 3,   "color": "#9b6b3d" },
-    { "id": "stone",    "name": "Stone",    "base_price": 7,  "weight": 4,   "color": "#9a9a9a" },
-    { "id": "iron_ore", "name": "Iron ore", "base_price": 14, "weight": 3,   "color": "#8b5a4a" },
-    { "id": "tools",    "name": "Tools",    "base_price": 42, "weight": 2,   "color": "#b0b8c0" },
-    { "id": "salt",     "name": "Salt",     "base_price": 16, "weight": 1,   "color": "#f4f4f4" },
-    { "id": "spices",   "name": "Spices",   "base_price": 55, "weight": 0.5, "color": "#d0602f" },
-    { "id": "wine",     "name": "Wine",     "base_price": 34, "weight": 2,   "color": "#8e2a45" },
-    { "id": "pelts",    "name": "Pelts",    "base_price": 28, "weight": 1,   "color": "#7a5a3a" },
-    { "id": "medicine", "name": "Medicine", "base_price": 65, "weight": 0.5, "color": "#5fbf8f" },
-    { "id": "parcel",   "name": "Parcel",   "base_price": 0,  "weight": 2,   "color": "#c4a46a", "tradeable": false, "quest_item": true }
+    { "id": "grain",    "name": "Grain",    "base_price": 6,  "weight": 1,   "color": "#e3c565", "desc": "Sacks of threshed wheat and barley. Every town eats it; farms grow too much of it." },
+    { "id": "fish",     "name": "Fish",     "base_price": 7,  "weight": 1,   "color": "#8fb6c9", "desc": "Salted and packed in straw. Ports land it by the boatload; inland towns pay for it." },
+    { "id": "ale",      "name": "Ale",      "base_price": 12, "weight": 2,   "color": "#c98a3b", "desc": "Small casks of brown ale. Heavy for its price, but miners and loggers drink deep." },
+    { "id": "wool",     "name": "Wool",     "base_price": 9,  "weight": 1,   "color": "#ece6d6", "desc": "Raw fleeces, washed and baled. Weavers turn it into cloth." },
+    { "id": "cloth",    "name": "Cloth",    "base_price": 24, "weight": 1,   "color": "#7f6fb8", "desc": "Bolts of woven wool, light and valuable. Wanted wherever there are no looms." },
+    { "id": "timber",   "name": "Timber",   "base_price": 10, "weight": 3,   "color": "#9b6b3d", "desc": "Seasoned logs. Heavy, cheap at the logging camps, and the stuff of fires and walls." },
+    { "id": "stone",    "name": "Stone",    "base_price": 7,  "weight": 4,   "color": "#9a9a9a", "desc": "Cut building stone. Very heavy; worth hauling only a short way, or for walls." },
+    { "id": "iron_ore", "name": "Iron ore", "base_price": 14, "weight": 3,   "color": "#8b5a4a", "desc": "Rusty lumps fresh from the mines. Forges pay well for it." },
+    { "id": "tools",    "name": "Tools",    "base_price": 42, "weight": 2,   "color": "#b0b8c0", "desc": "Hammers, saws and tongs from the forge towns. Every trade wears them out." },
+    { "id": "salt",     "name": "Salt",     "base_price": 16, "weight": 1,   "color": "#f4f4f4", "desc": "Coarse sea salt. Keeps meat and fish through winter, so farms always want it." },
+    { "id": "spices",   "name": "Spices",   "base_price": 55, "weight": 0.5, "color": "#d0602f", "desc": "Pepper, saffron and cumin in waxed pouches, from the desert bazaars. Light and dear." },
+    { "id": "wine",     "name": "Wine",     "base_price": 34, "weight": 2,   "color": "#8e2a45", "desc": "Sealed bottles from the monasteries. Fragile, heavy and loved in the cities." },
+    { "id": "pelts",    "name": "Pelts",    "base_price": 28, "weight": 1,   "color": "#7a5a3a", "desc": "Cured hides with the fur on. Trappers sell them; cities buy them for coats." },
+    { "id": "torch",    "name": "Torch",    "base_price": 4,  "weight": 0.5, "color": "#e0883a", "desc": "A stick of pitch-soaked rag. Hold one up with T to see at night, and be seen." },
+    { "id": "medicine", "name": "Medicine", "base_price": 65, "weight": 0.5, "color": "#5fbf8f", "desc": "Tinctures and salves from the monasteries. Worth a fortune in a sick town." },
+    { "id": "parcel",   "name": "Parcel",   "base_price": 0,  "weight": 2,   "color": "#c4a46a", "tradeable": false, "quest_item": true, "desc": "A sealed parcel for a courier job. Not yours to sell." }
   ]
 }

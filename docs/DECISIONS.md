@@ -76,3 +76,27 @@ Newest at the bottom. Design rationale and game pillars are in the Obsidian note
 - **One event per town, at most 6 at once, 3 at the start of a game**, so day 1 already has
   something to chase. Rolls are seeded by world seed + day, so a reload doesn't reroll them.
 - **Effects are tagged dear / cheap / scarce** for the UI only (market row tag, map ring colour).
+
+## 2026-11-28 (session 6): UI pass (by Claude, revisit freely)
+- **Font: Ark Pixel 12px proportional, Latin cut** (OFL, `fonts/OFL.txt`,
+  github.com/TakWolf/ark-pixel-font). Auditioned Pixelify Sans, Jersey 10, VT323, Silkscreen,
+  Press Start 2P, Micro 5 and DotGothic16. Pixelify's "5" reads as "S" and "B" is ambiguous (bad
+  in a game of prices); Jersey 10's pixel grid is 18.67px (no crisp integer size); VT323 and
+  Pixelify aren't on a pixel grid at all; Press Start 2P is too wide for the market table. Ark
+  Pixel is drawn on an exact 12px grid and every glyph is distinct.
+- **Crisp by construction**: the FontFile is rasterised at 12px (grayscale AA, which leaves no
+  partial pixels on an exact grid; AA off dropped pixels on edge-aligned outlines) with
+  integer-only scaling, so every font size in the code snaps to 12, 24 or 36. Code uses
+  `UiKit.BODY` (12) and `UiKit.TITLE` (24).
+- The theme is **merged into Godot's default theme** (`UiKit.install_theme`): a theme on the root
+  window doesn't reach Controls under a CanvasLayer. Square corners everywhere (rounded ones
+  anti-alias).
+- Text drawn over the world (message log, key hints, prompts, town names) sits on a translucent
+  dark strip (`UiKit.world_label`); 12px outlines alone weren't readable on sand and cobbles.
+  Town names moved from world space to the Hud so they stay 12px instead of 36.
+- **Settings** (volumes, mute, fullscreen, hints) live in `user://settings.cfg`, separate from
+  saves, so they survive new games.
+- Destructive menu actions (load, new world, quit without saving, drop all) ask twice by
+  relabelling the button rather than opening a dialog: one less window to manage.
+- Codex round 6 moved from gpt-6.2-astra to **gpt-6.2-sol** at Graeme's request (cheaper).
+

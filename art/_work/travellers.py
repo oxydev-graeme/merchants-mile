@@ -1,6 +1,7 @@
 """Direction-specific silhouette drawings, fitted to three planted-foot poses."""
 from atelier import *
 from PIL import ImageOps
+import merchant
 
 # Each body is drawn above a separate set of feet. Profile drawings face left.
 ACTORS = {
@@ -294,12 +295,16 @@ def render(name,face,step):
 
 def build():
     for name,((w,h),_) in ACTORS.items():
-        sheet=blank(w*3,h*4)
-        for row,face in enumerate(('down','left','right','up')):
-            for step in range(3):
-                sheet.paste(render(name,face,step),(w*step,h*row))
+        if name == 'player':
+            sheet = merchant.walk_sheet()
+        else:
+            sheet=blank(w*3,h*4)
+            for row,face in enumerate(('down','left','right','up')):
+                for step in range(3):
+                    sheet.paste(render(name,face,step),(w*step,h*row))
         save(sheet,'sprites',name+'_walk')
         save(render(name,'left' if name in ('wolf','night_hound') else 'down',1),'sprites',name)
+    save(merchant.torch_strip(), 'sprites', 'torch_held')
 
 if __name__=='__main__':
     build()

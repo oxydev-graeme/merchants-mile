@@ -4,6 +4,7 @@
 ```
 data/            all content and tuning (JSON)            -> docs/ADDING_CONTENT.md
 art/             PNGs found by convention                  -> docs/ART_SPEC.md
+fonts/           the UI pixel font (Ark Pixel 12px, OFL)
 scenes/main.tscn one node; main.gd builds the rest in code
 src/
   main.gd        composition root: builds the scene tree, routes input, death, debug flags
@@ -15,14 +16,15 @@ src/
     save_system.gd JSON save/load + migrations
     sfx.gd         sound effects + day/night ambience; files in audio/ or synthesised fallbacks
   core/          stateless helpers: controls (input map), visuals (art lookup + placeholders),
-                 tile_palette (TileSet from data), lights, ui_kit
+                 tile_palette (TileSet from data), lights, ui_kit (theme + font), settings (user prefs)
   world/         world_model (pure data), world_gen (stages), chunk_manager (streams tiles),
-                 map_renderer, day_night, town_node
+                 map_renderer, day_night, vignette, town_node
   economy/       market.gd (per-town supply/demand pricing), market_events.gd (shortages, gluts, news)
-  entities/      player, mob, mob_spawner, sprite_animator, pack_follower
+  entities/      player, mob, mob_spawner, sprite_animator, pack_follower, pathfinder, click_marker
   building/      structure_node (view), structure_layer (syncs nodes), build_mode (placement)
   quests/        quest_system, quest_template (base class), templates/*.gd
-  ui/            hud, trade_window, map_window, journal_window, build_window, storage_window
+  ui/            hud, trade_window, map_window, journal_window, build_window, storage_window,
+                 inventory_window (the Pack), pause_menu
 tests/           test_runner (unit), smoke_test (real scene, simulated play)
 audio/           optional sound files found by convention     -> docs/AUDIO.md
 tools/           test.sh, shot.sh, world_preview, sound_preview, codex/ (art prompts, logs, results)
@@ -76,8 +78,32 @@ News: `GameState.hear_news(town)` runs on entering a town (deferred, so it logs 
 enter") and when an event starts while you're in one; it marks events within
 `news_radius_tiles` as heard. The notice board, journal, map (rings) and market rows show them.
 
+## Player movement and click-to-walk
+- `Player._move` eases toward the wanted velocity (`player.accel` speeding up, `player.decel`
+  slowing); knockback is added on top. `SpriteAnimator` advances the walk cycle by distance
+  (speed / 64 px/s), works out the column count from the sheet width (3 = mobs/transports,
+  8 = player, column 0 standing) and emits `stepped` on footfalls (step sound, sprint dust).
+- `Pathfinder` (static): A* with `AStarGrid2D` over a box padded 12 tiles round start and goal
+  (goals more than 96 tiles off are refused). Blocked = unwalkable tiles/objects, solid
+  structures, and `TownNode.footprints` of nearby towns. The tile path is string-pulled using
+  `clear_line` (checks the 8x6 feet box), so legs are straight where possible.
+- The `click` action (left mouse) goes to `Player.click_at`: a mob under the cursor is struck
+  (or walked up to, re-planning every 0.3 s), otherwise the player walks to the spot. Holding
+  the button re-targets to the cursor. Re-plans when stuck, gives up after 3 tries. BuildMode
+  handles `click` first while placing. `ClickMarker` draws the destination.
+
+## Light and the vignette
+- `DayNight` (CanvasModulate) tints the world; PointLights (town lamps, campfires, the torch, a
+  faint glow at the player's feet) cut through it.
+- `Vignette` is a CanvasLayer (layer 5; the UI is layer 10) with a ColorRect shader centred on
+  the player's screen position. It blends `vignette.day` -> `vignette.night` by darkness, and
+  toward `vignette.night_torch` (eased) while the player holds a torch, is in a town, or is by a
+  lit campfire. Each is `[inner, outer, strength]` as fractions of screen height.
+- The torch is the `torch` good; `GameState.player.torch_lit` says it's held. `Player.torch_held()`
+  also requires owning one. Mobs multiply their sight by `torch.mob_sight_mult` (scaled by darkness).
+
 ## Danger and combat
-- `GameClock.darkness()` 0..1 drives the CanvasModulate tint, lantern and lamp energy, mob
+- `GameClock.darkness()` 0..1 drives the CanvasModulate tint, the Vignette, torch and lamp energy, mob
   sight range and spawn rate/cap.
 - `MobSpawner`: off-screen ring 16 to 24 tiles out, never near towns, less near roads, picks mobs
   whose `active` and `biomes` match.
@@ -107,6 +133,17 @@ give up the chase on a player inside it, and health regenerates faster. Tents sk
 only if a lit fire covers them with enough fuel. Chests survive death (a bank for cargo).
 Input: B opens BuildWindow, picking an entry starts BuildMode (Space/click place, X take down,
 B/Esc stop; the player can't attack meanwhile). E near a structure uses it (main.gd).
+
+## UI
+- `UiKit.install_theme()` (first thing in main) merges the pixel theme into Godot's default
+  theme and sets `ThemeDB.fallback_font`, so every Control and `draw_string` uses the pixel
+  font. Font sizes snap to multiples of 12 (see DECISIONS.md); use `UiKit.BODY` / `UiKit.TITLE`.
+- Windows are full-screen Controls on the UI CanvasLayer (layer 10) that pause the tree while
+  open and close on Esc. With nothing open, Esc reaches main.gd and opens `PauseMenu`.
+- `PauseMenu` emits save/load/new/quit signals; main.gd does the scene work. Settings changes go
+  through `Settings.set_value`, which applies (Sfx volumes, window mode) and saves at once.
+- `InventoryWindow` reads `GameState.cargo()`; slots are Buttons (keyboard-navigable), sprites
+  from `Visuals.item()` (art/items, 32x32) with the 16x16 icon as a fallback.
 
 ## Audio
 `Sfx` autoload, see docs/AUDIO.md. It listens on `Events` for game sounds (trade, hurt, mob

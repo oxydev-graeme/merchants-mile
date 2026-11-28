@@ -1,6 +1,6 @@
 class_name DayNight
 extends CanvasModulate
-## Tints the world by time of day: day -> warm dusk -> dark blue night. Lights (lantern, town
+## Tints the world by time of day: day -> warm dusk -> dark blue night. Lights (torch, town
 ## lamps) cut through it. Colours are tunable here.
 
 const DAY := Color(1, 1, 1)

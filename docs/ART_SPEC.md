@@ -80,20 +80,34 @@ Static image at the listed size, transparent background, bottom-centre anchored.
 | chest | 14x12 | Player-built: iron-banded wooden storage chest, lid closed |
 | palisade | 16x20 | Player-built wall segment: sharpened upright stakes lashed together. Must join seamlessly with copies left, right, above and below (one per tile) |
 | stone_wall | 16x18 | Player-built wall segment: dry-stone wall, stacked grey stones. Same seamless-joining rule as palisade |
+| torch_held | 15x12 | The torch the player holds: a strip of **3 frames, 5x12 each** (flame flicker). A short wooden stick (bottom ~6 px) with a small bright flame on top. Bottom-centre anchored; the engine places it in the player's hand and adds the light, so no glow halo |
 
 Pack animals and carts follow behind the player (they're shown in the Stable tab at 3x too).
 
 ## Walk cycles (optional but wanted): `art/sprites/<id>_walk.png`
-For `player`, each mob, and the four transports above. A sheet of **3 columns x 4 rows** of frames, each frame the same size
-as the static sprite above (so the player sheet is 36x64, the ox wagon 66x64). For carts, "steps" can be wheel turns
-and a slight bounce.
-- Columns: step frames (left foot, standing, right foot).
+For `player`, each mob, and the four transports above. A sheet of **N columns x 4 rows** of frames, each frame the same size
+as the static sprite above. The engine works out N from the sheet width.
+- **3 columns** (mobs, transports): left foot, standing, right foot; played 1-0-1-2. The mob sheet is 3x the
+  sprite width (the ox wagon sheet is 66x64). For carts, "steps" can be wheel turns and a slight bounce.
+- **8 columns** (the player, 96x64): a full looping walk cycle, in order: contact (right foot forward),
+  down, passing, up, contact (left foot forward), down, passing, up. **Column 0 doubles as the standing
+  pose**, so it should read as standing when shown alone. Arms swing opposite to the legs; the body dips
+  1 px on the "down" frames and rises on the "up" frames; the cloak trails a frame behind.
 - Rows, top to bottom: facing **down, left, right, up**.
 If present, the engine animates it; otherwise it uses the static sprite.
+The player's right hand (screen-left when facing down) may hold a torch drawn separately (`torch_held`), so keep that
+hand visible and not covered by the cloak.
 
 ## Item icons: `art/icons/<good_id>.png`
 16x16, transparent background, used in the trade window.
-grain, fish, ale, wool, cloth, timber, stone, iron_ore, tools, salt, spices, wine, pelts, medicine, parcel.
+grain, fish, ale, wool, cloth, timber, stone, iron_ore, tools, salt, spices, wine, pelts, medicine, parcel, torch.
+
+## Item sprites: `art/items/<good_id>.png`
+32x32, transparent background, shown in the inventory (Pack) window at 2x and in its detail
+panel at 3x. One per good in `data/goods.json` (all 16 icon ids above, including `parcel` and
+`torch`). Same subject as the 16x16 icon but with room for detail: material, wear, a highlight
+from the top-left, a dark 1px outline so it reads on the dark slot. Fill most of the 32x32,
+leaving a pixel or two of margin. Missing files fall back to the icon drawn at 2x.
 
 ## Deliverables checklist
 - All files above at exact sizes (a script should verify dimensions).

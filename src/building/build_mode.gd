@@ -35,6 +35,7 @@ func start(id: String) -> void:
 	_ghost.offset = Vector2(0, -_ghost.texture.get_height() / 2.0)
 	visible = true
 	player.can_attack = false
+	player.cancel_path()
 	_update_target()
 
 
@@ -103,7 +104,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed(a):
 			_use_mouse = false
 			return
-	if event.is_action_pressed("attack"):
+	if event.is_action_pressed("attack") or event.is_action_pressed("click"):
 		place()
 	elif event.is_action_pressed("dismantle"):
 		take_down()

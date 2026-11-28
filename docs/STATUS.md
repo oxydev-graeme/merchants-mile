@@ -2,7 +2,7 @@
 
 Update this at the end of every session: what changed, what's next, known issues.
 
-## Current version: v0.4 "news" (2026-11-28)
+## Current version: v0.6 "pack" (2026-11-28)
 
 ### What works
 - **World**: seeded procedural continent (192x192 chunks, 3,072 tiles square), 9 biomes,
@@ -17,7 +17,21 @@ Update this at the end of every session: what changed, what's next, known issues
   in the journal, as rings on the map (green = glut) and as "(in demand!)" / "(glut!)" tags in
   the market.
 - **Trading UI**: market tab (buy/sell 1, Shift 10, Ctrl max), cargo by weight (capacity 60).
-- **Day/night**: 10-minute days, dusk/night tint, player lantern, town lamps.
+- **Day/night**: 10-minute days, dusk/night tint, town lamps. A screen vignette (`Vignette`)
+  is gentle by day and closes in hard at night; a torch, a lamplit town or a lit campfire eases
+  it back (`config.json` "vignette"). Without a torch you have only a faint glow at your feet.
+- **Movement**: eased (exponential accel/decel, `player.accel`/`decel`); 8-frame player walk
+  cycle that advances with distance walked, so feet don't skate; footsteps fire on the footfall
+  frames; dust puffs when sprinting off-road.
+- **Click to walk**: left-click the ground to walk there by A* (`Pathfinder`: terrain, trees,
+  rocks, solid structures, town buildings), with string-pulled smooth paths, an ease-in at the
+  end, a destination marker, and drag-to-steer. Click a creature to walk up and strike it. Any
+  movement key cancels. Space still attacks; click places in build mode.
+- **Torch**: a cheap good (0.5 weight) every market stocks; logging camps and ports make them,
+  mines use them. T holds one up (only if you have one in your pack): a flickering warm light,
+  drawn in your hand per facing, but creatures see you from 1.3x further at night
+  (`torch.mob_sight_mult`). Selling or losing your last torch puts it out. Saved as
+  `player.torch_lit` (no migration needed).
 - **Danger**: 5 mob types (wolf, ghoul, night hound, bog lurker, sand scorpion), spawn rules by
   biome and time, more at night, fewer near roads, none near towns. Chase/give-up AI. Sprint
   with stamina to escape. Optional melee (Space/click). Kills can drop pelts.
@@ -37,8 +51,17 @@ Update this at the end of every session: what changed, what's next, known issues
   keep creatures out (5 tiles) and burn 6 h per timber (E feeds them). Tents sleep you until
   morning if the fire will last. Chests hold 120 weight and survive death. Camps show on the map.
 - **Saving**: autosave on entering a town, F5/F9, continue on launch.
-- **Art**: Codex rounds 1 to 4 are live: all terrain, buildings, player, 5 mobs with walk cycles, 15 icons (see ART_PIPELINE.md).
-- **Tests**: 198 unit checks + 22 smoke checks, all passing (`tools/test.sh`). A test that
+- **UI**: pixel font throughout (Ark Pixel 12px, crisp at 12/24/36), square pixel-style theme
+  for buttons, tabs, sliders, checkboxes. HUD has Pack and Menu buttons; over-world text
+  (log, hints, prompts, town names) sits on dark strips.
+- **Pack** (I or the HUD button): cargo as a slot grid with 32x32 item sprites and quantities,
+  a detail panel (description, weight, best known price), hold/put away a torch, drop 1, drop
+  all (asks twice). Shows capacity and your pack animal or cart.
+- **Menu** (Esc or the HUD button): resume, save, load last save, settings (sound and ambience
+  volume, mute, fullscreen, key hints; kept in `user://settings.cfg`), controls list, new world,
+  save and quit, quit without saving. Load, new world and quit-without-saving ask twice.
+- **Art**: Codex rounds 1 to 5 are live: all terrain, buildings, player (8-frame walk), 5 mobs with walk cycles, held torch, 16 icons (see ART_PIPELINE.md).
+- **Tests**: 223 unit checks + 43 smoke checks, all passing (`tools/test.sh`). A test that
   crashes before its first check now counts as a failure.
 
 ### Next steps (suggested order)
@@ -54,11 +77,23 @@ Update this at the end of every session: what changed, what's next, known issues
    many or too few? Tune `market_events` in config.json and the multipliers per event.
 6. **Gear and affixes** (`items.json`, `affixes.json`), with a smith tab in towns.
 7. **More quest types**: bounty, escort, find a lost caravan, deliver to a specific NPC.
-8. **Title screen and new-game options** (seed, world size).
+8. **Title screen and new-game options** (seed, world size). The pause menu already has New
+   world; a title screen can reuse PauseMenu's page style.
 9. Scale the world to ~1,000 chunks, then thread chunk generation if it stutters.
 
 ### Known issues / rough edges
-- Mobs have no pathfinding, so a wall pins a chasing mob against it rather than routing round.
+- The market and stable lists still use the 16x16 icons; the 32x32 item sprites are only in
+  the Pack.
+- Only one save slot. The menu's Load loads it; there's no slot picker yet.
+- 12px body text is small on big monitors (it's 1x of a 12px pixel font at 1280x720). If it's
+  too small, the next step is a UI scale setting (render UI at 2x a 640x360 base).
+- Click paths are planned once (and re-planned if stuck), so a mob stepping into the way can
+  nudge you; the pack animal still ignores collision.
+- Clicking a chest or fire walks you next to it but doesn't open/use it (E still does).
+- The night vignette is screen-space, so it doesn't know about other light sources out in the
+  world (a distant town still sits in the dark band until you're in it).
+- Torches never burn out. If that feels too cheap, a burn time per torch is the next step.
+- Mobs have no pathfinding (only the player's click-to-walk does), so a wall pins a chasing mob against it rather than routing round.
 - You can wall yourself in completely (X takes a wall down again).
 - Placeholder sounds are untested by ear (levels were checked numerically; see AUDIO.md to
   export and listen).
@@ -66,7 +101,6 @@ Update this at the end of every session: what changed, what's next, known issues
 - No title screen; new game = `godot --path . -- --new` (or delete the save).
 - Mobs walk straight at you (no pathfinding); they can get stuck on trees. Fine for now.
 - Mobs can overlap each other (no mob-to-mob collision).
-- Town names are drawn in-world with a small default font; may blur at some zooms.
 - Market rows don't show the per-unit price creep when buying 10 at once (the total is correct).
 - Prices for the current town in "Best known elsewhere" exclude the current town by design.
 - Market events ignore quests: a shortage doesn't post a supply notice of its own (supply quests
@@ -90,3 +124,16 @@ Update this at the end of every session: what changed, what's next, known issues
   towns within range, News on the notice board and in the journal, map rings, market row tags,
   save v4 with migration, `--event=id[@I]` debug flag, 29 new unit checks + 1 smoke check.
   Map says "You are here." for the current town.
+- **2026-11-28 (session 5)**: v0.5 polish. Eased movement, distance-driven walk animation with
+  N-column sheets (`SpriteAnimator.stepped`), click-to-walk (`Pathfinder`, `ClickMarker`,
+  `click` action; `attack` is Space only now), torch good + T to hold (`torch` action, light,
+  mob sight), `Vignette` CanvasLayer (UI moved to layer 10), `--torch` / `--walk=dir` debug
+  flags, `TownNode.BUILDINGS`/`footprints`. Codex art round 5 (8-frame player walk, held torch,
+  torch icon) done and live; Codex hit its usage limit just after writing the files, so the
+  result file is empty but ART_LOG.md has its notes.
+- **2026-11-28 (session 6)**: v0.6. Pixel font (Ark Pixel, after auditioning seven; see
+  DECISIONS.md) and pixel theme (`UiKit.install_theme`), `world_label` strips, town tags moved
+  to the Hud. `InventoryWindow` (Pack), `PauseMenu` (settings, controls, save/load/new/quit),
+  `Settings` (user://settings.cfg), Sfx volume controls, goods `desc`, `Visuals.item()`,
+  `inventory` action (I), `--open=pack|menu|settings|controls`, `tools/font_preview.gd`.
+  Codex round 6 (16 item sprites at 32x32) on gpt-6.2-sol.

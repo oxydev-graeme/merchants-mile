@@ -1,9 +1,12 @@
 """Rebuild the native artwork and the labelled review board."""
+import json
 import sys
 sys.dont_write_bytecode = True
 from atelier import *
 from PIL import ImageFont
-import terrain, travellers, settlement, goods, transports, camp
+import terrain, travellers, settlement, goods, transports, camp, items
+
+PACK_SLOT = '#2a303c'
 
 def palette():
     swatch=blank(len(PIGMENTS),1)
@@ -16,7 +19,9 @@ def palette():
 
 def sheet():
     W=1264
-    im=blank(W,2224,'W')
+    walk_panel_height = 654
+    pack_panel_height = 750
+    im=blank(W,2224+walk_panel_height+pack_panel_height,'W')
     pen=ImageDraw.Draw(im)
     pen.fontmode='1'
     def font(name,sz):
@@ -64,19 +69,19 @@ def sheet():
         display('sprites',name,center,847,True,True)
         txt(center,862,name,small,'D','mt')
         xx+=width
-    section(903,'Trade goods','15 ICONS   /   16 × 16')
+    section(903,'Trade goods','16 ICONS   /   16 × 16')
     for i,name in enumerate(goods.GOODS):
-        x=68+80*i
+        x=65+75*i
         display('icons',name,x,1020,True,True)
         txt(x,1035,name,small,'D','mt')
-    section(1080,'Travellers & creatures','STANDING POSE   /   WALK CYCLES FACING DOWN · LEFT · RIGHT · UP')
-    for i,name in enumerate(travellers.ACTORS):
-        x=29+i*202
-        rect(im,(x,1130,x+197,1472),'I')
-        display('sprites',name,x+98,1201,True,True)
-        display('sprites',name+'_walk',x+98,1211,True)
-        txt(x+98,1480,name,small,'D','mt')
-        txt(x+98,1497,name+'_walk',small,'R','mt')
+    section(1080,'Creatures','STANDING POSE   /   WALK CYCLES FACING DOWN · LEFT · RIGHT · UP')
+    for i,name in enumerate(n for n in travellers.ACTORS if n != 'player'):
+        x=29+i*243
+        rect(im,(x,1130,x+236,1472),'I')
+        display('sprites',name,x+118,1201,True,True)
+        display('sprites',name+'_walk',x+118,1211,True)
+        txt(x+118,1480,name,small,'D','mt')
+        txt(x+118,1497,name+'_walk',small,'R','mt')
     section(1535,'Stable','MERCHANT FOR SCALE   /   DOWN · LEFT · RIGHT · UP')
     for i,name in enumerate(transports.SIZES):
         x=28+i*303
@@ -101,6 +106,51 @@ def sheet():
             for col in range(3):
                 display('sprites',name,x+123+64*col,2100+64*row,bottom=True)
         txt(x+175,2181,name,small,'D','mt')
+
+    # Move the back catalogue down to make room for the merchant studies.
+    im.paste(im.crop((0,101,W,2224)), (0,101+walk_panel_height))
+    rect(im,(0,101,W,100+walk_panel_height),'W')
+    section(120,'Merchant on foot','12 × 16 PER CEL   /   DIRECTION STRIPS AT 8×')
+    txt(28,184,'player_walk  /  4×',mono,'D')
+    rect(im,(28,213,419,476),'I')
+    display('sprites','player_walk',32,217)
+    txt(28,508,'torch_held  /  4×',mono,'D')
+    display('sprites','torch_held',28,553)
+    txt(224,508,'Trade icon  /  4×',mono,'D')
+    display('icons','torch',224,537)
+    txt(28,625,'Static merchant',mono,'D')
+    display('sprites','player',28,658)
+    txt(224,625,'Idle with torch',mono,'D')
+    phases = ('R contact', 'Down', 'Passing', 'Up', 'L contact', 'Down', 'Passing', 'Up')
+    for col, label in enumerate(phases):
+        txt(518+97*col,184,label,small,'D','mt')
+    with Image.open(ROOT/'sprites/player_walk.png') as walk:
+        idle = walk.crop((0,0,12,16))
+        held = blank(16,19)
+        held.alpha_composite(idle,(3,3))
+        with Image.open(ROOT/'sprites/torch_held.png') as torch:
+            held.alpha_composite(torch.crop((0,0,5,12)),(2,3))
+        im.alpha_composite(held.resize((64,76),Image.Resampling.NEAREST),(224,646))
+        for row, direction in enumerate(('Down','Left','Right','Up')):
+            top = 207+row*134
+            txt(462,top+58,direction,small,'R','rt')
+            for col in range(8):
+                x = 470+col*97
+                frame = walk.crop((12*col,16*row,12*col+12,16*row+16))
+                rect(im,(x,top,x+95,top+127),'I')
+                im.alpha_composite(frame.resize((96,128),Image.Resampling.NEAREST),(x,top))
+                line(im,[(x,top+128),(x+95,top+128)],'s')
+
+    pack = json.loads((ROOT.parent/'data/goods.json').read_text())['goods']
+    im.paste(im.crop((0,101,W,2224+walk_panel_height)), (0,101+pack_panel_height))
+    rect(im,(0,101,W,100+pack_panel_height),'W')
+    section(120,'Pack','32 × 32 SPRITES BESIDE 16 × 16 TRADE ICONS   /   BOTH AT 4×')
+    for i, good in enumerate(pack):
+        x, y = 28 + (i % 4) * 304, 171 + (i // 4) * 166
+        pen.rectangle((x, y, x + 287, y + 139), fill=PACK_SLOT)
+        display('items',good['id'],x+36,y+6)
+        display('icons',good['id'],x+190,y+38)
+        txt(x+144,y+146,good['name'],mono,'D','mt')
     return im
 
 if __name__=='__main__':
@@ -110,5 +160,6 @@ if __name__=='__main__':
     transports.build()
     camp.build()
     goods.build()
+    items.build()
     palette()
     save(sheet(),'','contact_sheet')

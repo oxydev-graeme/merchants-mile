@@ -113,6 +113,86 @@ func _ready() -> void:
 	await _frames(2)
 	check(main.structure_layer.node_count() == 0, "structure node removed")
 
+	# Eased movement: a fraction of a second after pressing a key you aren't at full speed yet.
+	player.global_position = w.tile_center(fire) + Vector2(0, 3)
+	await _frames(2)
+	Input.action_press("move_left")
+	await _frames(2)
+	var early: float = player.get("_move").length()
+	await _seconds(0.5)
+	var cruise: float = player.get("_move").length()
+	Input.action_release("move_left")
+	check(early < cruise * 0.6 and cruise > 40.0, "walking eases up to speed (%.0f -> %.0f px/s)" % [early, cruise])
+	await _seconds(0.6)
+	check(player.get("_move").length() < 1.0, "and eases to a stop")
+
+	# Click to walk: a few tiles away round any obstacles.
+	var dest := Vector2.INF
+	var ft := w.tile_of(player.global_position + Vector2(0, -3))
+	for r in range(4, 8):
+		for d in [Vector2i(r, 0), Vector2i(-r, 0), Vector2i(0, r), Vector2i(0, -r)]:
+			if dest == Vector2.INF and not Pathfinder.find_path(player.global_position, w.tile_center(ft + d) + Vector2(0, 3)).is_empty():
+				dest = w.tile_center(ft + d) + Vector2(0, 3)
+	check(dest != Vector2.INF, "found somewhere to click")
+	player.click_at(dest)
+	check(not player.path.is_empty(), "a click plans a path")
+	for i in 40:
+		await _seconds(0.1)
+		if player.path.is_empty():
+			break
+	check(player.global_position.distance_to(dest) < 3.0, "click-walked to the spot (%.1f px off)" % player.global_position.distance_to(dest))
+	player.click_at(dest + Vector2(40, 0))
+	var planned := not player.path.is_empty()
+	Input.action_press("move_up")
+	await _seconds(0.1)
+	Input.action_release("move_up")
+	check(planned and player.path.is_empty(), "a movement key cancels a click path")
+
+	# Torch: only with one in your pack; lights up and makes creatures see you from further.
+	GameState.player.torch_lit = false
+	player.toggle_torch()
+	check(not player.torch_held(), "no torch without one in your pack")
+	GameState.add_cargo("torch", 1)
+	player.toggle_torch()
+	await _frames(2)
+	check(player.torch_held() and player.get("_torch").visible, "holding a lit torch")
+	check(player.get("_torch_light").energy > 0.5, "the torch lights the night")
+	GameState.remove_cargo("torch", GameState.cargo_qty("torch"))
+	await _seconds(0.1)
+	check(not player.torch_held() and not player.get("_torch").visible, "selling your last torch puts it out (held %s, shown %s, have %d)" % [player.torch_held(), player.get("_torch").visible, GameState.cargo_qty("torch")])
+
+	# Pack window: lists cargo, drops goods, closes on I.
+	GameState.add_cargo("grain", 3)
+	main.inventory.open()
+	await _frames(2)
+	check(get_tree().paused and main.inventory.visible, "the Pack opens and pauses the game")
+	var slots: int = main.inventory._grid.get_child_count()
+	check(slots >= InventoryWindow.MIN_SLOTS, "the Pack shows a grid of slots (%d)" % slots)
+	main.inventory._selected = "grain"
+	main.inventory._drop(1)
+	check(GameState.cargo_qty("grain") == 2, "dropping one grain from the Pack")
+	main.inventory._drop_all()
+	check(GameState.cargo_qty("grain") == 2, "drop all asks first")
+	main.inventory._drop_all()
+	check(GameState.cargo_qty("grain") == 0, "then drops them all")
+	main.inventory.close()
+	check(not get_tree().paused, "closing the Pack unpauses")
+
+	# Pause menu and settings.
+	main.pause_menu.open()
+	await _frames(2)
+	check(get_tree().paused and main.pause_menu.visible, "the menu opens and pauses")
+	main.pause_menu._show_settings()
+	var before := float(Settings.get_value("sfx_volume"))
+	Settings.set_value("sfx_volume", 0.4)
+	check(is_equal_approx(Sfx.sfx_volume, 0.4), "the volume setting reaches Sfx")
+	Settings.load_and_apply()
+	check(is_equal_approx(float(Settings.get_value("sfx_volume")), 0.4), "settings persist to disk")
+	Settings.set_value("sfx_volume", before)
+	main.pause_menu.close()
+	check(not get_tree().paused, "resuming unpauses")
+	check(UiKit.font() is FontFile and (UiKit.font() as FontFile).fixed_size == UiKit.FONT_PX, "the pixel font loaded")
+
 	# Save and load round trip through the real scene.
 	GameState.add_gold(123)
 	var gold := GameState.gold()

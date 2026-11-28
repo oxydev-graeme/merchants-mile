@@ -26,10 +26,12 @@ Obsidian vault: `~/Dropbox/Obsidian/infinite-pixel-rpg/`. This repo is the "how"
 
 ## Commands
 - `tools/test.sh`: unit tests + smoke test (real scene, simulated play), headless.
-- `tools/shot.sh <name> [--seed=N --hour=H --town=I --offset=X,Y --mobs=N --open=trade|map|journal|notices|stable|inn|build|storage --give=good:qty --gold=N --transport=id --build=id@dx,dy --place=id --event=id[@I]]`
+- `tools/shot.sh <name> [--seed=N --hour=H --town=I --offset=X,Y --mobs=N --open=trade|map|journal|notices|stable|inn|build|storage|pack|menu|settings|controls --give=good:qty --gold=N --transport=id --build=id@dx,dy --place=id --event=id[@I] --torch --walk=left|right|up|down]`
   saves `screenshots/<name>.png`. **Look at a screenshot before calling UI work done.**
 - `godot --headless --path . res://tools/world_preview.tscn -- --seed=N --out=/abs/map.png`
   renders the world map and prints stats (for tuning world gen).
+- `godot --path . -s res://tools/font_preview.gd -- --out=/abs/p.png`: renders the UI font at
+  several sizes (to check it stays crisp after changing `UiKit.FONT_PATH`).
 - Run the game: `godot --path .` (add `-- --new` to ignore the save).
 - Godot binary: `~/.local/bin/godot` (4.7.2 stable).
 

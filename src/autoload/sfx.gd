@@ -12,6 +12,8 @@ const POOL_SIZE := 12
 const COOLDOWN := {"alert": 3.0, "hurt": 0.25, "step": 0.08, "coin": 0.06, "chest": 0.08}
 
 var muted := false
+var sfx_volume := 1.0        ## 0..1, from Settings
+var ambience_volume := 1.0   ## 0..1, from Settings
 var _streams: Dictionary = {}   ## id -> AudioStream (loaded or synthesised)
 var _pool: Array[AudioStreamPlayer] = []
 var _next := 0
@@ -69,7 +71,8 @@ func _process(_delta: float) -> void:
 
 
 func _fade_db(base: float, amount: float) -> float:
-	return -80.0 if muted or amount <= 0.01 else base + linear_to_db(amount)
+	var a := amount * ambience_volume
+	return -80.0 if muted or a <= 0.01 else base + linear_to_db(a)
 
 
 func _ambience_player(id: String) -> AudioStreamPlayer:
@@ -83,7 +86,7 @@ func _ambience_player(id: String) -> AudioStreamPlayer:
 
 ## Play a one-shot sound. `pitch_jitter` randomises pitch a little so repeats don't drone.
 func play(id: String, volume_db: float = 0.0, pitch_jitter: float = 0.06) -> void:
-	if not _enabled or muted:
+	if not _enabled or muted or sfx_volume <= 0.01:
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - float(_last_played.get(id, -99.0)) < float(COOLDOWN.get(id, 0.0)):
@@ -92,13 +95,15 @@ func play(id: String, volume_db: float = 0.0, pitch_jitter: float = 0.06) -> voi
 	var p := _pool[_next]
 	_next = (_next + 1) % _pool.size()
 	p.stream = stream_for(id)
-	p.volume_db = Content.cfg_f("audio.sfx_db", -6.0) + volume_db
+	p.volume_db = Content.cfg_f("audio.sfx_db", -6.0) + volume_db + linear_to_db(sfx_volume)
 	p.pitch_scale = 1.0 + randf_range(-pitch_jitter, pitch_jitter)
 	p.play()
 
 
 func toggle_mute() -> void:
 	muted = not muted
+	Settings.values["muted"] = muted
+	Settings.save()
 	Events.message.emit("Sound off." if muted else "Sound on.")
 
 

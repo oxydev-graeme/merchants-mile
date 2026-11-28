@@ -108,3 +108,19 @@ Drew six camp sprites at native resolution with the shared daylight palette. The
 Reviewed the camp beside the merchant on grass and sand at 3×. The first stone wall read as diagonal stripes, so I redrew it with staggered courses and carried individual stones across the tile edge. I also lightened the ash behind the charred logs so their crossed shape survives at play scale.
 
 The [contact sheet](contact_sheet.png) shows each wall as a single segment and as a 3×2 block on the game’s 16-pixel grid. The updated verifier passed all 65 game PNGs and checked both blocks for gaps and correct overlap. Visual review used the exported sprites and terrain composites.
+
+## Round 5
+
+Redrew the merchant’s walk as 32 native 12×16 cels. The teal hood, red scarf, diagonal strap and buckled pack keep the merchant recognisable beside the original standing sprite. The arms swing against the stride, the shoulders dip one pixel under load, and the pack and split cloak hem follow a beat later. The right hand stays exposed for the torch. Its three flame shapes share a fixed wrapped head and wooden grip. The 16×16 trade icon shows the same torch at an angle.
+
+Reviewed all four walks frame by frame on the [contact sheet](contact_sheet.png) at 8× and on sand at the game’s 3× scale, including the transition from frame 7 to frame 0. I shortened the hem where it hid a lifted boot, exposed the scarf below the chin and filled a gap at the nape in the rear passing pose. In both profiles the planted toe travels one pixel per frame from contact to toe-off. In the front and rear views each boot stays in its own lane and its sole changes height by at most one pixel between frames.
+
+The updated verifier passed all 67 game PNGs, including all 32 player poses and the three anchored torch frames. The day and night game captures show the same standing silhouette, with the lit torch in the screen-left hand at night. The walk review used the exported frames.
+
+## Round 6
+
+Finished all 16 Pack sprites at native 32×32 in Python and Pillow. They share the trade icons’ colours, a one-pixel ink edge and top-left lighting. The larger sprites show details such as the fish’s gill and scales, cut rings on the logs and rock salt crystals in the open sack. The Pack torch shows the pitch-soaked wrapping before it is lit.
+
+Reviewed each pair at 4× on the [contact sheet](contact_sheet.png) and the full set together at the Pack’s 2× scale on `#2a303c`. After that review I reworked the pitch and bands on the torch head, clarified the red wax on the wine and parcel, and added separation between the spices and the jar rim.
+
+The updated verifier passed all 83 game PNGs. It checks the Pack IDs against `data/goods.json`, the 32×32 RGBA format, shared palette, binary transparency and 4× placement on the slot colour. Visual review used the exported PNGs.

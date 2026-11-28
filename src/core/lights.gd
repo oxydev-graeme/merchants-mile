@@ -1,6 +1,6 @@
 class_name Lights
 extends RefCounted
-## Helpers for 2D point lights (lantern, town lamps). Night darkness comes from DayNight.
+## Helpers for 2D point lights (torch, town lamps). Night darkness comes from DayNight.
 
 static var _tex: Texture2D
 

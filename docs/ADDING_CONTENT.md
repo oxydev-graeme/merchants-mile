@@ -6,12 +6,15 @@ example) shows in the test output and the Godot debugger.
 
 ## A good: `data/goods.json`
 ```json
-{ "id": "honey", "name": "Honey", "base_price": 20, "weight": 1, "color": "#e8b030" }
+{ "id": "honey", "name": "Honey", "base_price": 20, "weight": 1, "color": "#e8b030",
+  "desc": "Combs and jars from the hill apiaries. Sweet, light and always wanted." }
 ```
 - `base_price` is the price at target stock; `weight` uses cargo space (capacity 60).
 - Optional: `"target_stock": 30`, `"tradeable": false` (quest-only items like `parcel`).
 - Then make some town type produce it and another consume it, or it'll be flat-priced everywhere.
+- `desc`: one or two sentences shown in the Pack (inventory) window.
 - Icon: `art/icons/honey.png` (16x16), or a placeholder square in `color` is used.
+- Pack sprite: `art/items/honey.png` (32x32), or the icon is shown at 4x.
 
 ## A town type: `data/town_types.json`
 ```json

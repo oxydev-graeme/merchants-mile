@@ -1,7 +1,12 @@
 class_name Hud
 extends Control
 ## Always-on overlay: time, location, health, stamina, gold, cargo, interaction prompt,
-## message log and key hints. Reads state every frame; no game logic here.
+## message log, key hints, Pack/Menu buttons and town name tags. Reads state every frame; no
+## game logic here. Town names are drawn here in screen space (not in the world) so the pixel
+## font stays at its crisp 12px size instead of being zoomed 3x with the world.
+
+signal pack_pressed
+signal menu_pressed
 
 const MAX_MESSAGES := 6
 const MESSAGE_SECONDS := 8.0
@@ -16,6 +21,8 @@ var _gold: Label
 var _cargo: Label
 var _prompt: Label
 var _log: VBoxContainer
+var _keys: Label
+var _tags: Dictionary = {}  ## town_id -> Label
 
 
 func _ready() -> void:
@@ -43,12 +50,14 @@ func _ready() -> void:
 	_cargo = UiKit.label("", 15)
 	h.add_child(_cargo)
 
-	_prompt = UiKit.label("", 16)
-	_place(_prompt, Control.PRESET_CENTER, Rect2(-360, 28, 720, 48))  # just below the player
+	# The strip hugs the text: a CenterContainer just below the player holds the label.
+	var pc := CenterContainer.new()
+	_place(pc, Control.PRESET_CENTER, Rect2(-360, 28, 720, 48))
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(pc)
+	_prompt = UiKit.world_label("")
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_prompt.add_theme_color_override("font_outline_color", Color.BLACK)
-	_prompt.add_theme_constant_override("outline_size", 4)
-	add_child(_prompt)
+	pc.add_child(_prompt)
 
 	_log = VBoxContainer.new()
 	_place(_log, Control.PRESET_BOTTOM_LEFT, Rect2(14, -200, 620, 168))
@@ -56,12 +65,25 @@ func _ready() -> void:
 	_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_log)
 
-	var keys := UiKit.label("WASD move · Shift sprint · Space attack · E use · B build · M map · J journal · F5 save · F9 load · F8 sound", 12, UiKit.MUTED)
-	_place(keys, Control.PRESET_BOTTOM_RIGHT, Rect2(-900, -28, 888, 20))
-	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	keys.add_theme_color_override("font_outline_color", Color.BLACK)
-	keys.add_theme_constant_override("outline_size", 3)
-	add_child(keys)
+	_keys = UiKit.world_label("WASD / click move · Shift sprint · Space attack · T torch · I pack · E use · B build · M map · J journal · Esc menu", UiKit.BODY, UiKit.MUTED)
+	var kb := HBoxContainer.new()
+	kb.alignment = BoxContainer.ALIGNMENT_END
+	kb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(kb, Control.PRESET_BOTTOM_RIGHT, Rect2(-1000, -24, 990, 18))
+	add_child(kb)
+	kb.add_child(_keys)
+
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 8)
+	_place(btns, Control.PRESET_TOP_RIGHT, Rect2(-252, 12, 240, 32))
+	btns.alignment = BoxContainer.ALIGNMENT_END
+	add_child(btns)
+	for spec in [["Pack (I)", pack_pressed], ["Menu (Esc)", menu_pressed]]:
+		var sig: Signal = spec[1]
+		var b := UiKit.button(str(spec[0]), func(): sig.emit())
+		b.focus_mode = Control.FOCUS_NONE  # keyboard focus stays with the game
+		b.custom_minimum_size = Vector2(0, 30)
+		btns.add_child(b)
 
 	Events.message.connect(add_message)
 	Events.phase_changed.connect(_on_phase)
@@ -109,7 +131,41 @@ func _process(_delta: float) -> void:
 		_st.modulate = Color(1, 0.5, 0.5) if player.exhausted else Color.WHITE
 	_gold.text = "%d gold" % GameState.gold()
 	_cargo.text = "Cargo %s / %d" % [_fmt(GameState.cargo_weight()), int(GameState.capacity())]
+	_keys.visible = bool(Settings.get_value("show_hints"))
+	_update_tags()
 	_prompt.text = "[E] Visit %s (market, notices, stable, inn)" % GameState.town_name(tid) if tid != "" else context_prompt
+	_prompt.visible = _prompt.text != ""
+
+
+## Name tags over towns that are on (or near) the screen.
+func _update_tags() -> void:
+	if player == null:
+		return
+	var w := GameState.world
+	var xf := get_viewport().get_canvas_transform()
+	var vp := get_viewport_rect().size
+	var seen := {}
+	for t in w.towns:
+		var pos := w.tile_center(t.tile) + Vector2(0, -84)
+		if pos.distance_to(player.global_position) > 40.0 * w.tile_size:
+			continue
+		var sp := xf * pos
+		if sp.x < -100 or sp.y < -40 or sp.x > vp.x + 100 or sp.y > vp.y + 40:
+			continue
+		seen[t.id] = true
+		var l: Label = _tags.get(t.id)
+		if l == null:
+			l = UiKit.world_label(str(t.name))
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			add_child(l)
+			move_child(l, 0)  # under the panels
+			_tags[t.id] = l
+		l.reset_size()
+		l.position = (sp - l.size / 2.0).round()
+	for id in _tags.keys():
+		if not seen.has(id):
+			_tags[id].queue_free()
+			_tags.erase(id)
 
 
 func _fmt(x: float) -> String:
@@ -117,9 +173,8 @@ func _fmt(x: float) -> String:
 
 
 func add_message(text: String) -> void:
-	var l := UiKit.label(text, 14)
-	l.add_theme_color_override("font_outline_color", Color.BLACK)
-	l.add_theme_constant_override("outline_size", 4)
+	var l := UiKit.world_label(text)
+	l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_log.add_child(l)
 	while _log.get_child_count() > MAX_MESSAGES:
 		_log.get_child(0).free()
