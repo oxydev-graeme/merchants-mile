@@ -1,0 +1,140 @@
+"""Validate the delivered files independently against docs/ART_SPEC.md."""
+from pathlib import Path
+import re
+from PIL import Image, ImageChops
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = (ROOT.parent/'docs/ART_SPEC.md').read_text()
+tiles = spec.split('## Tiles:')[1].split('## Sprites:')[0]
+sprites = spec.split('## Sprites:')[1].split('## Walk cycles')[0]
+icons = spec.split('## Item icons:')[1].split('## Deliverables')[0]
+sprite_sizes = {name:(int(w), int(h)) for name,w,h in
+                re.findall(r'^\| (\w+) \| (\d+)x(\d+) \|',sprites,re.M)}
+tile_names = re.findall(r'^\| (\w+) \|',tiles,re.M)[1:]
+object_names = set(re.findall(r'^\| (\w+) \| OBJECT:',tiles,re.M))
+icon_names = re.search(r'^([a-z_]+(?:, [a-z_]+)+)\.$',icons,re.M)[1].split(', ')
+tile_size = tuple(map(int,re.search(r'Size \*\*(\d+)x(\d+)\*\*',tiles).groups()))
+transport_names = ['pack_mule', 'camel', 'hand_cart', 'ox_wagon']
+walk_names = 'player wolf ghoul night_hound bog_lurker sand_scorpion'.split() + transport_names
+expected = {f'tiles/{n}.png':tile_size for n in tile_names}
+expected.update({f'sprites/{n}.png':s for n,s in sprite_sizes.items()})
+expected.update({f'sprites/{n}_walk.png':(sprite_sizes[n][0]*3,sprite_sizes[n][1]*4)
+                 for n in walk_names})
+expected.update({f'icons/{n}.png':(16,16) for n in icon_names})
+numbers = (len(tile_names), len(sprite_sizes), len(walk_names), len(icon_names))
+assert numbers == (18,16,10,15), f'Unexpected inventory: {numbers}'
+assert len(object_names)==5, 'Expected five object tiles in contract'
+palette_doc = (ROOT/'PALETTE.md').read_text()
+swatches = [tuple(bytes.fromhex(rgb)) for rgb in re.findall(r'`#([A-Fa-f0-9]{6})`',palette_doc)]
+errors=[]
+
+def check(condition, message):
+    if not condition:
+        errors.append(message)
+
+def report(path, need, got, start):
+    print(f'{path:<34} {need:>13} {got:>12}  {"PASS" if len(errors)==start else "FAIL"}')
+
+def dims(size):
+    return '×'.join(map(str,size))
+
+def on_board(source, board, board_bytes):
+    # Find a multicolour opaque run, then verify every opaque pixel in the
+    # entire 4x image at each candidate location, ignoring only transparency.
+    choices=[]
+    for y in range(source.height):
+        row=[source.getpixel((x,y)) for x in range(source.width)]
+        for run in re.finditer(r'1+',''.join('1' if p[3] else '0' for p in row)):
+            pixels=row[run.start():run.end()]
+            choices.append((len(set(pixels)),len(pixels),run.start(),y,pixels))
+    if not choices:
+        return False
+    _,_,ax,ay,pixels=max(choices)
+    needle=b''.join(bytes(p[:3])*4 for p in pixels)
+    target=source.resize((source.width*4,source.height*4),Image.Resampling.NEAREST)
+    mask=target.getchannel('A')
+    rgb=target.convert('RGB')
+    pos=0
+    while (hit:=board_bytes.find(needle,pos))>=0:
+        pos=hit+1
+        if hit%3:
+            continue
+        y,x=divmod(hit//3, board.width)
+        x-=4*ax
+        y-=4*ay
+        if x<0 or y<0 or x+target.width>board.width or y+target.height>board.height:
+            continue
+        crop=board.crop((x,y,x+target.width,y+target.height))
+        delta=ImageChops.difference(rgb,crop)
+        if not Image.composite(delta,Image.new('RGB',target.size),mask).getbbox():
+            return True
+    return False
+
+print(f'{"File":<34} {"Required":>13} {"Actual":>12}  Result')
+print('-'*67)
+palette=Image.open(ROOT/'palette.png')
+check(palette.mode=='RGBA' and palette.size==(len(swatches),1),'palette dimensions or mode')
+check(list(palette.getdata())==[p+(255,) for p in swatches],'palette order differs from Markdown')
+check(len(swatches)==len(set(swatches))==32,'palette must contain 32 unique swatches')
+report('palette.png',dims((len(swatches),1)),dims(palette.size),0)
+allowed=set(swatches)
+board_asset=Image.open(ROOT/'contact_sheet.png')
+board=board_asset.convert('RGB')
+board_bytes=board.tobytes()
+board_ok=True
+for path,size in expected.items():
+    start=len(errors)
+    if not (ROOT/path).is_file():
+        errors.append('Missing '+path)
+        report(path,dims(size),'missing',start)
+        continue
+    with Image.open(ROOT/path) as im:
+        check(im.format=='PNG' and im.mode=='RGBA',path+' must be RGBA PNG')
+        check(im.size==size,path+' has the wrong dimensions')
+        px=set(im.convert('RGBA').getdata())
+        check({p[:3] for p in px if p[3]}<=allowed,path+' uses an unlisted colour')
+        alphas={p[3] for p in px}
+        if path.startswith('tiles/'):
+            frames = [im.crop((x,0,x+16,16)) for x in (0,16,32,48)]
+            if Path(path).stem in object_names:
+                for i,frame in enumerate(frames):
+                    frame_alpha = set(frame.getchannel('A').getdata())
+                    check(frame_alpha=={0,255}, f'{path} variant {i+1} needs binary transparency')
+            else:
+                check(alphas=={255},path+' ground must be opaque')
+            check(len({f.tobytes() for f in frames})==4,path+' contains repeated variants')
+        else:
+            check(alphas=={0,255},path+' needs binary transparency')
+        if path.startswith('sprites/'):
+            if path.endswith('_walk.png'):
+                w,h=size[0]//3,size[1]//4
+                standings=[]
+                for r in range(4):
+                    poses=[]
+                    for c in range(3):
+                        frame=im.crop((w*c,h*r,w*(c+1),h*(r+1)))
+                        poses.append(frame.tobytes())
+                        alpha=frame.getchannel('A')
+                        check(alpha.getextrema()==(0,255),f'{path} frame {r},{c} needs transparency and artwork')
+                        check(alpha.crop((0,h-1,w,h)).getbbox(),f'{path} frame {r},{c} floats')
+                        if c==1:
+                            standings.append(frame.tobytes())
+                    check(len(set(poses))==3,f'{path} row {r} repeats a pose')
+                check(len(set(standings))==4,f'{path} repeats a direction')
+            else:
+                check(im.getchannel('A').getbbox()[3]==im.height,path+' floats')
+        appears=on_board(im,board,board_bytes)
+        check(appears,path+' missing or incorrectly scaled on contact sheet')
+        board_ok=board_ok and appears
+        report(path,dims(size),dims(im.size),start)
+start=len(errors)
+check(board_asset.mode=='RGBA' and board_asset.getchannel('A').getextrema()==(255,255),
+      'contact sheet must be opaque RGBA')
+check(board_ok,'contact sheet does not show all game assets at 4×')
+report('contact_sheet.png','4× artwork',dims(board.size),start)
+for folder in ('tiles','sprites','icons'):
+    paths={str(p.relative_to(ROOT)) for p in (ROOT/folder).glob('*.png')}
+    check(paths=={p for p in expected if p.startswith(folder+'/')},folder+' inventory differs')
+if errors:
+    raise SystemExit('\n'.join(errors))
+print(f'\nVerified {len(expected)} game PNGs, palette order, and all 4× contact-sheet placements.')

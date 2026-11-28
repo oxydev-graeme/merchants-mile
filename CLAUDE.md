@@ -1,0 +1,43 @@
+# Pixel RPG (working title): notes for Claude
+
+Top-down pixel-art trading RPG in **Godot 4.7 / GDScript**. Design notes (the "why") live in the
+Obsidian vault: `~/Dropbox/Obsidian/infinite-pixel-rpg/`. This repo is the "how".
+
+## Start here in a new session
+1. Read `docs/STATUS.md`: what works, what's next, known issues.
+2. Skim `docs/ARCHITECTURE.md` before changing code.
+3. Run `tools/test.sh` to confirm a green baseline.
+
+## Rules
+- **Content is data.** Goods, towns, biomes, tiles, mobs, quests and tuning live in `data/*.json`.
+  Prefer adding data over adding code. See `docs/ADDING_CONTENT.md`.
+- **State lives in autoloads, not nodes.** Anything that must survive a save goes in
+  `GameState` / `GameClock` with `to_save`/`from_save`. Scene nodes are views.
+- **Systems talk through `Events`** (signal bus), not direct references.
+- **The world is regenerated from the seed**; saves hold only the seed and what changed.
+  If you change the save format, bump `SaveSystem.VERSION` and add a migration.
+- **Art is by convention**: drop PNGs at the paths in `docs/ART_SPEC.md`; no code changes.
+  Art is made by Codex. See `docs/ART_PIPELINE.md`. Don't hand-edit `art/` without saying so.
+- Typed GDScript. Inferring from a Variant is an error in this project (Godot's default
+  warnings-as-errors for that case), so write `var x: Dictionary = d.get(...)`.
+- Keep the game playable greyboxed: every visual must have a placeholder fallback, and every
+  sound a synthesised one (`Sfx.synth`).
+- A new `class_name` needs `godot --headless --path . --import` once before tests can see it.
+
+## Commands
+- `tools/test.sh`: unit tests + smoke test (real scene, simulated play), headless.
+- `tools/shot.sh <name> [--seed=N --hour=H --town=I --offset=X,Y --mobs=N --open=trade|map|journal|notices|stable|inn --give=good:qty --gold=N --transport=id]`
+  saves `screenshots/<name>.png`. **Look at a screenshot before calling UI work done.**
+- `godot --headless --path . res://tools/world_preview.tscn -- --seed=N --out=/abs/map.png`
+  renders the world map and prints stats (for tuning world gen).
+- Run the game: `godot --path .` (add `-- --new` to ignore the save).
+- Godot binary: `~/.local/bin/godot` (4.7.2 stable).
+
+## Docs index
+- `docs/STATUS.md`: progress log, next steps, known issues (update at the end of each session)
+- `docs/ARCHITECTURE.md`: how the code fits together
+- `docs/ADDING_CONTENT.md`: recipes for towns, goods, mobs, biomes, quests, art
+- `docs/DECISIONS.md`: design and tech decisions with reasons
+- `docs/ART_SPEC.md`: art contract (paths, sizes, style)
+- `docs/ART_PIPELINE.md`: how to get Codex to make art
+- `docs/AUDIO.md`: sound ids, placeholder synth, how to drop in real sounds

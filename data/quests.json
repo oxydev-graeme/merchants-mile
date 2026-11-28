@@ -1,0 +1,8 @@
+{
+  "quests": [
+    { "id": "supply", "name": "Supply run", "script": "res://src/quests/templates/supply_quest.gd", "weight": 3,
+      "params": { "min_qty": 8, "max_qty": 20, "reward_mult": 1.8, "min_days": 3, "max_days": 5 } },
+    { "id": "courier", "name": "Courier", "script": "res://src/quests/templates/courier_quest.gd", "weight": 2,
+      "params": { "min_tiles": 150, "max_tiles": 900, "base_reward": 20, "reward_per_tile": 0.25, "slack": 2.5, "grace_hours": 12 } }
+  ]
+}

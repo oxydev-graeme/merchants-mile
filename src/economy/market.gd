@@ -1,0 +1,105 @@
+class_name Market
+extends RefCounted
+## One town's market. Each tradeable good has:
+##   stock        current units on hand (float, shown floored)
+##   production   units made per game day (from the town type, jittered per town)
+##   consumption  units used per game day
+##   target       reference stock where the price equals the base price
+## Every game hour: stock += (production - consumption) + drift back toward target.
+## Equilibrium stock = target + (production - consumption) / drift, so producers sit above
+## target (cheap) and consumers below (expensive). Price = base * (target / stock) ^ elasticity,
+## clamped. Each unit you buy or sell moves stock by 1, so prices react to your trading.
+## Tuning lives in config.json "economy".
+
+var town_id: String
+var stock: Dictionary = {}
+var production: Dictionary = {}
+var consumption: Dictionary = {}
+var target: Dictionary = {}
+
+
+static func create(town: Dictionary, rng: RandomNumberGenerator) -> Market:
+	var m := Market.new()
+	m.town_id = town.id
+	var tt := Content.get_entry("town_types", str(town.type))
+	var jitter := Content.cfg_f("economy.production_jitter", 0.2)
+	var produces: Dictionary = tt.get("produces", {})
+	var consumes: Dictionary = tt.get("consumes", {})
+	var default_target := Content.cfg_f("economy.default_target_stock", 30.0)
+	for g in Content.ids("goods"):
+		var good := Content.get_entry("goods", g)
+		if not good.get("tradeable", true):
+			continue
+		m.target[g] = float(good.get("target_stock", default_target))
+		m.production[g] = float(produces.get(g, 0.0)) * rng.randf_range(1.0 - jitter, 1.0 + jitter)
+		m.consumption[g] = float(consumes.get(g, 0.0)) * rng.randf_range(1.0 - jitter, 1.0 + jitter)
+		m.stock[g] = m.equilibrium_stock(g)
+	return m
+
+
+func goods() -> Array:
+	return stock.keys()
+
+
+func equilibrium_stock(g: String) -> float:
+	var drift := Content.cfg_f("economy.drift_per_day", 0.25)
+	return maxf(0.0, target[g] + (production[g] - consumption[g]) / drift)
+
+
+func tick_hours(hours: float) -> void:
+	var drift := Content.cfg_f("economy.drift_per_day", 0.25)
+	var d := hours / 24.0
+	for g in stock:
+		var s: float = stock[g]
+		s += (production[g] - consumption[g]) * d + (target[g] - s) * drift * d
+		stock[g] = maxf(0.0, s)
+
+
+func price(g: String) -> float:
+	var base := float(Content.get_entry("goods", g).get("base_price", 1))
+	var mult := pow(target[g] / maxf(stock[g], 1.0), Content.cfg_f("economy.elasticity", 0.9))
+	mult = clampf(mult, Content.cfg_f("economy.min_mult", 0.35), Content.cfg_f("economy.max_mult", 3.0))
+	return base * mult
+
+
+## What the player pays for one unit.
+func buy_price(g: String) -> int:
+	return maxi(1, ceili(price(g) * (1.0 + Content.cfg_f("economy.spread", 0.12))))
+
+
+## What the player receives for one unit.
+func sell_price(g: String) -> int:
+	return maxi(1, floori(price(g) * (1.0 - Content.cfg_f("economy.spread", 0.12))))
+
+
+func available(g: String) -> int:
+	return floori(stock.get(g, 0.0))
+
+
+func is_producer(g: String) -> bool:
+	return production.get(g, 0.0) > consumption.get(g, 0.0)
+
+
+func is_consumer(g: String) -> bool:
+	return consumption.get(g, 0.0) > production.get(g, 0.0)
+
+
+func apply_buy(g: String, qty: int) -> void:
+	stock[g] = maxf(0.0, stock[g] - qty)
+
+
+func apply_sell(g: String, qty: int) -> void:
+	stock[g] = stock[g] + qty
+
+
+## Saves stock only; production/consumption are regenerated from the seed, so edits to
+## town_types.json apply to existing saves.
+func to_save() -> Dictionary:
+	return {"stock": stock.duplicate()}
+
+
+func from_save(d: Dictionary) -> void:
+	var s: Dictionary = d.get("stock", {})
+	for g in s:
+		if stock.has(g):
+			stock[g] = float(s[g])

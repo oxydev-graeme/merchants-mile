@@ -1,0 +1,37 @@
+# Art pipeline (Codex)
+
+Graeme wants Codex (OpenAI) to make the pixel art, partly to test its pixel-art ability. Token
+cost is not a concern ("burn those codex tokens").
+
+## How to ask Codex for art
+1. Update `docs/ART_SPEC.md` with the new or changed assets (path, size, description).
+   Add data entries too if they're new ids.
+2. Write the brief as `tools/codex/art_roundN.md`. Say what changed and why, and attach
+   in-game screenshots so Codex sees how its art actually renders.
+3. Run (from the repo root, takes 10 to 30 min, safe to background):
+```bash
+CODEX=$(ls -d ~/.vscode/extensions/openai.chatgpt-*/bin/linux-x86_64/codex | tail -1)
+nohup "$CODEX" exec --skip-git-repo-check -s workspace-write -C "$PWD" \
+  -c model_reasoning_effort='"high"' \
+  -i screenshots/<shot>.png \
+  -o tools/codex/art_roundN.result.md - < tools/codex/art_roundN.md \
+  > tools/codex/art_roundN.log 2>&1 &
+```
+4. When done: read `tools/codex/art_roundN.result.md`, look at `art/contact_sheet.png`, take
+   in-game screenshots (`tools/shot.sh`), and log the outcome below.
+
+Codex is not on PATH; the binary ships with the VS Code ChatGPT extension (path above).
+It is signed in via `~/.codex/auth.json`. Default model is set in `~/.codex/config.toml`.
+
+## Rules given to Codex every round
+- Write only inside `art/` (scratch scripts in `art/_work/`).
+- True-resolution pixel art on the shared palette (`art/PALETTE.md`).
+- Verify dimensions (`python3 art/_work/verify.py`), regenerate `art/contact_sheet.png`,
+  append to `art/ART_LOG.md`.
+
+## Rounds
+| Round | Brief | Result |
+|---|---|---|
+| 1 | Full asset set from ART_SPEC v1 | 49 PNGs, 32-colour palette, walk cycles for player + 5 mobs. Drew at true resolution with Python/Pillow, hand-placed pixel clusters (didn't use image generation). ~66k tokens. Strong: reads well at 3x, consistent palette, good icons. Problems: obstacle tiles included their own ground (dark squares in grassland); town floor read as a wall; buildings too small (my spec). |
+| 2 | Object tiles transparent, new town floor, larger buildings, notice board + well (in-game screenshots attached) | All fixed, 51 PNGs pass its verifier, ~49k tokens. In game: trees/rocks overlay any ground cleanly, cobbles read as floor, timber-framed buildings at person scale, notice board and roofed well. Took screenshot feedback well. |
+| 3 | Pack mule, camel, hand cart, ox wagon (static + walk sheets), with Stable-tab and follower screenshots | 8 PNGs, all 59 game PNGs pass its verifier. Read well at 3x in the Stable tab and following the player; separated the cart handles and darkened the camel muzzle after checking its own contact sheet. Note: `codex exec` lingered after writing its result; the result file is the real "done" signal. |

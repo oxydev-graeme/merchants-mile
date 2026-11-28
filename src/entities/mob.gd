@@ -1,0 +1,134 @@
+class_name Mob
+extends CharacterBody2D
+## A hostile creature defined in data/mobs.json. Simple state machine:
+##   WANDER -> (player within sight) -> CHASE -> (out of sight*1.3 for give_up_seconds,
+##   or player safe in town) -> WANDER.
+## Mobs never enter town safe zones. "night" mobs fade away at dawn. Combat is optional by
+## design: the player out-sprints most mobs and they give up once they lose you.
+
+enum State { WANDER, CHASE }
+
+var mob_id: String
+var def: Dictionary
+var hp: float
+var state := State.WANDER
+var _wander_dir := Vector2.ZERO
+var _wander_t := 0.0
+var _lost_t := 0.0
+var _attack_cd := 0.0
+var _knockback := Vector2.ZERO
+var _fading := false
+var _facing := Vector2.DOWN
+var _sprite: SpriteAnimator
+var _player: Player
+
+
+func setup(id: String) -> void:
+	mob_id = id
+	def = Content.get_entry("mobs", id)
+	hp = float(def.get("hp", 20))
+
+
+func _ready() -> void:
+	add_to_group("mobs")
+	collision_layer = 4
+	collision_mask = 1
+	_sprite = SpriteAnimator.new()
+	_sprite.setup(mob_id, def)
+	add_child(_sprite)
+	var shape := CollisionShape2D.new()
+	var c := CircleShape2D.new()
+	c.radius = 4.0
+	shape.shape = c
+	shape.position = Vector2(0, -3)
+	add_child(shape)
+	modulate.a = 0.0
+	create_tween().tween_property(self, "modulate:a", 1.0, 0.5)
+
+
+func _physics_process(delta: float) -> void:
+	if _player == null:
+		_player = get_tree().get_first_node_in_group("player")
+		if _player == null:
+			return
+	var dark := GameClock.darkness()
+	if str(def.get("active", "always")) == "night" and dark < 0.3 and not _fading:
+		_fade_out()
+	var to_player := _player.global_position - global_position
+	var dist := to_player.length()
+	var sight := lerpf(float(def.get("sight_day", 60)), float(def.get("sight_night", 100)), dark)
+	var safe := GameState.current_town_id != ""
+	var speed := float(def.get("speed", 50))
+	_attack_cd -= delta
+
+	match state:
+		State.WANDER:
+			_wander_t -= delta
+			if _wander_t <= 0.0:
+				_wander_t = randf_range(1.0, 3.0)
+				_wander_dir = Vector2.ZERO if randf() < 0.3 else Vector2.from_angle(randf() * TAU)
+			velocity = _wander_dir * speed * 0.4
+			if dist < sight and not safe and not _fading:
+				state = State.CHASE
+				_lost_t = 0.0
+				Events.mob_alerted.emit(mob_id)
+		State.CHASE:
+			velocity = to_player.normalized() * speed
+			if dist > sight * 1.3 or safe:
+				_lost_t += delta
+				if _lost_t > float(def.get("give_up_seconds", 3.0)):
+					state = State.WANDER
+					_wander_t = 0.0
+			else:
+				_lost_t = 0.0
+			if dist < float(def.get("reach", 14)) and _attack_cd <= 0.0:
+				_attack_cd = float(def.get("attack_cooldown", 1.0))
+				_player.take_damage(float(def.get("damage", 5)), to_player.normalized())
+
+	# Keep out of town safe zones.
+	var near := GameState.world.nearest_town(global_position)
+	if not near.is_empty():
+		var safe_r := Content.cfg_f("world.town_safe_radius", 9.0) * GameState.world.tile_size
+		var tpos := GameState.world.tile_center(near.town.tile)
+		if near.distance < safe_r * 1.1:
+			velocity = (global_position - tpos).normalized() * speed
+
+	velocity += _knockback
+	_knockback = _knockback.move_toward(Vector2.ZERO, 900.0 * delta)
+	if velocity.length() > 1.0:
+		_facing = velocity.normalized()
+	move_and_slide()
+	_sprite.animate(velocity, _facing, delta)
+	if dist > Content.cfg_f("mobs.despawn_tiles", 40.0) * GameState.world.tile_size:
+		queue_free()
+
+
+func take_hit(dmg: float, dir: Vector2) -> void:
+	hp -= dmg
+	Events.mob_hit.emit(mob_id)
+	_knockback = dir * 220.0
+	state = State.CHASE
+	_sprite.modulate = Color(3, 3, 3)
+	create_tween().tween_property(_sprite, "modulate", Color.WHITE, 0.15)
+	if hp <= 0.0:
+		_die()
+
+
+func _die() -> void:
+	for d in def.get("drops", []):
+		if randf() < float(d.get("chance", 1.0)):
+			var g := str(d.good)
+			var got := GameState.add_cargo(g, int(d.get("qty", 1)))
+			if got > 0:
+				Events.message.emit("Picked up %d %s." % [got, str(Content.get_entry("goods", g).name).to_lower()])
+	GameState.stats.kills = int(GameState.stats.get("kills", 0)) + 1
+	Events.mob_killed.emit(mob_id, global_position)
+	queue_free()
+
+
+func _fade_out() -> void:
+	_fading = true
+	state = State.WANDER
+	var tw := create_tween()
+	tw.tween_property(self, "modulate:a", 0.0, 2.0)
+	tw.tween_callback(queue_free)

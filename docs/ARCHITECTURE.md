@@ -1,0 +1,118 @@
+# Architecture
+
+## Layout
+```
+data/            all content and tuning (JSON)            -> docs/ADDING_CONTENT.md
+art/             PNGs found by convention                  -> docs/ART_SPEC.md
+scenes/main.tscn one node; main.gd builds the rest in code
+src/
+  main.gd        composition root: builds the scene tree, routes input, death, debug flags
+  autoload/      global singletons (registered in project.godot, in this order)
+    events.gd      signal bus
+    content.gd     loads + validates data/*.json; cfg("a.b") for config.json
+    game_clock.gd  game time, day/night darkness, phase events
+    game_state.gd  the live game: world, markets, player, known prices, quests, stats
+    save_system.gd JSON save/load + migrations
+    sfx.gd         sound effects + day/night ambience; files in audio/ or synthesised fallbacks
+  core/          stateless helpers: controls (input map), visuals (art lookup + placeholders),
+                 tile_palette (TileSet from data), lights, ui_kit
+  world/         world_model (pure data), world_gen (stages), chunk_manager (streams tiles),
+                 map_renderer, day_night, town_node
+  economy/       market.gd (per-town supply/demand pricing)
+  entities/      player, mob, mob_spawner, sprite_animator, pack_follower
+  quests/        quest_system, quest_template (base class), templates/*.gd
+  ui/            hud, trade_window, map_window, journal_window
+tests/           test_runner (unit), smoke_test (real scene, simulated play)
+audio/           optional sound files found by convention     -> docs/AUDIO.md
+tools/           test.sh, shot.sh, world_preview, sound_preview, codex/ (art prompts, logs, results)
+```
+
+## Data flow
+- **Content** loads in `_init`, before anything else, so every system can read it in `_ready`.
+- **GameState.new_game(seed)** → `WorldGen.generate(seed)` → `WorldModel` (pure data) →
+  one `Market` per town → `QuestSystem`.
+- **main.gd** reads GameState and builds the nodes: ChunkManager, TownNodes, Player, MobSpawner,
+  DayNight, UI. Nodes read state every frame; they hold no state that needs saving.
+- **GameClock** ticks in `_process` (pauses with the tree). Each game hour it emits
+  `Events.hour_changed` → GameState ticks every market and checks quest deadlines.
+- **UI windows** pause the tree (`get_tree().paused`) and live on a CanvasLayer with
+  `PROCESS_MODE_ALWAYS`.
+
+## World
+- Tiles 16px, chunks 16x16 tiles, world `size_chunks` chunks square (192 = 3,072 tiles ≈ 10 min
+  to walk across; the design target is ~1,000 chunks for "massive". It's one number in config).
+- `WorldModel.biome_at(x, y)`: elevation noise (minus an edge falloff that makes ocean) and
+  moisture noise, matched against `rule` ranges in `biomes.json`, first match wins.
+- Two tile layers: **ground** (biome tile) and **objects** (trees, rocks: tiles with
+  `"layer": "object"`, transparent, drawn on top). Scatter rules in `biomes.json` place both.
+  Roads and plazas are **overrides** that replace ground and clear objects.
+- The macro layer (one biome per chunk) is generated up front. Towns and roads are placed on
+  it (A* over chunks, Kruskal so everything connects, a few extra links for loops;
+  unreachable towns are dropped). Roads are then rasterised to tiles, with bridges over water.
+- `ChunkManager` loads chunks within `view_radius_chunks`, a few per frame, nearest first.
+  `WorldModel.chunk_tiles()` is pure, so threading it later is easy.
+- Collision: non-walkable tiles get a full-square polygon on physics layer 1. Player = layer 2,
+  mobs = layer 3; both collide only with layer 1.
+
+## Economy (src/economy/market.gd)
+Per good per town: stock, production/day, consumption/day, target. Hourly:
+`stock += (prod - cons) * dt + (target - stock) * drift * dt`. Price =
+`base * clamp((target / stock) ^ elasticity, min, max)`, ± spread for buy/sell. Each unit traded
+moves stock by 1, so prices react to you. Saves keep stock only; production is regenerated
+from town type + seed, so tuning `town_types.json` affects existing saves.
+The player only **knows** prices they have seen (`GameState.known_prices`, recorded on visiting
+a market or trading); the map and "Best known elsewhere" use that.
+
+## Danger and combat
+- `GameClock.darkness()` 0..1 drives the CanvasModulate tint, lantern and lamp energy, mob
+  sight range and spawn rate/cap.
+- `MobSpawner`: off-screen ring 16 to 24 tiles out, never near towns, less near roads, picks mobs
+  whose `active` and `biomes` match.
+- `Mob`: WANDER ↔ CHASE; gives up after `give_up_seconds` beyond 1.3x sight; never enters
+  town safe zones; night mobs fade at dawn. The player out-sprints most mobs (stamina limited).
+- No XP. Kills can drop goods (`drops`), nothing else. Death: lose cargo, wake at the last town
+  at 07:00, health restored, gold kept.
+
+## Transport (pack animals and carts)
+`data/transports.json`. The player owns at most one (`GameState.player.transport`, an id or "").
+`GameState.capacity()` = on-foot capacity + the transport's; `speed_mult(on_paved)` slows carts
+off roads (`WorldModel.is_paved`: road, bridge or plaza). Stables are the Stable tab of the town
+window; which town types sell what is `sold_by`. Buying trades the old one in at
+`transport.resale_fraction`. Death keeps the transport. `PackFollower` is the visual only: it
+walks the player's recent trail at a fixed gap and redraws on `Events.transport_changed`.
+
+## Audio
+`Sfx` autoload, see docs/AUDIO.md. It listens on `Events` for game sounds (trade, hurt, mob
+alert/hit/kill, quests, dawn); the player calls `Sfx.play` for steps and swings. Playback is
+skipped in headless runs.
+
+## Quests
+`QuestSystem` makes 2 offers per town per day (seeded, so stable within a day). A quest is a
+plain Dictionary (saves as JSON). Behaviour comes from a `QuestTemplate` script named in
+`quests.json`: `generate`, `on_accept`, `can_complete`, `complete`, `on_fail`, `on_event`,
+`describe`. GameState forwards game events (`mob_killed`, `entered_town`, `trade`,
+`player_died`) to every active quest's template.
+
+## Saving
+`user://save_1.json`: seed, player (incl. position), market stock, known prices, visited towns,
+active quests, stats and clock. F5 saves, F9 loads, autosave on entering a town, continue on
+launch. Bump `SaveSystem.VERSION` and add to `_migrate()` when the format changes.
+
+## Art
+`Visuals` and `TilePalette` look for PNGs by id (see ART_SPEC.md) and fall back to coloured
+placeholders. `SpriteAnimator` uses a 3x4 walk sheet if present. PNGs load whether or not the
+editor has imported them (Image.load_from_file fallback). Before exporting a build, open the
+project in the editor once so PNGs are imported.
+
+## Extension points (where future features plug in)
+| Feature | Where |
+|---|---|
+| New town type, good, mob, biome, tile | data only, see ADDING_CONTENT.md |
+| New quest type | `src/quests/templates/*.gd` + `quests.json` |
+| Base building | `ChunkManager.object_layer` + a `player_structures` dict in GameState (save it), placement UI; mobs already collide with layer 1 |
+| Gear and affixes | new `data/items.json` + `affixes.json`, inventory in GameState.player, hooks in Player.attack/take_damage |
+| Town services (smith, stable) | another tab in TradeWindow |
+| NPCs walking around towns | child nodes of TownNode |
+| World features (ruins, dungeons) | a new stage in `WorldGen.generate` + overrides/objects |
+| Events (shortages, festivals) | a system on `Events.day_started` that edits Market.production |
+| Controller support | `Controls.BINDINGS` (add joypad events) |

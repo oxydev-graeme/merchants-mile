@@ -1,0 +1,11 @@
+{
+  "visuals": [
+    { "id": "player",       "color": "#f0ece2", "size": [12, 16] },
+    { "id": "market_stall", "color": "#c8913a", "size": [32, 24] },
+    { "id": "house",        "color": "#8a5a3c", "size": [32, 32] },
+    { "id": "inn",          "color": "#a0522d", "size": [48, 40] },
+    { "id": "lamp_post",    "color": "#e8d27a", "size": [6, 18] },
+    { "id": "notice_board", "color": "#9a7040", "size": [16, 20] },
+    { "id": "well",         "color": "#8f8f9a", "size": [16, 16] }
+  ]
+}

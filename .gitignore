@@ -1,0 +1,4 @@
+.godot/
+*.tmp
+/screenshots/
+/tools/codex/*.log

@@ -1,0 +1,57 @@
+extends Node
+## Writes and reads the save file (JSON in user://). The world itself is not saved: it is
+## regenerated from the seed. Bump VERSION and add a migration in _migrate() whenever the
+## save format changes, so old saves keep loading.
+
+var save_path := "user://save_1.json"  ## tests point this elsewhere
+const VERSION := 2
+
+
+func has_save() -> bool:
+	return FileAccess.file_exists(save_path)
+
+
+func save_game(player_pos: Vector2, announce: bool = true) -> bool:
+	if not GameState.has_game():
+		return false
+	var game := GameState.to_save()
+	game.player["pos"] = [player_pos.x, player_pos.y]
+	var data := {
+		"version": VERSION,
+		"saved_at": Time.get_datetime_string_from_system(),
+		"clock": GameClock.total_hours,
+		"game": game,
+	}
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
+	if f == null:
+		Events.message.emit("Could not save the game.")
+		return false
+	f.store_string(JSON.stringify(data, "\t"))
+	f.close()
+	if announce:
+		Events.message.emit("Game saved.")
+	return true
+
+
+## Loads into GameState and GameClock. The caller reloads the scene afterwards.
+func load_game() -> bool:
+	if not has_save():
+		Events.message.emit("No saved game found.")
+		return false
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		Events.message.emit("The save file is damaged.")
+		return false
+	var data: Dictionary = _migrate(parsed)
+	GameState.from_save(data.game)
+	GameClock.set_time(float(data.get("clock", 8.0)))
+	return true
+
+
+func _migrate(data: Dictionary) -> Dictionary:
+	var v := int(data.get("version", 1))
+	if v < 2:  # v2: pack animals and carts
+		data.game.player["transport"] = ""
+		v = 2
+	data.version = v
+	return data

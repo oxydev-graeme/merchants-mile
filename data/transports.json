@@ -1,0 +1,24 @@
+{
+  "transports": [
+    { "id": "pack_mule", "name": "Pack mule", "price": 260, "capacity": 50,
+      "road_speed": 1.0, "offroad_speed": 0.95,
+      "description": "Sure-footed and patient. Goes anywhere you can walk, barely slows you down.",
+      "sold_by": ["farming_village", "logging_camp", "mining_town", "market_city", "monastery"],
+      "color": "#8a6a4a", "size": [14, 12] },
+    { "id": "camel", "name": "Camel", "price": 420, "capacity": 80,
+      "road_speed": 1.0, "offroad_speed": 0.9,
+      "description": "Carries a lot and never complains about the heat.",
+      "sold_by": ["oasis_bazaar"],
+      "color": "#c9a46a", "size": [16, 16] },
+    { "id": "hand_cart", "name": "Hand cart", "price": 480, "capacity": 100,
+      "road_speed": 0.95, "offroad_speed": 0.7,
+      "description": "Lots of room, but its wheels hate rough ground. Stick to the roads.",
+      "sold_by": ["farming_village", "forge_town", "weavers_town", "market_city", "fishing_port"],
+      "color": "#9a7848", "size": [14, 10] },
+    { "id": "ox_wagon", "name": "Ox wagon", "price": 1400, "capacity": 220,
+      "road_speed": 0.9, "offroad_speed": 0.55,
+      "description": "A merchant's fortune on four wheels. Slow, and painfully slow off the road.",
+      "sold_by": ["market_city", "forge_town"],
+      "color": "#6e4e30", "size": [22, 16] }
+  ]
+}

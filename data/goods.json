@@ -1,0 +1,19 @@
+{
+  "goods": [
+    { "id": "grain",    "name": "Grain",    "base_price": 6,  "weight": 1,   "color": "#e3c565" },
+    { "id": "fish",     "name": "Fish",     "base_price": 7,  "weight": 1,   "color": "#8fb6c9" },
+    { "id": "ale",      "name": "Ale",      "base_price": 12, "weight": 2,   "color": "#c98a3b" },
+    { "id": "wool",     "name": "Wool",     "base_price": 9,  "weight": 1,   "color": "#ece6d6" },
+    { "id": "cloth",    "name": "Cloth",    "base_price": 24, "weight": 1,   "color": "#7f6fb8" },
+    { "id": "timber",   "name": "Timber",   "base_price": 10, "weight": 3,   "color": "#9b6b3d" },
+    { "id": "stone",    "name": "Stone",    "base_price": 7,  "weight": 4,   "color": "#9a9a9a" },
+    { "id": "iron_ore", "name": "Iron ore", "base_price": 14, "weight": 3,   "color": "#8b5a4a" },
+    { "id": "tools",    "name": "Tools",    "base_price": 42, "weight": 2,   "color": "#b0b8c0" },
+    { "id": "salt",     "name": "Salt",     "base_price": 16, "weight": 1,   "color": "#f4f4f4" },
+    { "id": "spices",   "name": "Spices",   "base_price": 55, "weight": 0.5, "color": "#d0602f" },
+    { "id": "wine",     "name": "Wine",     "base_price": 34, "weight": 2,   "color": "#8e2a45" },
+    { "id": "pelts",    "name": "Pelts",    "base_price": 28, "weight": 1,   "color": "#7a5a3a" },
+    { "id": "medicine", "name": "Medicine", "base_price": 65, "weight": 0.5, "color": "#5fbf8f" },
+    { "id": "parcel",   "name": "Parcel",   "base_price": 0,  "weight": 2,   "color": "#c4a46a", "tradeable": false, "quest_item": true }
+  ]
+}

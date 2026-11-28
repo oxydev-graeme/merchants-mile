@@ -1,0 +1,109 @@
+class_name TilePalette
+extends RefCounted
+## Builds the TileSet at runtime from data/tiles.json (shared by the ground and object layers). Row = tile index, column = variant.
+## Uses art/tiles/<id>.png when present, otherwise paints a patterned placeholder.
+## Non-walkable tiles get a full-square collision polygon on physics layer 1 ("world").
+
+const VARIANTS := 4
+
+
+static func build() -> TileSet:
+	var ts := Content.cfg_i("world.tile_size", 16)
+	var ids := Content.ids("tiles")
+	var atlas := Image.create_empty(ts * VARIANTS, ts * ids.size(), false, Image.FORMAT_RGBA8)
+	for row in ids.size():
+		var tile := Content.get_entry("tiles", ids[row])
+		var art := Visuals.tile_image(ids[row])
+		if art:
+			art.convert(Image.FORMAT_RGBA8)
+			var variants := maxi(1, art.get_width() / ts)
+			for v in VARIANTS:
+				atlas.blit_rect(art, Rect2i((v % variants) * ts, 0, ts, ts), Vector2i(v * ts, row * ts))
+		else:
+			var is_object := str(tile.get("layer", "ground")) == "object"
+			for v in VARIANTS:
+				_paint(atlas, Vector2i(v * ts, row * ts), ts, Color.html(str(tile.get("color", "#ff00ff"))), str(tile.get("pattern", "")), row * 13 + v, is_object)
+
+	var tileset := TileSet.new()
+	tileset.tile_size = Vector2i(ts, ts)
+	tileset.add_physics_layer()
+	tileset.set_physics_layer_collision_layer(0, 1)
+	tileset.set_physics_layer_collision_mask(0, 0)
+	var src := TileSetAtlasSource.new()
+	src.texture = ImageTexture.create_from_image(atlas)
+	src.texture_region_size = Vector2i(ts, ts)
+	tileset.add_source(src, 0)
+	var h := ts / 2.0
+	var square := PackedVector2Array([Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h)])
+	for row in ids.size():
+		var walkable := bool(Content.get_entry("tiles", ids[row]).get("walkable", true))
+		for v in VARIANTS:
+			var coords := Vector2i(v, row)
+			src.create_tile(coords)
+			if not walkable:
+				var data := src.get_tile_data(coords, 0)
+				data.add_collision_polygon(0)
+				data.set_collision_polygon_points(0, 0, square)
+	return tileset
+
+
+## Greybox tile: base colour, light per-pixel noise, and a simple pattern hint.
+## Object tiles (layer "object") leave the background transparent and draw only the pattern.
+static func _paint(img: Image, o: Vector2i, ts: int, base: Color, pattern: String, salt: int, is_object: bool = false) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = salt * 7919 + 17
+	if is_object:
+		img.fill_rect(Rect2i(o.x, o.y, ts, ts), Color(0, 0, 0, 0))
+	for y in ts:
+		if is_object:
+			break
+		for x in ts:
+			var c := base
+			var r := rng.randf()
+			if r < 0.12:
+				c = base.lightened(0.06)
+			elif r < 0.24:
+				c = base.darkened(0.06)
+			img.set_pixel(o.x + x, o.y + y, c)
+	match pattern:
+		"waves":
+			for i in 3:
+				var y := rng.randi_range(2, ts - 3)
+				var x0 := rng.randi_range(0, ts - 6)
+				for x in range(x0, x0 + 5):
+					img.set_pixel(o.x + x, o.y + y, base.lightened(0.18))
+		"blades":
+			for i in 6:
+				var x := rng.randi_range(1, ts - 2)
+				var y := rng.randi_range(3, ts - 2)
+				img.set_pixel(o.x + x, o.y + y, base.lightened(0.2))
+				img.set_pixel(o.x + x, o.y + y - 1, base.lightened(0.2))
+		"flowers":
+			for i in 4:
+				var col: Color = [Color("#f2e66b"), Color("#f08ab0"), Color("#ffffff")][i % 3]
+				img.set_pixel(o.x + rng.randi_range(1, ts - 2), o.y + rng.randi_range(1, ts - 2), col)
+		"tree":
+			var c := Vector2(ts / 2.0, ts / 2.0 - 1)
+			for y in ts:
+				for x in ts:
+					var d := Vector2(x + 0.5, y + 0.5).distance_to(c)
+					if d < ts * 0.42:
+						img.set_pixel(o.x + x, o.y + y, base.lightened(0.15) if d < ts * 0.2 and x < c.x else base)
+			img.fill_rect(Rect2i(o.x + ts / 2 - 1, o.y + ts - 4, 2, 3), Color("#4a3020"))
+		"rock":
+			for y in range(3, ts - 2):
+				for x in range(2, ts - 2):
+					if absf(x - ts / 2.0) + absf(y - ts / 2.0) < ts * 0.45:
+						img.set_pixel(o.x + x, o.y + y, base.lightened(0.12) if y < ts / 2 else base.darkened(0.1))
+		"planks":
+			for y in range(0, ts, 4):
+				for x in ts:
+					img.set_pixel(o.x + x, o.y + y, base.darkened(0.3))
+		"cobble":
+			for y in range(0, ts, 5):
+				for x in ts:
+					img.set_pixel(o.x + x, o.y + y, base.darkened(0.15))
+			for x in range(0, ts, 6):
+				for y in ts:
+					if (y / 5) % 2 == 0:
+						img.set_pixel(o.x + x, o.y + y, base.darkened(0.15))

@@ -1,0 +1,31 @@
+{
+  "mobs": [
+    { "id": "wolf", "name": "Wolf", "active": "always", "spawn_weight": 3,
+      "biomes": ["forest", "grassland", "hills"],
+      "hp": 30, "speed": 70, "damage": 8, "attack_cooldown": 1.0, "reach": 14,
+      "sight_day": 60, "sight_night": 100, "give_up_seconds": 3.0,
+      "color": "#8a8a8a", "size": [14, 10],
+      "drops": [ { "good": "pelts", "qty": 1, "chance": 0.5 } ] },
+    { "id": "ghoul", "name": "Ghoul", "active": "night", "spawn_weight": 4,
+      "biomes": ["grassland", "forest", "hills", "beach", "desert", "swamp"],
+      "hp": 40, "speed": 45, "damage": 12, "attack_cooldown": 1.2, "reach": 14,
+      "sight_day": 0, "sight_night": 110, "give_up_seconds": 4.0,
+      "color": "#7fa37a", "size": [12, 16] },
+    { "id": "night_hound", "name": "Night hound", "active": "night", "spawn_weight": 2,
+      "biomes": ["grassland", "forest", "desert"],
+      "hp": 18, "speed": 96, "damage": 5, "attack_cooldown": 1.0, "reach": 12,
+      "sight_day": 0, "sight_night": 110, "give_up_seconds": 2.0,
+      "color": "#3a2f4f", "size": [14, 9],
+      "drops": [ { "good": "pelts", "qty": 1, "chance": 0.3 } ] },
+    { "id": "bog_lurker", "name": "Bog lurker", "active": "night", "spawn_weight": 4,
+      "biomes": ["swamp"],
+      "hp": 60, "speed": 35, "damage": 20, "attack_cooldown": 1.5, "reach": 16,
+      "sight_day": 0, "sight_night": 80, "give_up_seconds": 3.0,
+      "color": "#3f5a4a", "size": [16, 14] },
+    { "id": "sand_scorpion", "name": "Sand scorpion", "active": "always", "spawn_weight": 3,
+      "biomes": ["desert"],
+      "hp": 25, "speed": 50, "damage": 10, "attack_cooldown": 1.0, "reach": 12,
+      "sight_day": 50, "sight_night": 70, "give_up_seconds": 2.5,
+      "color": "#b5733a", "size": [12, 9] }
+  ]
+}

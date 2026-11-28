@@ -1,0 +1,3 @@
+Added the pack mule, camel, hand cart, and ox wagon as four native-resolution sprites and four walk sheets, totaling 48 animation frames. At 3× beside the player, I separated the cart handles and darkened the camel’s muzzle so it reads against sand.
+
+The updated verifier passed all 59 game PNGs. I regenerated the [contact sheet](art/contact_sheet.png) and appended [Round 3 to the art log](art/ART_LOG.md). Godot playback remains untested.

@@ -1,0 +1,70 @@
+{
+  "world": {
+    "seed": 0,
+    "tile_size": 16,
+    "chunk_size": 16,
+    "size_chunks": 192,
+    "view_radius_chunks": 3,
+    "chunks_per_frame": 2,
+    "elevation_frequency": 0.0016,
+    "moisture_frequency": 0.0013,
+    "land_bias": 0.2,
+    "edge_start": 0.65,
+    "town_count": 32,
+    "town_min_spacing_chunks": 15,
+    "min_towns": 8,
+    "plaza_radius": 5,
+    "town_safe_radius": 9,
+    "road_link_distance_chunks": 40,
+    "extra_road_chance": 0.3
+  },
+  "time": {
+    "day_length_seconds": 600,
+    "start_hour": 8,
+    "dawn": [5, 7],
+    "dusk": [18, 20],
+    "wake_hour": 7
+  },
+  "camera": { "zoom": 3 },
+  "player": {
+    "speed": 64,
+    "sprint_multiplier": 1.75,
+    "stamina_max": 100,
+    "stamina_drain": 20,
+    "stamina_regen": 15,
+    "exhausted_recover_fraction": 0.3,
+    "health_max": 100,
+    "health_regen": 0.5,
+    "health_regen_town": 5,
+    "cargo_capacity": 60,
+    "start_gold": 200,
+    "attack_damage": 10,
+    "attack_range": 22,
+    "attack_cooldown": 0.4,
+    "lantern_radius": 90
+  },
+  "economy": {
+    "default_target_stock": 30,
+    "drift_per_day": 0.25,
+    "elasticity": 0.9,
+    "min_mult": 0.35,
+    "max_mult": 3.0,
+    "spread": 0.12,
+    "production_jitter": 0.2,
+    "inn_cost": 5
+  },
+  "mobs": {
+    "spawn_interval": 1.0,
+    "day_spawn_chance": 0.08,
+    "night_spawn_chance": 0.6,
+    "day_max": 3,
+    "night_max": 12,
+    "spawn_min_tiles": 16,
+    "spawn_max_tiles": 24,
+    "despawn_tiles": 40,
+    "road_spawn_factor": 0.35
+  },
+  "audio": { "enabled": true, "sfx_db": -6, "ambience_db": -16, "step_interval": 0.32 },
+  "transport": { "resale_fraction": 0.5 },
+  "quests": { "offers_per_town": 2 }
+}

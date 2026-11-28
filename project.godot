@@ -1,0 +1,36 @@
+; Engine configuration file.
+; Input actions are registered in code (src/core/controls.gd), not here.
+
+config_version=5
+
+[application]
+
+config/name="Pixel RPG (working title)"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7")
+
+[autoload]
+
+Events="*res://src/autoload/events.gd"
+Content="*res://src/autoload/content.gd"
+GameClock="*res://src/autoload/game_clock.gd"
+GameState="*res://src/autoload/game_state.gd"
+SaveSystem="*res://src/autoload/save_system.gd"
+Sfx="*res://src/autoload/sfx.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+
+[layer_names]
+
+2d_physics/layer_1="world"
+2d_physics/layer_2="player"
+2d_physics/layer_3="mobs"
+
+[rendering]
+
+textures/canvas_textures/default_texture_filter=0
+2d/snap/snap_2d_transforms_to_pixel=true

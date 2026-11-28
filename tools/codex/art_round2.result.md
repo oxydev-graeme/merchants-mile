@@ -1,0 +1,3 @@
+Round 2 is complete. All five object strips have transparent backgrounds, and the town floor uses light, warm cobbles that tile across all four variants. I redrew the market stall, house, inn and lamp post at their new sizes and added the notice board and roofed well, using the original 32-colour palette.
+
+I reviewed the exported art at 3× and 4×. The updated verifier passed all 51 game PNGs. [Contact sheet](art/contact_sheet.png) · [Round 2 art log](art/ART_LOG.md)
