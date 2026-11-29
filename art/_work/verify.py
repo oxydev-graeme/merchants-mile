@@ -61,6 +61,16 @@ expected.update({f'sprites/{n}_walk.png':(sprite_sizes[n][0]*walk_columns[n],spr
                  for n in walk_names})
 expected.update({f'icons/{n}.png':(16,16) for n in icon_names})
 expected.update({f'items/{n}.png':(32,32) for n in item_names})
+title_expected = {
+    'sky':(640,360), 'far':(640,360), 'mid':(640,360),
+    'near':(640,360), 'lights':(640,360),
+    'logo':(300,75), 'caravan':(128,32),
+}
+title_offsets = {
+    'sky':(28,65), 'far':(692,65), 'mid':(28,445),
+    'near':(692,445), 'lights':(28,825),
+    'logo':(692,825), 'caravan':(692,945),
+}
 numbers = (len(tile_names), len(sprite_sizes), len(prop_strips), len(walk_names), len(icon_names))
 assert numbers == (26,51,4,15,28), f'Unexpected inventory: {numbers}'
 assert len(object_names)==12, 'Expected twelve object tiles in contract'
@@ -279,6 +289,34 @@ for path,size in expected.items():
         check(appears,path+' missing or incorrectly scaled on contact sheet')
         board_ok=board_ok and appears
         report(path,dims(size),dims(im.size),start)
+title_y = board.height - 1580
+for name, size in title_expected.items():
+    path = f'title/{name}.png'
+    start = len(errors)
+    if not (ROOT/path).is_file():
+        check(False, 'Missing ' + path)
+        report(path,dims(size),'missing',start)
+        continue
+    with Image.open(ROOT/path) as im:
+        check(im.format == 'PNG' and im.mode == 'RGBA', path+' must be RGBA PNG')
+        check(im.size == size, path+' has the wrong dimensions')
+        pixels = set(im.getdata())
+        check({p[:3] for p in pixels if p[3]} <= allowed, path+' uses an unlisted colour')
+        alpha = {p[3] for p in pixels}
+        check(alpha == ({255} if name == 'sky' else {0,255}), path+' has incorrect transparency')
+        if name in ('sky','far','mid','near','lights'):
+            check(all(im.getpixel((0,y)) == im.getpixel((639,y)) for y in range(360)),
+                  path+' has a horizontal seam')
+        if name == 'caravan':
+            check(im.crop((0,0,64,32)).tobytes() != im.crop((64,0,128,32)).tobytes(),
+                  path+' has repeated walk cels')
+        x, offset_y = title_offsets[name]
+        backing = Image.new('RGBA', size, swatches[0] + (255,))
+        backing.alpha_composite(im)
+        crop = board.crop((x,title_y+offset_y,x+size[0],title_y+offset_y+size[1]))
+        check(crop.tobytes() == backing.convert('RGB').tobytes(),
+              path+' is missing or altered on contact sheet')
+        report(path,dims(size),dims(im.size),start)
 start=len(errors)
 check(board_asset.mode=='RGBA' and board_asset.getchannel('A').getextrema()==(255,255),
       'contact sheet must be opaque RGBA')
@@ -287,6 +325,8 @@ report('contact_sheet.png','4× artwork',dims(board.size),start)
 for folder in ('tiles','sprites','icons','items'):
     paths={p.relative_to(ROOT).as_posix() for p in (ROOT/folder).glob('*.png')}
     check(paths=={p for p in expected if p.startswith(folder+'/')},folder+' inventory differs')
+title_paths = {p.stem for p in (ROOT/'title').glob('*.png')}
+check(title_paths == set(title_expected), 'title inventory differs')
 check_wild_states()
 for folder in ('icons', 'items'):
     for tool in ('axe', 'pickaxe'):
@@ -301,4 +341,5 @@ for folder in ('icons', 'items'):
                       f'{folder}/steel_{tool}.png duplicates the iron tool')
 if errors:
     raise SystemExit('\n'.join(errors))
+print(f'Verified {len(title_expected)} title PNGs, palette, dimensions, horizontal seams, and contact-sheet placements.')
 print(f'\nVerified {len(expected)} game PNGs, palette order, all 4× placements, and both 3×2 walls.')

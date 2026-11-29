@@ -232,3 +232,19 @@ Sprites (transparent, bottom-centre anchored, timber-framed town style like inn/
 Goods (icon 16x16 + Pack sprite 32x32): `steel_axe`, `steel_pickaxe` (the iron ones redrawn with
 bright blue-grey steel heads, clearly a tier above), `sword` (plain iron sword), `steel_sword`
 (brighter, longer blade with a fuller and a brass guard), `letter` (a folded letter with a red wax seal).
+
+## Title
+
+`art/title/` holds seven native-resolution RGBA PNGs in the shared 32-colour palette:
+
+| File | Size | Use |
+|---|---:|---|
+| `logo.png` | 300x75 | Hand-placed gold pixel lettering with dark outline and a milestone on the rule |
+| `sky.png` | 640x360 | Opaque dusk bands, stars and moon |
+| `far.png` | 640x360 | Transparent distant ridges and trees |
+| `mid.png` | 640x360 | Transparent rolling country, road and town silhouettes |
+| `lights.png` | 640x360 | Transparent town windows and wayside lamps; flickers in engine |
+| `near.png` | 640x360 | Transparent grass, milestone and lantern post |
+| `caravan.png` | 128x32 | Two 64x32 frames using the ox wagon and hired trader walk art |
+
+The five landscape layers tile left-to-right with equal edge columns. Godot draws them at whole-number scales, scrolls each at its own pace, and applies a small four-neighbour blur to far and near only. The mid layer and caravan remain sharp. `python art/_work/title_art.py` rebuilds the title art. `python art/_work/verify.py` checks dimensions, palette, transparency, seams and contact-sheet placements.

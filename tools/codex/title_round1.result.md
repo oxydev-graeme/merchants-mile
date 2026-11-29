@@ -1,0 +1,5 @@
+Built **Merchant’s Mile’s** opening screen in [title.tscn](C:/Users/itsre/Dropbox/Tools/pixel-rpg/scenes/title.tscn) and [title_screen.gd](C:/Users/itsre/Dropbox/Tools/pixel-rpg/src/ui/title_screen.gd), with seven new [title art assets](C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/title), an updated contact sheet, verifier, and art notes.
+
+The landscape layers drift at different speeds; the caravan travels the road while windows flicker and fireflies move. A light shader blur softens the far and near layers, keeping the road and caravan sharp.
+
+The art verifier passed, and `bash tools/test.sh` ended with **0 failures** in both suites. I inspected captures at 720p, 1080p, and 1440p. This machine’s Vulkan renderer crashed during capture, so those visual checks used Godot’s OpenGL compatibility renderer.

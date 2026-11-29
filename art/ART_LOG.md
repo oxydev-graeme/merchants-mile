@@ -166,3 +166,9 @@ Drew four native-resolution town services in Python and Pillow with the shared 3
 Added 16×16 icons and 32×32 Pack sprites for the steel axe, steel pickaxe, iron sword, steel sword and sealed letter. The reforged tools keep their iron silhouettes and wooden hafts, with brighter steel heads. The steel sword has a longer blade with a fuller and a brass guard.
 
 Reviewed the [contact sheet](contact_sheet.png) at 4×, the services beside the inn and tavern at 3×, and the gear on the dark Pack slot. I deepened the workshop opening, separated the sawhorse legs, rounded the traders’ coin and simplified the letter icon’s folds. The verifier passed all 152 game PNGs, including dimensions, palette, transparency, building anchors, matching iron and steel tool silhouettes, and 4× contact-sheet placement. The art inventory follows the spec and the catalogue includes goods with Pack artwork. Visual review used the exported PNGs.
+
+## Title round 1
+
+Drew the Merchant's Mile wordmark as hand-placed pixel glyphs in saffron and chaff, outlined in ink, with a milestone under the second line. Painted five 640x360 palette-limited landscape layers: dusk sky, distant ridges, a rolling road and lit town, window lights, and a foreground lantern post and milestone. Their edge columns match for horizontal tiling. The two-frame caravan reuses the ox wagon and hired trader walk art.
+
+Reviewed the title at 1280x720, 1920x1080 and 2560x1440. The wordmark, menu and road remain legible at each size, without bands or visible seams. The far and near layers use a restrained shader blur; the town lights flicker, the caravan walks along the road, and fireflies drift in front. The updated verifier passed all 152 game PNGs and seven title PNGs, including title dimensions, shared palette, horizontal seams and native-resolution contact-sheet placements. Godot's Vulkan renderer crashed on this machine, so visual captures used its OpenGL compatibility renderer.
