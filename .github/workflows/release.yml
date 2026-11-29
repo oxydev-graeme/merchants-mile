@@ -1,0 +1,62 @@
+# Build Merchant's Mile for Windows and Linux and publish a GitHub release.
+# Runs when a tag like v0.10.0 is pushed (git tag v0.10.0 && git push origin v0.10.0),
+# or by hand from the Actions tab (builds only; no release without a tag).
+name: Build and release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.7.2"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot and export templates
+        run: |
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl -sSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q godot.zip && mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          dest="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest" && unzip -q templates.tpz && mv templates/* "$dest/"
+          godot --version
+
+      - name: Import assets
+        run: godot --headless --path . --import || true
+
+      - name: Tests
+        run: bash tools/test.sh
+
+      - name: Export
+        run: |
+          mkdir -p build/windows build/linux
+          godot --headless --path . --export-release "Windows Desktop" build/windows/MerchantsMile.exe
+          godot --headless --path . --export-release "Linux" build/linux/MerchantsMile.x86_64
+          name="MerchantsMile-${GITHUB_REF_NAME//\//-}"
+          (cd build/windows && zip -q -r "../../${name}-windows.zip" .)
+          (cd build/linux && chmod +x MerchantsMile.x86_64 && tar czf "../../${name}-linux.tar.gz" .)
+          ls -la *.zip *.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: builds
+          path: |
+            *.zip
+            *.tar.gz
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" *.zip *.tar.gz \
+            --title "Merchant's Mile $GITHUB_REF_NAME" --generate-notes
