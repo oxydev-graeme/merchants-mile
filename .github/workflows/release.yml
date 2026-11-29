@@ -28,6 +28,7 @@ jobs:
           unzip -q godot.zip && mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
           dest="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           mkdir -p "$dest" && unzip -q templates.tpz && mv templates/* "$dest/"
+          rm -rf godot.zip templates.tpz templates
           godot --version
 
       - name: Import assets
@@ -50,13 +51,13 @@ jobs:
         with:
           name: builds
           path: |
-            *.zip
-            *.tar.gz
+            MerchantsMile-*.zip
+            MerchantsMile-*.tar.gz
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" *.zip *.tar.gz \
+          gh release create "$GITHUB_REF_NAME" MerchantsMile-*.zip MerchantsMile-*.tar.gz \
             --title "Merchant's Mile $GITHUB_REF_NAME" --generate-notes
