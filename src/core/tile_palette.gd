@@ -27,15 +27,24 @@ static func build() -> TileSet:
 	TerrainBlend.add_source(tileset)
 	var h := ts / 2.0
 	var square := PackedVector2Array([Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h)])
+	# Things standing on the ground (rocks, trees, bushes, cactus: "layer": "object") get a smaller
+	# octagon, so you can slip between two that touch only at a corner, and brush past their
+	# edges. Terrain (water, mountain) keeps the full square.
+	var inset := Content.cfg_f("world.object_collider_inset", 2.0)
+	var cut := Content.cfg_f("world.object_collider_cut", 4.0)
+	var e := h - inset
+	var octagon := PackedVector2Array([Vector2(-e + cut, -e), Vector2(e - cut, -e), Vector2(e, -e + cut), Vector2(e, e - cut),
+		Vector2(e - cut, e), Vector2(-e + cut, e), Vector2(-e, e - cut), Vector2(-e, -e + cut)])
 	for row in ids.size():
 		var walkable := bool(Content.get_entry("tiles", ids[row]).get("walkable", true))
+		var is_object := str(Content.get_entry("tiles", ids[row]).get("layer", "")) == "object"
 		for v in VARIANTS:
 			var coords := Vector2i(v, row)
 			src.create_tile(coords)
 			if not walkable:
 				var data := src.get_tile_data(coords, 0)
 				data.add_collision_polygon(0)
-				data.set_collision_polygon_points(0, 0, square)
+				data.set_collision_polygon_points(0, 0, octagon if is_object else square)
 	return tileset
 
 
@@ -87,6 +96,16 @@ static func _paint(img: Image, o: Vector2i, ts: int, base: Color, pattern: Strin
 				c = base.darkened(0.06)
 			img.set_pixel(o.x + x, o.y + y, c)
 	match pattern:
+		"ford":  # shallow water over a gravel bed: light ripples and a few pale stones
+			for i in 2:
+				var y := rng.randi_range(2, ts - 3)
+				var x0 := rng.randi_range(0, ts - 6)
+				for x in range(x0, x0 + 4):
+					img.set_pixel(o.x + x, o.y + y, base.lightened(0.22))
+			for i in 3:
+				var sx := rng.randi_range(1, ts - 4)
+				var sy := rng.randi_range(1, ts - 4)
+				img.fill_rect(Rect2i(o.x + sx, o.y + sy, 2 + rng.randi() % 2, 2), Color("#9aa3a0").darkened(rng.randf() * 0.2))
 		"waves":
 			for i in 3:
 				var y := rng.randi_range(2, ts - 3)
@@ -126,6 +145,34 @@ static func _paint(img: Image, o: Vector2i, ts: int, base: Color, pattern: Strin
 					var by := rng.randi_range(int(ts * 0.38), ts - 4)
 					img.set_pixel(o.x + bx, o.y + by, Color("#b0386e"))
 					img.set_pixel(o.x + bx, o.y + by - 1, Color("#e0709e"))
+		"herbs", "herbs_bare":  # a few leafy sprigs; "herbs" has pale flower heads
+			for i in 5:
+				var hx := rng.randi_range(3, ts - 4)
+				var hy := rng.randi_range(6, ts - 3)
+				for k in 4:
+					img.set_pixel(o.x + hx, o.y + hy - k, base.darkened(0.1) if pattern == "herbs" else base.darkened(0.3))
+				img.set_pixel(o.x + hx - 1, o.y + hy - 2, base.lightened(0.15))
+				img.set_pixel(o.x + hx + 1, o.y + hy - 1, base.lightened(0.15))
+				if pattern == "herbs":
+					img.set_pixel(o.x + hx, o.y + hy - 4, Color("#f0f0d0"))
+		"mushrooms", "mushrooms_bare":  # a ring of pale caps; picked leaves stalk stubs
+			for i in 5:
+				var mx := rng.randi_range(3, ts - 4)
+				var my := rng.randi_range(6, ts - 3)
+				img.fill_rect(Rect2i(o.x + mx, o.y + my - 1, 1, 2), Color("#d8d0b8"))
+				if pattern == "mushrooms":
+					img.fill_rect(Rect2i(o.x + mx - 1, o.y + my - 3, 3, 2), base)
+					img.set_pixel(o.x + mx, o.y + my - 3, Color("#7fe0d0"))
+		"crystal":  # a rock with blue crystals sticking out of it
+			for y in range(5, ts - 2):
+				for x in range(2, ts - 2):
+					if absf(x - ts / 2.0) + absf(y - ts / 2.0 - 2) < ts * 0.42:
+						img.set_pixel(o.x + x, o.y + y, base.lightened(0.12) if y < ts / 2 + 2 else base.darkened(0.1))
+			for k in 3:
+				var cx := 5 + k * 3
+				for j in 4 + (k % 2) * 2:
+					img.set_pixel(o.x + cx, o.y + 9 - j, Color("#5fb8e8") if j > 0 else Color("#bfe8ff"))
+					img.set_pixel(o.x + cx + 1, o.y + 9 - j, Color("#3a7ab8"))
 		"rock":
 			for y in range(3, ts - 2):
 				for x in range(2, ts - 2):

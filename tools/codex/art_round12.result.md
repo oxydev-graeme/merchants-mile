@@ -1,0 +1,3 @@
+Round 12 adds 14 PNGs in the shared palette. The smithy, stable, trading house, and workshop yard each have a distinct silhouette at 3×. The steel axe, steel pickaxe, iron sword, steel sword, and sealed letter each have a 16×16 icon and a 32×32 Pack sprite.
+
+Reviewed the 3× town preview and gear comparisons, regenerated the [contact sheet](/C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/contact_sheet.png), and updated the [art log](/C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/ART_LOG.md). All 152 game PNGs passed verification. Visual review used exported sprites. All changes were inside `art/`.

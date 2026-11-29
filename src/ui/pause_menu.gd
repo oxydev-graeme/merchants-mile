@@ -10,6 +10,7 @@ signal save_requested
 signal load_requested
 signal new_game_requested
 signal quit_requested(save_first: bool)
+signal title_requested  ## save, then back to the title screen
 
 const CONTROLS := [
 	["WASD / arrows", "Walk"],
@@ -17,7 +18,8 @@ const CONTROLS := [
 	["Hold left click", "Keep walking towards the cursor"],
 	["Shift", "Sprint (uses stamina)"],
 	["Space", "Attack"],
-	["E", "Enter a town / use a fire, tent or chest"],
+	["E", "Use the building you're at / talk to someone / use a fire, tent or chest"],
+	["Mouse wheel", "Zoom in and out (on the map too; drag to pan)"],
 	["T", "Hold up or put away a torch"],
 	["I", "Pack (inventory)"],
 	["B", "Build; X takes down"],
@@ -83,6 +85,7 @@ func _show_main() -> void:
 	_wide("Controls", _show_controls)
 	_wide("New world", _confirmed.bind("new", "Really start a new world? This one is lost unless saved", func(): new_game_requested.emit()))
 	_page.add_child(_gap(4))
+	_wide("Save and go to title", func(): title_requested.emit())
 	_wide("Save and quit", func(): quit_requested.emit(true))
 	_wide("Quit without saving", _confirmed.bind("quit", "Really quit without saving?", func(): quit_requested.emit(false)))
 	_status = UiKit.label("", UiKit.BODY, UiKit.GOOD)
@@ -125,51 +128,9 @@ func _gap(h: int) -> Control:
 
 func _show_settings() -> void:
 	_begin("Settings")
-	var first := _slider("Sound effects", "sfx_volume")
-	_slider("Ambience", "ambience_volume")
-	_check("Mute all sound (F8)", "muted")
-	_check("Fullscreen", "fullscreen")
-	_check("Show key hints along the bottom", "show_hints")
-	_page.add_child(_gap(6))
-	_wide("Back", _show_main)
-	first.grab_focus()
-
-
-func _slider(text: String, key: String) -> HSlider:
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 12)
-	_page.add_child(h)
-	var l := UiKit.label(text)
-	l.custom_minimum_size = Vector2(130, 0)
-	h.add_child(l)
-	var s := HSlider.new()
-	s.min_value = 0.0
-	s.max_value = 1.0
-	s.step = 0.05
-	s.value = float(Settings.get_value(key))
-	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	s.custom_minimum_size = Vector2(0, 20)
-	h.add_child(s)
-	var pct := UiKit.label("%d%%" % roundi(s.value * 100.0), UiKit.BODY, UiKit.MUTED)
-	pct.custom_minimum_size = Vector2(44, 0)
-	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	h.add_child(pct)
-	s.value_changed.connect(func(x: float):
-		pct.text = "%d%%" % roundi(x * 100.0)
-		Settings.set_value(key, x)
-		if key == "sfx_volume":
-			Sfx.play("coin", -4.0))
-	return s
-
-
-func _check(text: String, key: String) -> CheckBox:
-	var c := CheckBox.new()
-	c.text = text
-	c.button_pressed = bool(Settings.get_value(key))
-	c.toggled.connect(func(on: bool): Settings.set_value(key, on))
-	_page.add_child(c)
-	return c
+	var sp := SettingsPanel.new()
+	sp.back.connect(_show_main)
+	_page.add_child(sp)
 
 
 func _show_controls() -> void:

@@ -5,6 +5,7 @@ extends Node2D
 
 var _ok := true
 var _t := 0.0
+var _fade: Tween
 
 
 func _ready() -> void:
@@ -14,6 +15,11 @@ func _ready() -> void:
 
 
 func show_at(pos: Vector2, reachable: bool) -> void:
+	# A fade from the previous marker may still be running; left alone, its callback would
+	# hide this new marker a moment after it appears.
+	if _fade and _fade.is_valid():
+		_fade.kill()
+	_fade = null
 	global_position = pos.round()
 	_ok = reachable
 	_t = 0.0
@@ -24,9 +30,11 @@ func show_at(pos: Vector2, reachable: bool) -> void:
 
 func hide_marker() -> void:
 	if visible and _ok:
-		var tw := create_tween()
-		tw.tween_property(self, "modulate:a", 0.0, 0.15)
-		tw.tween_callback(func(): visible = false)
+		if _fade and _fade.is_valid():
+			return
+		_fade = create_tween()
+		_fade.tween_property(self, "modulate:a", 0.0, 0.15)
+		_fade.tween_callback(func(): visible = false)
 
 
 func _process(delta: float) -> void:

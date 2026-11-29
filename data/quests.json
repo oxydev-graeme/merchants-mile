@@ -3,6 +3,14 @@
     { "id": "supply", "name": "Supply run", "script": "res://src/quests/templates/supply_quest.gd", "weight": 3,
       "params": { "min_qty": 8, "max_qty": 20, "reward_mult": 1.8, "min_days": 3, "max_days": 5 } },
     { "id": "courier", "name": "Courier", "script": "res://src/quests/templates/courier_quest.gd", "weight": 2,
-      "params": { "min_tiles": 150, "max_tiles": 900, "base_reward": 20, "reward_per_tile": 0.25, "slack": 2.5, "grace_hours": 12 } }
+      "params": { "min_tiles": 150, "max_tiles": 900, "base_reward": 20, "reward_per_tile": 0.25, "slack": 2.5, "grace_hours": 12 } },
+    { "id": "bounty", "name": "Bounty", "script": "res://src/quests/templates/bounty_quest.gd", "weight": 1.5,
+      "params": { "min_kills": 3, "max_kills": 5, "base_reward": 30, "reward_per_kill": 14, "min_days": 3, "max_days": 5,
+                  "radius_tiles": 22, "pack": 3, "min_town_tiles": 40 } },
+    { "id": "errand", "name": "Errand", "script": "res://src/quests/templates/errand_quest.gd", "weight": 0, "board": false,
+      "params": { "chance": 0.35, "fetch_goods": ["berries", "herbs", "fish", "ale", "timber", "wool", "salt", "torch", "grain", "pelts"],
+                  "min_qty": 2, "max_qty": 6, "fetch_mult": 2.0, "fetch_bonus": 6, "fetch_days": 3,
+                  "letter_min_tiles": 80, "letter_max_tiles": 600, "letter_base": 10, "letter_per_tile": 0.12, "letter_slack": 2.5, "letter_grace_hours": 12,
+                  "letter_chance": 0.4 } }
   ]
 }

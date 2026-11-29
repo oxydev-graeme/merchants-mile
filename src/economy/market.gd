@@ -9,6 +9,9 @@ extends RefCounted
 ## Equilibrium stock = target + (production - consumption) / drift, so producers sit above
 ## target (cheap) and consumers below (expensive). Price = base * (target / stock) ^ elasticity,
 ## clamped. Each unit you buy or sell moves stock by 1, so prices react to your trading.
+## economy.market_depth scales target, production and consumption together: town-to-town price
+## gaps stay the same, but each unit traded moves the price 1/depth as far (deeper markets).
+## Saved stock is divided by depth, so changing depth doesn't upset old saves.
 ## Tuning lives in config.json "economy".
 
 var town_id: String
@@ -22,6 +25,8 @@ var modifiers: Dictionary = {}
 ## Size multiplier on production and consumption: a town that has grown makes and uses more
 ## (Prosperity.market_scale). Not saved: set from the town's band.
 var scale := 1.0
+## economy.market_depth when the market was made (see the header).
+var depth := 1.0
 
 
 static func create(town: Dictionary, rng: RandomNumberGenerator) -> Market:
@@ -32,13 +37,14 @@ static func create(town: Dictionary, rng: RandomNumberGenerator) -> Market:
 	var produces: Dictionary = tt.get("produces", {})
 	var consumes: Dictionary = tt.get("consumes", {})
 	var default_target := Content.cfg_f("economy.default_target_stock", 30.0)
+	m.depth = maxf(0.1, Content.cfg_f("economy.market_depth", 1.0))
 	for g in Content.ids("goods"):
 		var good := Content.get_entry("goods", g)
-		if not good.get("tradeable", true):
+		if not good.get("tradeable", true) or good.get("contraband", false):  # contraband: under the counter only (Smugglers)
 			continue
-		m.target[g] = float(good.get("target_stock", default_target))
-		m.production[g] = float(produces.get(g, 0.0)) * rng.randf_range(1.0 - jitter, 1.0 + jitter)
-		m.consumption[g] = float(consumes.get(g, 0.0)) * rng.randf_range(1.0 - jitter, 1.0 + jitter)
+		m.target[g] = float(good.get("target_stock", default_target)) * m.depth
+		m.production[g] = float(produces.get(g, 0.0)) * rng.randf_range(1.0 - jitter, 1.0 + jitter) * m.depth
+		m.consumption[g] = float(consumes.get(g, 0.0)) * rng.randf_range(1.0 - jitter, 1.0 + jitter) * m.depth
 		m.stock[g] = m.equilibrium_stock(g)
 	return m
 
@@ -61,7 +67,7 @@ func production_now(g: String) -> float:
 ## Consumption per day including event modifiers.
 func consumption_now(g: String) -> float:
 	var mo: Dictionary = modifiers.get(g, {})
-	return float(consumption.get(g, 0.0)) * float(mo.get("cons_mult", 1.0)) * scale + float(mo.get("cons_add", 0.0))
+	return float(consumption.get(g, 0.0)) * float(mo.get("cons_mult", 1.0)) * scale + float(mo.get("cons_add", 0.0)) * depth
 
 
 ## Stack an event's effect on one good (multipliers multiply, additions add).
@@ -89,20 +95,33 @@ func tick_hours(hours: float) -> void:
 
 
 func price(g: String) -> float:
+	return price_at(g, stock[g])
+
+
+## The mid price if stock were `s` (for quoting a trade of several units).
+func price_at(g: String, s: float) -> float:
 	var base := float(Content.get_entry("goods", g).get("base_price", 1))
-	var mult := pow(target[g] / maxf(stock[g], 1.0), Content.cfg_f("economy.elasticity", 0.9))
+	var mult := pow(target[g] / maxf(s, 1.0), Content.cfg_f("economy.elasticity", 0.9))
 	mult = clampf(mult, Content.cfg_f("economy.min_mult", 0.35), Content.cfg_f("economy.max_mult", 3.0))
 	return base * mult
 
 
 ## What the player pays for one unit.
 func buy_price(g: String) -> int:
-	return maxi(1, ceili(price(g) * (1.0 + Standing.spread(town_id))))
+	return buy_price_at(g, stock[g])
+
+
+func buy_price_at(g: String, s: float) -> int:
+	return maxi(1, ceili(price_at(g, s) * (1.0 + Standing.spread(town_id))))
 
 
 ## What the player receives for one unit.
 func sell_price(g: String) -> int:
-	return maxi(1, floori(price(g) * (1.0 - Standing.spread(town_id))))
+	return sell_price_at(g, stock[g])
+
+
+func sell_price_at(g: String, s: float) -> int:
+	return maxi(1, floori(price_at(g, s) * (1.0 - Standing.spread(town_id))))
 
 
 func available(g: String) -> int:
@@ -128,11 +147,14 @@ func apply_sell(g: String, qty: int) -> void:
 ## Saves stock only; production/consumption are regenerated from the seed, so edits to
 ## town_types.json apply to existing saves.
 func to_save() -> Dictionary:
-	return {"stock": stock.duplicate()}
+	var s := {}
+	for g in stock:
+		s[g] = float(stock[g]) / depth
+	return {"stock": s}
 
 
 func from_save(d: Dictionary) -> void:
 	var s: Dictionary = d.get("stock", {})
 	for g in s:
 		if stock.has(g):
-			stock[g] = float(s[g])
+			stock[g] = float(s[g]) * depth

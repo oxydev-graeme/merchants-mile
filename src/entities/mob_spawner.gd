@@ -25,10 +25,11 @@ func _process(delta: float) -> void:
 	if _timer > 0.0:
 		return
 	_timer = Content.cfg_f("mobs.spawn_interval", 1.0)
+	_bounty_packs()
 	if GameState.current_town_id != "":
 		return
 	var dark := GameClock.darkness()
-	var cap := roundi(lerpf(Content.cfg_f("mobs.day_max", 3), Content.cfg_f("mobs.night_max", 12), dark))
+	var cap := roundi(lerpf(Content.cfg_f("mobs.day_max", 3), Content.cfg_f("mobs.night_max", 12) + Danger.extra_cap(Danger.level_at(player.global_position)), dark))
 	if mob_count() >= cap:
 		return
 	var chance := lerpf(Content.cfg_f("mobs.day_spawn_chance", 0.08), Content.cfg_f("mobs.night_spawn_chance", 0.6), dark)
@@ -82,6 +83,38 @@ func try_spawn(min_tiles: float = -1.0, max_tiles: float = -1.0) -> Mob:
 	mob.position = w.tile_center(t)
 	entities.add_child(mob)
 	return mob
+
+
+## Keeps each active bounty's pack at its lair while the player is near: up to "pack" of them
+## alive at once (fewer as the bounty nears its count), topped up out of sight.
+func _bounty_packs() -> void:
+	if GameState.quests == null:
+		return
+	var w := GameState.world
+	for q in GameState.quests.active:
+		if str(q.template) != "bounty":
+			continue
+		var lair := BountyQuest.lair_pos(q)
+		var dist := player.global_position.distance_to(lair)
+		if dist > Content.cfg_f("mobs.despawn_tiles", 40.0) * w.tile_size * 0.8:
+			continue
+		var def := Content.get_entry("mobs", str(q.data.mob))
+		var active := str(def.get("active", "always"))
+		if (active == "night" and not GameClock.is_night()) or (active == "day" and GameClock.is_night()):
+			continue
+		var group := "bounty_%d" % int(q.uid)
+		var want := mini(BountyQuest.remaining(q), int(GameState.quests.template("bounty").param("pack", 3)))
+		if get_tree().get_nodes_in_group(group).size() >= want:
+			continue
+		var at := lair + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, 3.0) * w.tile_size
+		if at.distance_to(player.global_position) < 7.0 * w.tile_size or not w.is_walkable(w.tile_of(at)):
+			continue
+		var mob := Mob.new()
+		mob.setup(str(q.data.mob))
+		mob.position = at
+		mob.home = lair
+		mob.add_to_group(group)
+		entities.add_child(mob)
 
 
 func _near_road(t: Vector2i, r: int) -> bool:

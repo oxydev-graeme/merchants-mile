@@ -2,7 +2,7 @@ class_name Workshops
 extends RefCounted
 ## Workshops turn goods into other goods while you are away: a forge makes tools from ore and
 ## timber, a loom cloth from wool, a brewery ale from grain, a smokehouse smoked fish from fish
-## and salt. Each is a structure in data/structures.json with a "workshop" recipe:
+## and salt, an apothecary medicine from herbs. Each is a structure in data/structures.json with a "workshop" recipe:
 ##   {"inputs": {good: qty}, "output": good, "qty": n, "hours": h, "cap": units held, "hold": batches}
 ## Build one at a camp in the wild (free, but out there), or on a plot in town (bought where you
 ## are Honoured; GameState.plots). The state is a plain Dictionary (saved as JSON):

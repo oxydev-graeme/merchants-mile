@@ -1,10 +1,12 @@
 class_name PedlarWindow
 extends Control
-## Trading with a travelling pedlar (see Pedlars): what he carries, and what he'll give for the
-## things in your pack (pedlars may be anyone, so the text avoids he/she). Pauses the game while open; Esc or E closes. Shift = 10 at a time.
+## Trading with a travelling pedlar (see Pedlars), or with a smuggler at your campfire (see
+## Smugglers): what they carry, and what they'll give for the things in your pack (the text
+## avoids he/she). Pauses the game while open; Esc or E closes. Shift = 10 at a time.
 
 var _i := -1
 var _st: Dictionary = {}
+var _sm: Dictionary = {}  ## the smuggler (Smugglers.near), when trading with one
 var _v: VBoxContainer
 var _msg := ""
 
@@ -27,7 +29,17 @@ func _ready() -> void:
 
 func open(i: int) -> void:
 	_i = i
+	_sm = {}
 	_st = Pedlars.state(i, GameClock.total_hours)
+	_msg = ""
+	visible = true
+	get_tree().paused = true
+	_build()
+
+
+func open_smuggler(sm: Dictionary) -> void:
+	_i = -1
+	_sm = sm
 	_msg = ""
 	visible = true
 	get_tree().paused = true
@@ -47,6 +59,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _build() -> void:
 	UiKit.clear(_v)
+	if not _sm.is_empty():
+		_build_smuggler()
+		return
 	var to := GameState.town_name(str(_st.to))
 	var where := "Resting in %s; sets off for %s next." % [GameState.town_name(str(_st.from)), to] if _st.resting else "On the road to %s." % to
 	_v.add_child(UiKit.label("%s, a pedlar" % Pedlars.name_of(_i), UiKit.TITLE))
@@ -62,18 +77,48 @@ func _build() -> void:
 	_v.add_child(UiKit.label("Will buy (to sell on in %s)" % GameState.town_name(str(_st.to)), UiKit.BODY, UiKit.GOLD))
 	var any := false
 	for g in GameState.cargo():
-		if not Content.get_entry("goods", g).get("tradeable", true):
+		if not Content.get_entry("goods", g).get("tradeable", true) or Content.get_entry("goods", g).get("contraband", false):
 			continue
 		any = true
-		_row(g, "you have %d · pays %d each" % [GameState.cargo_qty(g), Pedlars.offer(g, str(_st.to))], "Sell", func(): return Pedlars.sell_to(_i, _st, g))
+		_row(g, "you have %d · pays %d each" % [GameState.cargo_qty(g), Perish.price(g, Pedlars.offer(g, str(_st.to)))], "Sell", func(): return Pedlars.sell_to(_i, _st, g))
 	if not any:
 		_v.add_child(UiKit.label("Your pack has nothing to sell.", UiKit.BODY, UiKit.MUTED))
+	_finish()
+
+
+func _finish() -> void:
 	var close_b := UiKit.button("Done", close, UiKit.BODY)
 	close_b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_v.add_child(close_b)
 	var first := _v.find_child("*Button*", true, false)
 	if first is Button:
 		(first as Button).grab_focus.call_deferred()
+
+
+func _build_smuggler() -> void:
+	var t: Vector2i = _sm.tile
+	var night := int(_sm.night)
+	_v.add_child(UiKit.label("%s, a smuggler" % Smugglers.name_of(t, night), UiKit.TITLE))
+	_v.add_child(UiKit.label("Sitting by your fire until dawn.   %d gold · Cargo %.1f / %d" % [GameState.gold(), GameState.cargo_weight(), int(GameState.capacity())], UiKit.BODY, UiKit.MUTED))
+	var d := UiKit.label("No duty paid, so it's cheap. No market will touch it, but tavern keepers buy it under the counter. Toll keepers and the city watch seize it: take the back way (fords, the fields) with it.", UiKit.BODY, UiKit.MUTED)
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.custom_minimum_size = Vector2(700, 0)
+	_v.add_child(d)
+	if _msg != "":
+		_v.add_child(UiKit.label(_msg, UiKit.BODY, UiKit.BAD))
+	_v.add_child(UiKit.label("For sale", UiKit.BODY, UiKit.GOLD))
+	var stock := Smugglers.stock(t, night)
+	if stock.is_empty():
+		_v.add_child(UiKit.label("Nothing left: you've bought the lot.", UiKit.BODY, UiKit.MUTED))
+	for g in stock:
+		_row(g, "%d left · %d gold each (worth %d under a tavern counter)" % [int(stock[g].qty), int(stock[g].price), int(Content.get_entry("goods", g).base_price)], "Buy",
+			func(): return Smugglers.buy_from(t, night, g))
+	var mine: Array = GameState.cargo().keys().filter(func(g): return Content.get_entry("goods", g).get("contraband", false))
+	if not mine.is_empty():
+		_v.add_child(UiKit.label("Will take back", UiKit.BODY, UiKit.GOLD))
+		for g in mine:
+			_row(g, "you have %d · pays %d each" % [GameState.cargo_qty(g), Smugglers.offer(g)], "Sell", func(): return Smugglers.sell_to(t, night, g))
+	_finish()
 
 
 func _row(g: String, info: String, verb: String, act: Callable) -> void:
@@ -98,7 +143,8 @@ func _row(g: String, info: String, verb: String, act: Callable) -> void:
 			if why != "":
 				_msg = why
 				break
-		_st = Pedlars.state(_i, GameClock.total_hours)
+		if _sm.is_empty():
+			_st = Pedlars.state(_i, GameClock.total_hours)
 		_build(), UiKit.BODY)
 	b.name = "%sButton_%s" % [verb, g]
 	h.add_child(b)

@@ -4,10 +4,13 @@ extends RefCounted
 ## tiles) or props.json (props) can be mined: {"tool": good id, "hits": n, "yield": {good: [min, max]},
 ## "chance": {good: [probability, min, max]}, optional "verb" ("mine"), "done" ("break"),
 ## "material" ("stone"; "wood" plays chopping sounds and makes props fall over), and for
-## forageables "regrow_hours" + "bare" (the tile it shows meanwhile)}. "tool": "" needs no tool.
+## forageables "regrow_hours" + "bare" (the tile it shows meanwhile), and "night_only" (glowcaps:
+## they can only be picked while it's dark)}. "tool": "" needs no tool.
 ## Swinging (Space, or clicking it) with the tool in your pack chips at it; the last hit breaks
 ## it and drops the yield on the ground (GameState.drop_on_ground; it flies to the player). It
-## is recorded in WorldModel.removed (saved) so it stays gone, or WorldModel.regrowing.
+## is recorded in WorldModel.removed (saved) until it grows back, or WorldModel.regrowing.
+## Felled trees grow back after config "regrow.wood_hours", rocks after "regrow.stone_hours"
+## (a "respawn_hours" in the mine block overrides it), never while you can see the spot.
 
 const REACH := 24.0  ## px from the player's feet to the nearest point of the rock
 
@@ -61,9 +64,15 @@ static func target(pos: Vector2, facing: Vector2) -> Dictionary:
 	return best
 
 
+## False for night-only finds (glowcaps) while it's light.
+static func open_now(def: Dictionary) -> bool:
+	return not def.get("night_only", false) or GameClock.is_night()
+
+
+## The mine block's "tool" is a gear kind (Gear): any axe fells, the best one in the pack is used.
 static func has_tool(def: Dictionary) -> bool:
 	var t := str(def.get("tool", "pickaxe"))
-	return t == "" or GameState.cargo_qty(t) > 0
+	return t == "" or Gear.best(t) != ""
 
 
 static func tool_name(def: Dictionary) -> String:
@@ -74,16 +83,21 @@ static func tool_name(def: Dictionary) -> String:
 ## Returns a message for the log, or "" for a plain chip.
 static func strike(m: Dictionary, from: Vector2 = Vector2.INF) -> String:
 	var def: Dictionary = m.def
+	if not open_now(def):
+		return "The %s are shut tight by day. Come back after dark." % m.name
 	if not has_tool(def):
 		return "You need %s to %s the %s." % [_a(tool_name(def)), _done(def), m.name]
 	var key: Vector2i = m.key
-	var n := int(_hits.get(key, 0)) + 1
+	var kind := str(def.get("tool", "pickaxe"))
+	var n := int(_hits.get(key, 0)) + (Gear.power(kind) if kind != "" else 1)
+	var worn := Gear.use(kind) if kind != "" else ""
 	if n < int(def.get("hits", 1)):
 		_hits[key] = n
 		Events.rock_struck.emit(key, false, _material(def))
-		return ""
+		return worn
 	_hits.erase(key)
-	return _break(m, from)
+	var out := _break(m, from)
+	return out + (" " + worn if worn != "" else "")
 
 
 static func _break(m: Dictionary, from: Vector2) -> String:
@@ -99,7 +113,7 @@ static func _break(m: Dictionary, from: Vector2) -> String:
 	if def.has("regrow_hours"):
 		w.regrowing[key] = GameClock.total_hours + float(def.regrow_hours)
 	else:
-		w.removed[key] = true
+		w.removed[key] = GameClock.total_hours + respawn_hours(def)
 	w.invalidate_props(key)
 	var gains := {}
 	var y: Dictionary = def.get("yield", {})
@@ -138,12 +152,16 @@ static func prompt(pos: Vector2, facing: Vector2) -> String:
 	var m := target(pos, facing)
 	if m.is_empty():
 		return ""
+	if not open_now(m.def):
+		return "%s, shut by day. They open and glow after dark." % _cap(m.name)
 	if not has_tool(m.def):
 		return "%s. %s would %s it for %s." % [_cap(_a(m.name)), _cap(_a(tool_name(m.def))),
 			_done(m.def), _yield_names(m.def)]
 	if int(m.def.get("hits", 1)) <= 1:
 		return "[Space] %s the %s" % [_cap(str(m.def.get("verb", "mine"))), m.name]
-	var left := int(m.def.get("hits", 1)) - int(_hits.get(m.key, 0))
+	var kind := str(m.def.get("tool", ""))
+	var per := Gear.power(kind) if kind != "" else 1
+	var left := ceili(float(int(m.def.get("hits", 1)) - int(_hits.get(m.key, 0))) / per)
 	return "[Space] %s the %s (%d more %s)" % [_cap(str(m.def.get("verb", "mine"))), m.name, left,
 		"hit" if left == 1 else "hits"]
 
@@ -173,6 +191,13 @@ static func _yield_names(def: Dictionary) -> String:
 	for g in y:
 		names.append(str(Content.get_entry("goods", str(g)).get("name", g)).to_lower())
 	return " and ".join(names) if not names.is_empty() else "what's inside"
+
+
+## Hours before a felled tree or mined rock comes back.
+static func respawn_hours(def: Dictionary) -> float:
+	if def.has("respawn_hours"):
+		return float(def.respawn_hours)
+	return Content.cfg_f("regrow.wood_hours", 240.0) if _material(def) == "wood" else Content.cfg_f("regrow.stone_hours", 720.0)
 
 
 static func reset() -> void:

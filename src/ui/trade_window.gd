@@ -4,6 +4,10 @@ extends Control
 ## carts), Inn (rest until morning), Tavern (a drink and a rumour, see Tavern), Workshop (a plot
 ## in town, Honoured only; see Workshops) and Traders (hire a trader, Trusted only; see
 ## TradingHouse). The header shows the town's size and where you stand there (Standing).
+## Smithy (mend, buy and upgrade tools and weapons: Gear).
+## Each tab belongs to a building in the town (TownNode.SERVICES): walking up to the inn and
+## pressing E opens the window showing only the Inn tab. open() without a service shows them all
+## (debug shots).
 ## Pauses the game while open. Market rows are built once per opening and updated in place,
 ## so keyboard focus survives a trade. Shift = 10 units, Ctrl = as many as possible.
 
@@ -21,6 +25,8 @@ var _stable: VBoxContainer
 var _tavern: VBoxContainer
 var _workshop: VBoxContainer
 var _hire: VBoxContainer
+var _smithy: VBoxContainer
+var service := ""  ## the building this window was opened at ("" = every tab)
 var _repay: Button
 var _route: Array = []  ## the route being planned on the Traders tab: [{"town", "buy", "max"}]
 var _stake := 150
@@ -82,9 +88,13 @@ func _ready() -> void:
 	_hire.add_theme_constant_override("separation", 8)
 	_hire.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tab("Traders").add_child(_hire)
+	_smithy = VBoxContainer.new()
+	_smithy.add_theme_constant_override("separation", 8)
+	_smithy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab("Smithy").add_child(_smithy)
 	var foot := HBoxContainer.new()
 	v.add_child(foot)
-	var hint := UiKit.label("Buy/Sell trade 1 (Shift 10) · Max buys all you can · All sells all you have · Ctrl+Tab switches tabs · Esc closes", 12, UiKit.MUTED)
+	var hint := UiKit.label("Buy/Sell trade 1 (Shift 10) · Max buys all you can · All sells while it beats what you paid · Ctrl+Tab switches tabs · Esc closes", 12, UiKit.MUTED)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot.add_child(hint)
 	foot.add_child(UiKit.button("Close", close))
@@ -99,10 +109,17 @@ func _tab(title: String) -> ScrollContainer:
 	return s
 
 
-func open(p_town_id: String) -> void:
+## Tab names, in order (the --open debug flag picks by these).
+const TABS := ["Market", "Notices", "Stable", "Inn", "Tavern", "Workshop", "Traders", "Smithy"]
+
+
+## Open at a building: `p_service` is a tab name from TABS (TownNode.SERVICES maps buildings to
+## them), or "" for every tab.
+func open(p_town_id: String, p_service: String = "") -> void:
 	town_id = p_town_id
+	service = p_service
 	GameState.record_prices(town_id)
-	_title.text = GameState.town_name(town_id)
+	_title.text = GameState.town_name(town_id) + ("  ·  " + TownNode.service_title(service) if service != "" else "")
 	var t: Dictionary = GameState.world.town_by_id[town_id]
 	_sub.text = "%s · %s · %s · You are %s here" % [GameState.town_type_name(town_id), str(Content.get_entry("biomes", str(t.biome)).get("name", "")),
 		Prosperity.summary(town_id), Standing.summary(town_id)]
@@ -115,10 +132,14 @@ func open(p_town_id: String) -> void:
 	_build_workshop()
 	_new_route()
 	_build_hire()
+	_build_smithy()
 	_refresh()
 	visible = true
 	get_tree().paused = true
-	_tabs.current_tab = 0
+	for i in TABS.size():
+		_tabs.set_tab_hidden(i, service != "" and TABS[i] != service)
+	_tabs.current_tab = 0 if service == "" else maxi(0, TABS.find(service))
+	_tabs.tabs_visible = service == ""
 	var first: Button = _rows.values()[0].buy if not _rows.is_empty() else null
 	if first:
 		first.grab_focus()
@@ -182,10 +203,8 @@ func _build_market() -> void:
 		var btns := HBoxContainer.new()
 		row.buy = UiKit.button("Buy", func(): GameState.buy(town_id, g, _qty()))
 		row.buy_max = UiKit.button("Max", func(): GameState.buy(town_id, g, 9999))
-		row.buy_max.tooltip_text = "Buy as many as you can afford and carry"
 		row.sell = UiKit.button("Sell", func(): GameState.sell(town_id, g, _qty()))
-		row.sell_all = UiKit.button("All", func(): GameState.sell(town_id, g, 9999))
-		row.sell_all.tooltip_text = "Sell every one you carry"
+		row.sell_all = UiKit.button("All", func(): GameState.sell(town_id, g, 9999, true))
 		for b in [row.buy, row.buy_max, row.sell, row.sell_all]:
 			btns.add_child(b)
 		_grid.add_child(btns)
@@ -215,8 +234,12 @@ func _refresh() -> void:
 		row.buy_l.text = str(bp)
 		row.buy_l.add_theme_color_override("font_color", UiKit.GOOD if bp < base * 0.8 else (UiKit.BAD if bp > base * 1.3 else UiKit.TEXT))
 		row.sell_l.text = str(sp)
+		if Perish.is_perishable(g) and GameState.cargo_qty(g) > 0 and Perish.value_mult(g) < 0.99:
+			row.sell_l.text = "%d (yours %d)" % [sp, Perish.price(g, sp)]  # your lot has aged (Perish)
 		row.sell_l.add_theme_color_override("font_color", UiKit.GOOD if sp > base * 1.3 else (UiKit.BAD if sp < base * 0.7 else UiKit.TEXT))
-		row.have.text = str(GameState.cargo_qty(g)) if GameState.cargo_qty(g) > 0 else "-"
+		var have := GameState.cargo_qty(g)
+		var paid := GameState.paid_avg(g)
+		row.have.text = ("%d (paid %s)" % [have, _avg_text(paid)] if paid > 0.0 else str(have)) if have > 0 else "-"
 		var best := GameState.best_known_sell(g, town_id)
 		if best.is_empty():
 			row.best.text = "-"
@@ -227,13 +250,34 @@ func _refresh() -> void:
 			row.best.add_theme_color_override("font_color", GameState.age_color(age))
 		var in_stock := m.available(g) >= 1 or held > 0
 		row.buy.disabled = not in_stock or GameState.gold() + Standing.credit_left(town_id) < bp
-		row.buy_max.disabled = row.buy.disabled
-		row.sell.disabled = GameState.cargo_qty(g) < 1
-		row.sell_all.disabled = row.sell.disabled
+		var qb := GameState.quote_buy(town_id, g, 9999)
+		row.buy_max.disabled = row.buy.disabled or int(qb.n) < 1
+		row.buy_max.text = "Max" if row.buy_max.disabled else "Max %d: %dg" % [int(qb.n), int(qb.total)]
+		row.buy_max.tooltip_text = "Buy as many as you can afford and carry: %d for %d gold (%s each on average). Each one you buy puts the price up." % [int(qb.n), int(qb.total), _avg_text(float(qb.total) / maxi(1, int(qb.n)))]
+		row.sell.disabled = have < 1
+		var qs := GameState.quote_sell(town_id, g, 9999, true)
+		row.sell_all.disabled = row.sell.disabled or int(qs.n) < 1
+		if have < 1:
+			row.sell_all.text = "All"
+		elif int(qs.n) < 1:
+			row.sell_all.text = "Below cost"
+		else:
+			row.sell_all.text = "All %d: %dg" % [int(qs.n), int(qs.total)]
+		var tip := "Sell %d for %d gold (%s each on average). Each one you sell brings the price down." % [int(qs.n), int(qs.total), _avg_text(float(qs.total) / maxi(1, int(qs.n)))]
+		if paid > 0.0:
+			tip = "Sells while each one fetches at least the %s you paid. " % _avg_text(paid) + (tip if int(qs.n) > 0 else "Here the first one would fetch less.")
+			if int(qs.n) < have:
+				tip += " Ctrl+Sell sells the lot regardless."
+		row.sell_all.tooltip_text = tip
 	if visible:
 		_build_notices()
 		_build_stable()
 		_build_workshop()
+
+
+## "11.7" or "12": an average price to one decimal place, dropping a trailing ".0".
+func _avg_text(v: float) -> String:
+	return str(roundi(v)) if absf(v - roundf(v)) < 0.05 else "%.1f" % v
 
 
 # --- Notices (quests) ----------------------------------------------------------
@@ -383,6 +427,45 @@ func _build_tavern() -> void:
 		r.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		r.custom_minimum_size = Vector2(820, 0)
 		_tavern.add_child(r)
+	# Maps of the region (Fog).
+	_tavern.add_child(UiKit.label("Maps", 16, UiKit.GOLD))
+	if Fog.has_map(town_id):
+		_tavern.add_child(UiKit.label("You have the map of the country round %s." % GameState.town_name(town_id), 14, UiKit.MUTED))
+	else:
+		var md := UiKit.label("A carter in the corner sells copies of the local map: the roads, rivers and towns for about %d tiles round, filled into your own map." % Content.cfg_i("fog.map_radius_tiles", 640), 14, UiKit.MUTED)
+		md.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		md.custom_minimum_size = Vector2(820, 0)
+		_tavern.add_child(md)
+		var price := Fog.map_price(town_id)
+		var mb := UiKit.button("Buy the map (%d gold)" % price, func():
+			var why := Fog.buy_map(town_id)
+			if why != "":
+				Events.message.emit(why)
+			_refresh()
+			_build_tavern())
+		mb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		mb.disabled = GameState.gold() < price
+		_tavern.add_child(mb)
+	# Contraband, under the counter (Smugglers).
+	var hot: Array = GameState.cargo().keys().filter(func(g): return Content.get_entry("goods", g).get("contraband", false))
+	if not hot.is_empty():
+		_tavern.add_child(UiKit.label("Under the counter", 16, UiKit.GOLD))
+		var left := Smugglers.fence_left(town_id)
+		_tavern.add_child(UiKit.label("The keeper will take %d more today, no questions asked." % left if left > 0 else "The keeper has taken all they dare today. Come back tomorrow.", 14, UiKit.MUTED))
+		for g in hot:
+			var h := HBoxContainer.new()
+			h.add_theme_constant_override("separation", 12)
+			var nl := UiKit.label("%s: you have %d · %d gold each" % [str(Content.get_entry("goods", g).name), GameState.cargo_qty(g), Smugglers.fence_price(town_id, g)], 14)
+			nl.custom_minimum_size = Vector2(420, 0)
+			h.add_child(nl)
+			for pair in [["Sell", 1], ["All", 9999]]:
+				var fb := UiKit.button(str(pair[0]), func():
+					Smugglers.fence(town_id, g, int(pair[1]))
+					_refresh()
+					_build_tavern())
+				fb.disabled = left <= 0
+				h.add_child(fb)
+			_tavern.add_child(h)
 
 
 # --- Workshop (a plot in town: Workshops) ---------------------------------------
@@ -392,7 +475,7 @@ func _build_workshop() -> void:
 	_workshop.add_child(UiKit.label("A workshop in town", 18, UiKit.GOLD))
 	var plot: Dictionary = GameState.plots.get(town_id, {})
 	if plot.is_empty():
-		var d := UiKit.label("Those Honoured in a town may buy a plot there and put up a forge, loom, brewery or smokehouse. It works while you're away; collect what it makes when you pass through. (You can also build one at a camp in the wild, with B.)", 14, UiKit.MUTED)
+		var d := UiKit.label("Those Honoured in a town may buy a plot there and put up a forge, loom, brewery, smokehouse or apothecary. It works while you're away; collect what it makes when you pass through. (You can also build one at a camp in the wild, with B.)", 14, UiKit.MUTED)
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_workshop.add_child(d)
 		var price := Workshops.plot_price(town_id)
@@ -481,7 +564,7 @@ func _build_hire() -> void:
 		return
 	var towns: Array = GameState.world.towns.filter(func(t): return GameState.visited.has(t.id))
 	towns.sort_custom(func(a, b): return GameState.world.town_distance_tiles(town_id, a.id) < GameState.world.town_distance_tiles(town_id, b.id))
-	var goods: Array = Content.all("goods").filter(func(g): return g.get("tradeable", true))
+	var goods: Array = Content.all("goods").filter(func(g): return g.get("tradeable", true) and not g.get("contraband", false))
 	var grid := GridContainer.new()
 	grid.columns = 5
 	grid.add_theme_constant_override("h_separation", 12)
@@ -602,6 +685,82 @@ func _hire_status() -> void:
 	else:
 		status.text = why
 	b.disabled = why != ""
+
+
+# --- Smithy (Gear) ----------------------------------------------------------------
+
+func _build_smithy() -> void:
+	UiKit.clear(_smithy)
+	_smithy.add_child(UiKit.label("The smithy", 18, UiKit.GOLD))
+	var d := UiKit.label("The smith mends tools and blades, sells a plain sword, and will forge steel from your iron tools and some ore. Tools wear with every stroke and break when they're spent.", 14, UiKit.MUTED)
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_smithy.add_child(d)
+	_smithy.add_child(UiKit.label("Mend", 16, UiKit.GOLD))
+	var worn := Gear.worn()
+	if worn.is_empty():
+		_smithy.add_child(UiKit.label("Nothing you carry needs mending.", 14, UiKit.MUTED))
+	for e in worn:
+		var g := str(e.good)
+		_smithy.add_child(_smith_row(g, Gear.wear_text(g), "Mend (%d gold)" % int(e.cost), GameState.gold() >= int(e.cost), func():
+			_smith_result(Gear.repair(g), "The smith hands back your %s, good as new." % _good_name(g))))
+	_smithy.add_child(UiKit.label("Forge", 16, UiKit.GOLD))
+	var any := false
+	for g in Gear.smith_stock():
+		if GameState.cargo_qty(g) > 0 or Gear.best(str(Gear.def_of(g).kind)) != "":
+			continue  # you already carry one of this kind
+		any = true
+		var price := int(Content.get_entry("goods", g).smith_price)
+		_smithy.add_child(_smith_row(g, str(Content.get_entry("goods", g).get("desc", "")), "Buy (%d gold)" % price, GameState.gold() >= price, func():
+			_smith_result(Gear.buy(g), "You buckle on a new %s." % _good_name(g))))
+	for g in GameState.cargo().keys():
+		var up := Gear.upgrade_of(str(g))
+		if up.is_empty():
+			continue
+		any = true
+		var parts: Array = ["%d gold" % int(up.get("gold", 0))]
+		var goods: Dictionary = up.get("goods", {})
+		for x in goods:
+			parts.append("%d %s" % [int(goods[x]), _good_name(str(x))])
+		var why := Gear.can_upgrade(str(g))
+		var gid := str(g)
+		_smithy.add_child(_smith_row(str(up.to), "Your %s, reforged in steel: %s. %s" % [_good_name(gid), " + ".join(parts), why], "Forge", why == "", func():
+			_smith_result(Gear.upgrade(gid), "The smith forges you a %s." % _good_name(str(up.to)))))
+	if not any:
+		_smithy.add_child(UiKit.label("Bring an iron axe, pickaxe or sword (and some iron ore) and the smith will make steel of it.", 14, UiKit.MUTED))
+
+
+func _good_name(g: String) -> String:
+	return str(Content.get_entry("goods", g).get("name", g)).to_lower()
+
+
+func _smith_row(g: String, detail: String, action: String, ok: bool, cb: Callable) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	var icon := TextureRect.new()
+	icon.texture = Visuals.icon(g)
+	icon.custom_minimum_size = Vector2(32, 32)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	h.add_child(icon)
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(UiKit.label(str(Content.get_entry("goods", g).get("name", g)), 15))
+	var dl := UiKit.label(detail, 13, UiKit.MUTED)
+	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(dl)
+	h.add_child(col)
+	var b := UiKit.button(action, cb)
+	b.disabled = not ok
+	h.add_child(b)
+	return h
+
+
+func _smith_result(why: String, ok_text: String) -> void:
+	Events.message.emit(why if why != "" else ok_text)
+	if why == "":
+		Sfx.play("coin")
+	_refresh()
+	_build_smithy()
 
 
 # --- Inn -----------------------------------------------------------------------

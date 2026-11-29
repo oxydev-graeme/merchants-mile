@@ -18,6 +18,12 @@
     { "id": "villager_a",   "color": "#c06a6a", "size": [12, 16] },
     { "id": "villager_b",   "color": "#6a7ac0", "size": [12, 16] },
     { "id": "villager_c",   "color": "#8ab06a", "size": [12, 16] },
-    { "id": "pedlar",       "color": "#c0a060", "size": [12, 16] }
+    { "id": "pedlar",       "color": "#c0a060", "size": [12, 16] },
+    { "id": "smuggler",     "color": "#3a3a48", "size": [12, 16] },
+    { "id": "toll_booth",   "color": "#8a6040", "size": [16, 20] },
+    { "id": "smithy",        "color": "#5a4a44", "size": [40, 40], "stand_in": "house_c" },
+    { "id": "stable",        "color": "#9a7040", "size": [40, 40], "stand_in": "house_c" },
+    { "id": "trading_house", "color": "#7a5a8a", "size": [32, 32], "stand_in": "house" },
+    { "id": "workshop_hall", "color": "#6a6a5a", "size": [32, 32], "stand_in": "house_b" }
   ]
 }

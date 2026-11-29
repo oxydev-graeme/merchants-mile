@@ -41,6 +41,11 @@
       "solid": true, "map_color": "#b0a090",
       "workshop": { "inputs": { "fish": 2, "salt": 1 }, "output": "smoked_fish", "qty": 2, "hours": 6, "cap": 12, "hold": 6 },
       "description": "Smokes fish with salt so it keeps. E to load it and collect.",
-      "color": "#6a6058", "size": [18, 18] }
+      "color": "#6a6058", "size": [18, 18] },
+    { "id": "apothecary", "name": "Apothecary", "cost": { "timber": 4, "stone": 2, "cloth": 1 },
+      "solid": true, "map_color": "#6fd0a0",
+      "workshop": { "inputs": { "herbs": 3 }, "output": "medicine", "qty": 1, "hours": 12, "cap": 12, "hold": 6 },
+      "description": "Steeps and presses herbs into medicine while you're away. E to load it and collect.",
+      "color": "#4a6a58", "size": [18, 18] }
   ]
 }

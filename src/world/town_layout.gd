@@ -15,6 +15,9 @@ extends RefCounted
 ## Tuning lives in config "towns" and "growth".
 
 const DIRS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+## Buildings every town has, one per service (TownNode.SERVICES), placed first so they get the
+## lots round the square. A town without a stable shows its stable lot as a house.
+const SERVICE_BUILDINGS: Array[String] = ["inn", "tavern", "smithy", "trading_house", "workshop_hall", "stable"]
 const STREET_HALF := 1  ## street is 2 * STREET_HALF + 1 tiles wide
 
 
@@ -34,9 +37,9 @@ static func clear_radius(town: Dictionary) -> int:
 	return plaza_r + Content.cfg_i("towns.street_base", 8) + Content.cfg_i("towns.street_per_size", 5) * max_band(town) + 3
 
 
-## How many buildings (inn and tavern included) a town of this band shows.
+## How many buildings (the service buildings included) a town of this band shows.
 static func buildings_for(band: int) -> int:
-	return 2 + Content.cfg_i("towns.buildings_base", 4) + Content.cfg_i("towns.buildings_per_size", 4) * band
+	return SERVICE_BUILDINGS.size() + Content.cfg_i("towns.buildings_base", 4) + Content.cfg_i("towns.buildings_per_size", 4) * band
 
 
 static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator, band: int = -1) -> Dictionary:
@@ -101,9 +104,9 @@ static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator, b
 	_place(out, occupied, "market_stall", stall_at, w, center, true)
 	_place(out, occupied, "notice_board", Vector2(30, -10), w, center, true)
 	_place(out, occupied, "well", Vector2(0, plaza_r * ts * 0.55), w, center, true)
-	var queue: Array[String] = ["inn", "tavern"]
+	var queue: Array[String] = SERVICE_BUILDINGS.duplicate()
 	var homes: Array = Content.cfg("towns.houses", ["house", "house_b", "house_c"])
-	for i in buildings_for(top) - 2:
+	for i in buildings_for(top) - SERVICE_BUILDINGS.size():
 		queue.append(str(homes[rng.randi() % homes.size()]))
 	var clutter: Array = Content.get_entry("town_types", str(town.type)).get("clutter", ["barrel", "crates", "planter", "bench"])
 	var lots := _ring_lots(plaza_r, ts) + _lots(arms, ts)

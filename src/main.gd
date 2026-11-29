@@ -14,7 +14,7 @@ extends Node2D
 ##
 ## Command-line options (after `--`), used for screenshots and testing:
 ##   --new (ignore the save and start a new world)  --seed=N  --hour=H  --town=I (start at the I-th town)  --offset=X,Y (tiles from there)
-##   --mobs=N (spawn N mobs nearby)  --open=trade|map|journal|notices|stable|inn|tavern|workshop|traders|build|storage|camp_workshop|pack|menu|settings|controls
+##   --mobs=N (spawn N mobs nearby)  --open=trade|map|journal|notices|stable|inn|tavern|workshop|traders|build|storage|camp_workshop|pack|menu|settings|controls|pedlar|smuggler
 ##   --build=id@dx,dy+id@dx,dy (place structures, tiles from the player, materials free)  --place=id (enter build mode)
 ##   --event=id[@I] (start a market event in the start town, or the I-th town, and hear of it)
 ##   --cmd="tp 100 200;give stone 5" (run console commands)  --zoom=Z (camera zoom; 3 is normal)
@@ -38,6 +38,7 @@ var pause_menu: PauseMenu
 var console: Console
 var pedlars: PedlarLayer
 var pedlar_window: PedlarWindow
+var talk_window: TalkWindow
 var traders: TraderLayer
 var workshop_window: WorkshopWindow
 var build_mode: BuildMode
@@ -73,18 +74,36 @@ func _ready() -> void:
 		var tn := TownNode.new()
 		tn.setup(t, w)
 		entities.add_child(tn)
+	for s in w.sites:
+		var sn := SiteNode.new()
+		sn.setup(s, w)
+		entities.add_child(sn)
+	for b in w.bridges:  # a toll keeper's hut by each road bridge (Tolls)
+		var spot := _booth_spot(w, b)
+		if spot != Vector2i.MAX:
+			var hut := Sprite2D.new()
+			hut.name = "TollBooth"
+			hut.texture = Visuals.sprite("toll_booth")
+			hut.offset = Vector2(0, -hut.texture.get_height() / 2.0)
+			hut.position = w.tile_center(spot) + Vector2(0, w.tile_size / 2.0)
+			entities.add_child(hut)
 
 	player = Player.new()
 	entities.add_child(player)
 	player.global_position = _start_position()
 	player.died.connect(_on_player_died, CONNECT_DEFERRED)
+	player.use_at = use_at
 	world_node.focus = player
 	pack = PackFollower.new()
 	pack.target = player
 	entities.add_child(pack)
 	cam = Camera2D.new()
 	var z := Content.cfg_f("camera.zoom", 3.0)
-	cam.zoom = Vector2(z, z)
+	if float(Settings.get_value("zoom")) > 0.0:
+		z = clampf(float(Settings.get_value("zoom")), Content.cfg_f("camera.min_zoom", 2.0), Content.cfg_f("camera.max_zoom", 5.0))
+	_zoom_target = z
+	cam.zoom = Vector2.ONE * _cam_zoom()
+	get_viewport().size_changed.connect(func(): set_zoom(_zoom_target))
 	cam.position_smoothing_enabled = true
 	cam.position_smoothing_speed = 8.0
 	player.add_child(cam)
@@ -99,6 +118,10 @@ func _ready() -> void:
 	traders.player = player
 	add_child(traders)
 
+	var glow := GlowLayer.new()
+	glow.player = player
+	add_child(glow)
+
 	ground_items = GroundItemLayer.new()
 	add_child(ground_items)
 	ground_items.setup(entities, player)
@@ -112,6 +135,9 @@ func _ready() -> void:
 	spawner.setup(entities, player)
 
 	add_child(DayNight.new())
+	var weather := WeatherLayer.new()
+	weather.player = player
+	add_child(weather)
 	var vignette := Vignette.new()
 	vignette.player = player
 	add_child(vignette)
@@ -144,8 +170,11 @@ func _ready() -> void:
 	pause_menu.load_requested.connect(_load_game)
 	pause_menu.new_game_requested.connect(_new_world)
 	pause_menu.quit_requested.connect(_quit)
+	pause_menu.title_requested.connect(_to_title)
 	pedlar_window = PedlarWindow.new()
 	ui.add_child(pedlar_window)
+	talk_window = TalkWindow.new()
+	ui.add_child(talk_window)
 	console = Console.new()
 	console.main = self
 	ui.add_child(console)
@@ -164,7 +193,19 @@ func _ready() -> void:
 		Events.message.emit("You arrive in %s with %d gold and an empty pack. Buy low, sell high, and mind the night." % [GameState.town_name(GameState.current_town_id), GameState.gold()])
 	if not Content.errors.is_empty():
 		Events.message.emit("Content has %d errors; see the debugger output." % Content.errors.size())
+	Fog.reveal(player.global_position, Content.cfg_f("fog.sight_tiles", 40.0))
 	_run_debug_args()
+
+
+## A clear tile beside a bridge's first bank, off the road, for the toll keeper's hut.
+static func _booth_spot(w: WorldModel, b: Dictionary) -> Vector2i:
+	var side := Vector2i(1, 0) if b.vertical else Vector2i(0, 1)
+	var from: Vector2i = b.from
+	for k in [3, 4, 5, -3, -4, -5]:
+		var q: Vector2i = from + side * int(k)
+		if w.is_walkable(q) and not w.is_override(q) and w.is_walkable(q + Vector2i(0, 1)):
+			return q
+	return Vector2i.MAX
 
 
 func _start_position() -> Vector2:
@@ -176,17 +217,167 @@ func _start_position() -> Vector2:
 	return w.town_position(tid) + Vector2(0, 24)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	GameState.player_px = player.global_position
 	world_node.update_center(player.global_position)
+	_check_bridge_toll()
 	_update_town_presence()
 	hud.context_prompt = build_mode.prompt() if build_mode.is_active() else _structure_prompt()
+	if GameState.current_town_id != "" and not build_mode.is_active():
+		hud.context_prompt = _town_prompt()
 	if hud.context_prompt == "" and GameState.current_town_id == "":
-		hud.context_prompt = Mining.prompt(player.global_position, player.facing)
+		var site := Sites.near(player.global_position)
+		hud.context_prompt = Sites.prompt(site) if not site.is_empty() else Mining.prompt(player.global_position, player.facing)
+	_look_t -= delta
+	if _look_t <= 0.0:
+		_look_t = 0.5
+		for s in Sites.look_around(player.global_position):
+			Events.message.emit("You come across %s." % _a(Sites.name_of(s).to_lower()))
+		Fog.reveal(player.global_position, Content.cfg_f("fog.sight_tiles", 40.0))
+		_update_smuggler()
+	if _smuggler_node:
+		(_smuggler_node.get_child(0) as SpriteAnimator).animate(Vector2.ZERO, Vector2.RIGHT, delta)
 	var pi := pedlars.near(player.global_position, REACH_PX)
 	hud.priority_prompt = "[E] Trade with %s, a travelling pedlar" % Pedlars.name_of(pi) if pi >= 0 else ""
+	if hud.priority_prompt == "" and _smuggler_in_reach():
+		hud.priority_prompt = "[E] Deal with %s, a smuggler" % Smugglers.name_of(_smuggler.tile, int(_smuggler.night))
+	_prev_pos = player.global_position
+	_update_cursor()
 
 
 const REACH_PX := 22.0
+var _zoom_target := 3.0
+var _zoom_tween: Tween
+
+
+## The window fills any screen with no bars (stretch mode "disabled"), so the UI keeps its pixel
+## size whatever the window. The world scales instead: zoom is multiplied by window height over
+## the design height (720), so a maximised window shows the same stretch of country, just
+## bigger (a wider screen sees a little more to the sides). Keeps spawn ranges honest.
+func _view_scale() -> float:
+	var design := float(ProjectSettings.get_setting("display/window/size/viewport_height", 720))
+	return maxf(0.25, get_viewport().get_visible_rect().size.y / design)
+
+
+## The camera zoom for the chosen zoom level at this window size.
+func _cam_zoom() -> float:
+	return _zoom_target * _view_scale()
+
+
+## Mouse wheel zoom for the game view, in config "camera.zoom_step" steps between min_zoom and
+## max_zoom (half steps can shimmer a little on pixel art; whole numbers are crispest). Eased,
+## and remembered in Settings. `z` is the level at the design height (see _view_scale).
+func set_zoom(z: float, smooth: bool = false) -> void:
+	_zoom_target = clampf(z, Content.cfg_f("camera.min_zoom", 2.0), Content.cfg_f("camera.max_zoom", 5.0))
+	if _zoom_tween and _zoom_tween.is_valid():
+		_zoom_tween.kill()
+	if smooth:
+		_zoom_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_zoom_tween.tween_property(cam, "zoom", Vector2.ONE * _cam_zoom(), 0.15)
+	else:
+		cam.zoom = Vector2.ONE * _cam_zoom()
+	if not _args.has("shot"):
+		Settings.set_value("zoom", _zoom_target)
+
+
+func _zoom_step(dir: float) -> void:
+	set_zoom(_zoom_target + dir * Content.cfg_f("camera.zoom_step", 0.5), true)
+var _look_t := 0.0
+var _prev_pos := Vector2.INF  ## where the player was last frame (tolls turn you back to it)
+var _toll_bridge := -1        ## the bridge already paid for (until you're well away from it)
+var _toll_msg_ms := 0
+var _smuggler: Dictionary = {}  ## Smugglers.near: the smuggler at a fire near you, or {}
+var _smuggler_node: Node2D
+var _smugglers_met: Dictionary = {}
+
+
+# --- Tolls (Tolls) -------------------------------------------------------------------
+
+## True if the player walked here since last frame (not teleported, respawned or loaded).
+func _stepped() -> bool:
+	return _prev_pos != Vector2.INF and _prev_pos.distance_to(player.global_position) < 2.0 * GameState.world.tile_size
+
+
+func _turn_back(msg: String) -> void:
+	player.global_position = _prev_pos
+	player.cancel_path()
+	if Time.get_ticks_msec() - _toll_msg_ms > 2500:
+		_toll_msg_ms = Time.get_ticks_msec()
+		Events.message.emit(msg)
+
+
+func _check_bridge_toll() -> void:
+	var w := GameState.world
+	var pos := player.global_position
+	var bi := w.bridge_at(w.tile_of(pos))
+	if bi >= 0 and bi != _toll_bridge:
+		if not _stepped() or GameState.current_town_id != "":
+			_toll_bridge = bi
+			return
+		var near := w.nearest_town(pos)
+		var r := Tolls.pay(Tolls.bridge_due(), "the bridge", str(near.town.id) if not near.is_empty() else "", randf())
+		if not r.ok:
+			_turn_back(str(r.msg))
+			return
+		_toll_bridge = bi
+		if str(r.msg) != "":
+			Events.message.emit(str(r.msg))
+	elif bi < 0 and _toll_bridge >= 0:
+		var mid := w.tile_center(w.bridges[_toll_bridge].mid)
+		if pos.distance_to(mid) > Content.cfg_f("tolls.rearm_tiles", 14.0) * w.tile_size:
+			_toll_bridge = -1
+
+
+# --- Smugglers at camps (Smugglers) ----------------------------------------------------
+
+func _update_smuggler() -> void:
+	_smuggler = Smugglers.near(player.global_position, Content.cfg_f("smugglers.show_within_tiles", 16.0))
+	if _smuggler.is_empty():
+		if _smuggler_node:
+			_smuggler_node.queue_free()
+			_smuggler_node = null
+		return
+	var key := "%s:%d" % [str(_smuggler.tile), int(_smuggler.night)]
+	if _smuggler_node == null:
+		_smuggler_node = Node2D.new()
+		_smuggler_node.name = "Smuggler"
+		var anim := SpriteAnimator.new()
+		anim.setup("smuggler")
+		_smuggler_node.add_child(anim)
+		entities.add_child(_smuggler_node)
+	_smuggler_node.position = _smuggler.pos
+	if not _smugglers_met.has(key):
+		_smugglers_met[key] = true
+		Events.message.emit("A hooded figure steps into your firelight: %s, a smuggler, with goods that have paid no duty." % Smugglers.name_of(_smuggler.tile, int(_smuggler.night)))
+
+
+func _smuggler_in_reach() -> bool:
+	return _smuggler_node != null and not _smuggler.is_empty() and _smuggler_node.global_position.distance_to(player.global_position) <= REACH_PX + 8.0
+
+
+static func _a(noun: String) -> String:
+	return ("an " if "aeiou".contains(noun.left(1)) else "a ") + noun
+
+
+## Search a ruin, wreck or camp, or rest at a shrine. False if there's no site in reach.
+func _interact_site() -> bool:
+	if GameState.current_town_id != "":
+		return false
+	var site := Sites.near(player.global_position)
+	if site.is_empty():
+		return false
+	var r := Sites.use(site)
+	Events.message.emit(str(r.msg))
+	if r.get("rest", false):
+		player.stamina = Content.cfg_f("player.stamina_max", 100.0)
+	if r.has("wake"):
+		var wake: Array = r.wake
+		for i in int(wake[1]):
+			var mob := Mob.new()
+			mob.setup(str(wake[0]))
+			mob.position = Sites.base_of(site) + Vector2.from_angle(TAU * i / float(wake[1]) + 0.4) * 30.0
+			entities.add_child(mob)
+	return true
 
 
 func _structure_prompt() -> String:
@@ -240,6 +431,114 @@ func _interact_structure() -> bool:
 	return true
 
 
+## The townsperson within reach you could talk to, or null.
+func villager_near(reach: float = REACH_PX + 6.0) -> Villager:
+	var best: Villager = null
+	var best_d := reach
+	for v in get_tree().get_nodes_in_group("villagers"):
+		var vil := v as Villager
+		if vil.town_id != GameState.current_town_id or not vil.available():
+			continue
+		var d := vil.global_position.distance_to(player.global_position)
+		if d < best_d:
+			best_d = d
+			best = vil
+	return best
+
+
+## What a click at world `pos` would use: a townsperson, else a town building with a service.
+## {} if nothing. Otherwise {"goal": Callable -> Vector2 (where to walk), "reached": Callable ->
+## bool (close enough to use it), "use": Callable (open its window)}. The player walks up and
+## uses it (Player.click_at), so in a crowd you pick exactly who you mean.
+func use_at(pos: Vector2) -> Dictionary:
+	if build_mode.is_active():
+		return {}
+	var w := GameState.world
+	var near := w.nearest_town(pos)
+	if near.is_empty() or near.distance > w.town_radius_px(near.town) + 2.0 * w.tile_size:
+		return {}
+	var town: Dictionary = near.town
+	var tid := str(town.id)
+	var vil := _villager_at(tid, pos)
+	if vil:
+		return {
+			"goal": func() -> Vector2: return vil.global_position,
+			"reached": func() -> bool: return is_instance_valid(vil) and vil.available() and GameState.current_town_id == tid and vil.global_position.distance_to(player.global_position) <= REACH_PX + 6.0,
+			"use": func() -> void: _talk_to(vil),
+		}
+	for s in TownNode.services(town):
+		var r: Rect2 = s.rect
+		if r.has_point(pos):
+			var tab := str(s.tab)
+			var door := TownNode.door_of(r)
+			return {
+				"goal": func() -> Vector2: return door,
+				"reached": func() -> bool: return GameState.current_town_id == tid and str(TownNode.service_near(town, player.global_position).get("tab", "")) == tab,
+				"use": func() -> void: trade.open(tid, tab),
+			}
+	return {}
+
+
+func _talk_to(vil: Villager) -> void:
+	if is_instance_valid(vil) and vil.available():
+		talk_window.open(vil)
+
+
+## The townsperson of town `tid` drawn under world point `pos`, nearest first, or null.
+func _villager_at(tid: String, pos: Vector2) -> Villager:
+	var best: Villager = null
+	var best_d := INF
+	for v in get_tree().get_nodes_in_group("villagers"):
+		var vil := v as Villager
+		if vil.town_id != tid or not vil.available():
+			continue
+		var body := Rect2(vil.global_position + Vector2(-8, -24), Vector2(16, 26))
+		if body.has_point(pos):
+			var d := (vil.global_position + Vector2(0, -10)).distance_to(pos)
+			if d < best_d:
+				best_d = d
+				best = vil
+	return best
+
+
+## A pointing hand over anything a click would use.
+var _cursor_hand := false
+func _update_cursor() -> void:
+	var hand := not get_tree().paused and not use_at(get_viewport().get_canvas_transform().affine_inverse() * get_viewport().get_mouse_position()).is_empty()
+	if hand != _cursor_hand:
+		_cursor_hand = hand
+		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hand else Input.CURSOR_ARROW)
+
+
+## E in town: talk to whoever's beside you, else use the building you're at (TownNode.SERVICES).
+func _interact_town() -> void:
+	var tid := GameState.current_town_id
+	var v := villager_near()
+	if v:
+		talk_window.open(v)
+		return
+	var s := TownNode.service_near(GameState.world.town_by_id[tid], player.global_position)
+	if not s.is_empty():
+		trade.open(tid, str(s.tab))
+		return
+	Events.message.emit("Walk up to a building to use it: the market stall, notice board, inn, tavern, smithy, trading house%s." % (" or stable" if TownNode.has_stable(GameState.world.town_by_id[tid]) else ""))
+
+
+## The HUD prompt in town: who you'd talk to, or which building you're at.
+func _town_prompt() -> String:
+	var tid := GameState.current_town_id
+	var v := villager_near()
+	if v:
+		var q := Errands.active_with(tid, v.index)
+		if not q.is_empty() and Errands.can_hand_in(q, tid, v.index):
+			return "[E] Talk to %s (hand over the errand)" % v.display_name
+		return "[E] Talk to %s" % v.display_name
+	var s := TownNode.service_near(GameState.world.town_by_id[tid], player.global_position)
+	if not s.is_empty():
+		return "[E] %s" % TownNode.service_title(str(s.tab))
+	return ""
+
+
 func _update_town_presence() -> void:
 	var w := GameState.world
 	var near := w.nearest_town(player.global_position)
@@ -248,6 +547,16 @@ func _update_town_presence() -> void:
 		inside = near.town.id
 	if inside == GameState.current_town_id:
 		return
+	var toll_msg := ""
+	if inside != "" and _stepped() and Tolls.gated(inside):
+		if w.is_paved(w.tile_of(player.global_position)):  # by the gate: pay, or be turned away
+			var r := Tolls.pay(Tolls.gate_due(inside), "the gate of " + GameState.town_name(inside), inside, randf())
+			if not r.ok:
+				_turn_back(str(r.msg))
+				return
+			toll_msg = str(r.msg)
+		else:  # across the fields: no toll, unless the watch sees you
+			toll_msg = Tolls.sneak_in(inside, randf())
 	var left := GameState.current_town_id
 	GameState.current_town_id = inside
 	if left != "":
@@ -257,19 +566,35 @@ func _update_town_presence() -> void:
 		GameState.visited[inside] = true
 		GameState.player.last_town = inside
 		Events.player_entered_town.emit(inside)
-		if not _args.has("shot"):
+		if not _args.has("shot") and bool(Settings.get_value("autosave")):
 			SaveSystem.save_game(player.global_position, false)  # autosave on arrival
 		Events.message.emit("%s %s, a %s." % ["You discover" if first else "You enter", GameState.town_name(inside), GameState.town_type_name(inside).to_lower()])
+		if toll_msg != "":
+			Events.message.emit(toll_msg)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and bool(Settings.get_value("pause_on_focus_loss")) 			and not get_tree().paused and pause_menu and not _args.has("shot"):
+		pause_menu.open()
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	var mb := event as InputEventMouseButton
+	if mb and mb.pressed and not get_tree().paused and mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		_zoom_step(1.0 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0)
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("console") and not get_tree().paused:
 		console.open()
 	elif event.is_action_pressed("interact") and pedlars.near(player.global_position, REACH_PX) >= 0:
 		pedlar_window.open(pedlars.near(player.global_position, REACH_PX))
+	elif event.is_action_pressed("interact") and GameState.current_town_id == "" and _smuggler_in_reach():
+		pedlar_window.open_smuggler(_smuggler)
 	elif event.is_action_pressed("interact") and GameState.current_town_id != "":
-		trade.open(GameState.current_town_id)
+		_interact_town()
 	elif event.is_action_pressed("interact") and not build_mode.is_active() and _interact_structure():
+		pass
+	elif event.is_action_pressed("interact") and not build_mode.is_active() and _interact_site():
 		pass
 	elif event.is_action_pressed("build"):
 		build_window.open()
@@ -300,6 +625,7 @@ func teleport(pos: Vector2) -> void:
 	pack.snap()
 	world_node.update_center(pos, true)
 	_update_town_presence()
+	Fog.reveal(pos, Content.cfg_f("fog.sight_tiles", 40.0))
 
 
 func _load_game() -> void:
@@ -314,6 +640,18 @@ func _new_world() -> void:
 	get_tree().paused = false
 	GameState.new_game(-1)
 	get_tree().reload_current_scene()
+
+
+## Save, forget the world (so Continue on the title reloads it from disk), show the title.
+const TITLE_SCENE := "res://scenes/title.tscn"
+func _to_title() -> void:
+	SaveSystem.save_game(player.global_position, false)
+	get_tree().paused = false
+	GameState.world = null
+	if ResourceLoader.exists(TITLE_SCENE):
+		get_tree().change_scene_to_file(TITLE_SCENE)
+	else:
+		get_tree().reload_current_scene()
 
 
 func _quit(save_first: bool) -> void:
@@ -419,12 +757,12 @@ func _run_debug_args() -> void:
 	for i in int(_args.get("frames", "30")):
 		await get_tree().process_frame
 	match str(_args.get("open", "")):
-		"trade", "notices", "inn", "stable", "tavern", "workshop", "traders":
+		"trade", "notices", "inn", "stable", "tavern", "workshop", "traders", "smithy":
 			var tid := GameState.current_town_id
 			if tid == "":
 				tid = w.nearest_town(player.global_position).town.id
 			trade.open(tid)
-			trade._tabs.current_tab = {"trade": 0, "notices": 1, "stable": 2, "inn": 3, "tavern": 4, "workshop": 5, "traders": 6}[str(_args.open)]
+			trade._tabs.current_tab = {"trade": 0, "notices": 1, "stable": 2, "inn": 3, "tavern": 4, "workshop": 5, "traders": 6, "smithy": 7}[str(_args.open)]
 		"map":
 			map_window.open(player.global_position)
 		"journal":
@@ -443,6 +781,10 @@ func _run_debug_args() -> void:
 			var pi := pedlars.near(player.global_position, 80.0)
 			if pi >= 0:
 				pedlar_window.open(pi)
+		"smuggler":
+			_update_smuggler()
+			if not _smuggler.is_empty():
+				pedlar_window.open_smuggler(_smuggler)
 		"storage", "camp_workshop":
 			var st := structure_layer.interactable_near(player.global_position, 64.0)
 			if st != Vector2i.MAX:

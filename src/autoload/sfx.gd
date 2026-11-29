@@ -35,6 +35,8 @@ func _ready() -> void:
 		_pool.append(p)
 	Events.trade_done.connect(func(_t, _g, _n, _total, _buy): play("coin"))
 	Events.transport_changed.connect(_on_transport_changed)
+	Events.toll_paid.connect(func(_a): play("coin"))
+	Events.contraband_seized.connect(func(_u): play("hurt"))
 	Events.player_damaged.connect(func(_a): play("hurt"))
 	Events.player_died.connect(func(): play("death"))
 	Events.mob_alerted.connect(func(_id): play("alert"))
@@ -194,6 +196,8 @@ func synth(id: String) -> AudioStreamWAV:
 			buf = _mix(_sweep(90.0, 38.0, 0.45, 0.6, false), _noise(rng, 0.55, 0.18, 3000.0))
 		"pickup":  # something flying into your pack: a tiny soft blip
 			buf = _tones([[1318.5, 0.0, 0.05], [1975.5, 0.035, 0.06]], 0.12)
+		"thunder":  # a distant crack and a long low roll
+			buf = _mix(_mix(_noise(rng, 0.25, 0.4, 2500.0), _sweep(70.0, 32.0, 2.2, 0.5, false)), _noise(rng, 2.4, 0.35, 180.0))
 		"chest":  # a lid knock
 			buf = _mix(_tones([[220.0, 0.0, 0.08]], 0.25), _noise(rng, 0.04, 0.2, 1200.0))
 		"ambience_day":

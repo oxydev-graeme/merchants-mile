@@ -3,11 +3,18 @@ extends Node2D
 ## A townsperson ambling between the town's walk points (TownLayout "walk": the square and
 ## points down each street). Purely for life: no collision, no saving. Going between two
 ## streets they cut through the square, so they keep to paved ground. Fades out when
-## `indoors` is set (night) and back in when it clears.
+## `indoors` is set (night) and back in when it clears. Each has a name and a place in its town
+## (`town_id`, `index`), so you can talk to them (E: TalkWindow) and run their errands (Errands).
+## While you talk they stop and face you.
 
 const SPEED := 22.0
 
 var indoors := false
+var town_id := ""
+var index := 0
+var display_name := ""
+var talking := false
+var sprite_id := ""
 var _walk: Array = []
 var _route: Array[Vector2] = []
 var _wait := 0.0
@@ -15,20 +22,32 @@ var _anim: SpriteAnimator
 var _rng := RandomNumberGenerator.new()
 
 
-func setup(walk_points: Array, sprite_id: String, seed_value: int) -> void:
+func setup(walk_points: Array, p_sprite_id: String, seed_value: int) -> void:
 	_walk = walk_points
+	sprite_id = p_sprite_id
 	_rng.seed = seed_value
 	position = _walk[_rng.randi() % _walk.size()] + Vector2(_rng.randf_range(-10, 10), _rng.randf_range(-6, 6))
 	_anim = SpriteAnimator.new()
-	_anim.setup(sprite_id)
+	_anim.setup(p_sprite_id)
 	add_child(_anim)
 	_wait = _rng.randf_range(0.0, 3.0)
+
+
+## Can you talk to them right now (out in the street, not fading indoors)?
+func available() -> bool:
+	return visible and modulate.a > 0.9 and not indoors
+
+
+func face(toward: Vector2) -> void:
+	_anim.animate(Vector2.ZERO, (toward - global_position).normalized(), 0.0)
 
 
 func _process(delta: float) -> void:
 	var want := 0.0 if indoors else 1.0
 	modulate.a = move_toward(modulate.a, want, delta * 0.8)
 	visible = modulate.a > 0.01
+	if talking:
+		return
 	if _wait > 0.0:
 		_wait -= delta
 		_anim.animate(Vector2.ZERO, Vector2.DOWN, delta)

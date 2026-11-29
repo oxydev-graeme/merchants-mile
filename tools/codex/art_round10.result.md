@@ -1,0 +1,3 @@
+Round 10 is complete. Added all four workshop sprites, both smoked fish sizes, and a blue-hooded hired trader with a 12-frame directional walk cycle. All changes are inside `art/`.
+
+Regenerated the [contact sheet](C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/contact_sheet.png), refined the brewery barrels after reviewing them at game scale, and updated the [art log](C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/ART_LOG.md). All 120 game PNGs passed verification. Godot playback is untested.

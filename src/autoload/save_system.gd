@@ -4,7 +4,7 @@ extends Node
 ## save format changes, so old saves keep loading.
 
 var save_path := "user://save_1.json"  ## tests point this elsewhere
-const VERSION := 7
+const VERSION := 10
 
 
 func has_save() -> bool:
@@ -76,5 +76,19 @@ func _migrate(data: Dictionary) -> Dictionary:
 		data.game["plots"] = {}
 		data.game["traders"] = []
 		v = 7
+	if v < 8:  # v8: ruins, shrines, wrecks and camps found and searched
+		data.game["sites"] = {}
+		v = 8
+	if v < 9:  # v9: map fog (explored chunks), perishables' ages, maps bought, contraband fenced
+		# No "explored": GameState.from_save reveals round the towns you'd visited. Goods already
+		# in the pack count as fresh from the moment you load.
+		data.game.player["fresh"] = {}
+		data.game.player["maps"] = {}
+		v = 9
+	if v < 10:  # v10: average paid per good in the pack (the All button stops at cost). Market
+		# stock is now saved divided by economy.market_depth; old saves were made at depth 1, so
+		# their stock already reads right.
+		data.game.player["paid"] = {}
+		v = 10
 	data.version = v
 	return data

@@ -2,9 +2,79 @@
 
 Update this at the end of every session: what changed, what's next, known issues.
 
-## Current version: v0.8 "deeper gameplay" (2026-11-29)
+## Current version: v0.10 "town life" (2026-11-29)
 
 ### What works
+- **Town buildings** (v0.10): every service is its own building round the square: market stall,
+  notice board, inn, tavern, smithy, trading house (Traders), workshop yard (Workshop), and a stable
+  where the town sells animals (else that lot is a house). Walk up and press E: the town window
+  opens on that building's tab only. Gold name tags float over them when you're near. No
+  interiors (Graeme's call). Art from Codex round 12 (smithy, stable, trading house, workshop
+  yard, steel tools, swords, letter); `"stand_in"` in visuals.json covers any future building.
+- **Townsfolk**: every villager has a name. E beside one: a line of chatter (a price heard on the
+  road, the weather, the country; data/chatter.json), or an **errand** (quest template "errand",
+  never on the board): fetch a few cheap goods for them, or carry their letter to a named person
+  in another town. The person you owe shows a gold "!" over their head in their town (and the
+  town gets a "!" on the map); talk to them to hand it over.
+- **Tools and weapons have tiers and wear** (`Gear`, goods.json "gear"): iron axe/pickaxe (60
+  uses), steel ones (2 hits per swing, 160 uses), sword (+8 damage) and steel sword (+18). The
+  best in your pack is used; it breaks when spent. New **Smithy** tab: mend (gold), buy a sword,
+  reforge iron into steel (gold + iron ore). Steel and swords aren't market goods.
+- **Danger by region, no player level** (`Danger`; see DECISIONS.md): 1 (Tame) round the starting
+  town to 5 (Deadly) on the far side, +1 in swamps and mountains. Creatures there have more health
+  and damage (speed capped at +10%, so you can still run), drop more, are tinted redder ("Fierce",
+  "Dire" at 4 and 5), and more come out at night. Ruins and wrecks out there hold more gold. Shown
+  in the HUD ("Wild country") and on the map.
+- **Trees and rocks grow back**: felled trees after 10 days, mined rocks after 30, never in sight
+  of you or under something you built (config "regrow").
+- **Zoom**: mouse wheel zooms the game view (2x to 5x in 0.5 steps, remembered in settings). On
+  the map: wheel or +/- zooms, drag pans, C centres on you, 0 shows it all.
+- Rain splashes on the ground; the console log scrolls (wheel, PgUp/PgDn) and keeps 400 lines; a
+  second click while the walk marker fades no longer hides the new marker.
+- Console: `errand`, `danger`, `zoom <n>`.
+- **Perishables** (v0.9.1, save v9): fish (4 days) and berries (3 days) lose value as they age
+  in the pack, from full price to 25%, then go off and are thrown out. Smoked fish keeps. Ages
+  follow goods into chests and onto the ground. Market rows show "12 (yours 7)"; the Pack says
+  how old a lot is and when it goes off. (Built without Hunger and Thirst, at Graeme's request.)
+- **Tolls and fords**: every road bridge has a keeper's hut and charges 0.1 gold per unit of
+  cargo weight (free with an empty pack); cities (size band 3+) charge 0.15 at the gate, waived
+  when Honoured. Can't pay: you're turned back. The back way: 1-2 fords per river, well away
+  from bridges (slow: half speed, slower with wheels; off the road, where creatures are thicker),
+  or into a city across the fields (the watch may catch you: double toll and a search).
+  Keepers search 35% of the time; contraband is seized with a fine and lost standing.
+- **Map fog**: the map starts hidden and fills in within 40 tiles of wherever you walk; only
+  towns you know of show. A tavern sells the local map (40 gold + 10 per size band; reveals 640
+  tiles round the town, once per town). Toll bridges (coin) and fords (blue tick) are marked.
+  Old saves open with 160 tiles round each visited town revealed.
+- **Smugglers at camps**: after dark, a smuggler may sit at one of your lit campfires (55% of
+  nights per fire, a pure function of seed, night and tile) selling brandy, silk or tobacco at
+  55-75% of their worth. Markets won't touch contraband; tavern keepers buy it under the counter
+  (Tavern tab, up to 12 units per town per day, more in cities, ports and mining towns).
+- Console: `find ford|toll`, `toll`, `smuggler`, `age <good> <days>`, `fog [clear]`; `reveal`
+  also lifts the fog. `--open=smuggler` for shots.
+- **Rare finds** (v0.9): herb patches (forests, meadows, hills, swamps; gathered by hand, regrow
+  in 4 days), glowcaps (swamps and deep woods; shut by day, picked only in the dark, and they
+  glow), crystal outcrops in the hills (pickaxe, 6 hits, gems). No town makes them; monasteries,
+  cities, bazaars, forge and weavers' towns pay over the odds. New workshop: the apothecary
+  (herbs into medicine).
+- **Places in the wild** (save v8): ~140 ruined towers, wayside shrines, wrecked wagons (beside
+  roads) and abandoned camps per world, from their own RNG (towns and roads don't move). Walk
+  past one and it's found (message, diamond on the map). E searches it once: goods pop out,
+  plus some gold. A ruin searched at night wakes two ghouls. A shrine heals you fully and
+  restores stamina, once a day, and its lamp glows at night.
+- **Bounties**: a notice-board quest. A pack (wolves, scorpions, or night creatures that only
+  come out after dark) harries one of the town's roads; its lair is a red cross on the map. Kill
+  N there and come back. The pack keeps topping up near the lair while the bounty is open.
+- **Weather**: clear, overcast, rain, storm, fog in 6-hour spells, a pure function of the seed
+  and the hour (nothing saved; the first day is always fair). Rain and storms bog carts down off
+  the road and cut how far creatures see; storms darken the sky and flash with lightning
+  (synth thunder); fog only in the small hours and mornings, hiding you and them. No rain in the
+  desert. Shown in the HUD clock line.
+- Codex rounds 10 and 11 delivered: forge, loom, brewery, smokehouse, apothecary, smoked fish,
+  a blue-hooded hired trader with a walk cycle, the four places (with searched wreck and camp),
+  herb, glowcap and crystal tiles, and herbs, glowcap and gems icons and Pack sprites.
+- Console: `find ruin|shrine|wreck|abandoned_camp`, `find herb_patch|glowcap|gem_rock`,
+  `find lair`, `bounty`, `weather <id|auto>`.
 - **Prices go stale** (v0.8, save v7): every known price carries the hour it was seen. The
   market's "Best known elsewhere" says "3 d ago" and fades; past 4 days it shows a range
   ("~28-40"). Map towns fade from yellow to grey as your prices age.
@@ -125,7 +195,11 @@ Update this at the end of every session: what changed, what's next, known issues
   crashes before its first check now counts as a failure.
 
 ### Next steps (suggested order)
-0. **Playtest v0.8 alongside v0.7** (Graeme): become Trusted somewhere (console: `standing 60`),
+0. **Playtest v0.9** (Graeme): walk the wilds and see whether places are too rare or too common
+   (config "sites"), pick glowcaps at night (`find glowcap`, `time 23`), take a bounty, sit out
+   a storm with a wagon (`weather storm`). Tune config "weather", "sites", the bounty params in
+   quests.json and the rare-find densities in biomes.json.
+   **Playtest v0.8 alongside v0.7** (Graeme): become Trusted somewhere (console: `standing 60`),
    buy on credit, hire a trader (`hire` is the quick way), grow a town (`prosper 200` then
    `wait 24`), build a forge at a camp. Tune config "standing", "growth", "traders",
    "workshops". Then the v0.7 list:
@@ -144,15 +218,34 @@ Update this at the end of every session: what changed, what's next, known issues
    many or too few? Tune `market_events` in config.json and the multipliers per event.
 6. **Gear and affixes** (`items.json`, `affixes.json`), with a smith tab in towns (a grown
    town opening a smith is the plan's next growth unlock).
-6b. **Deeper gameplay side additions** (vault note "Deeper Gameplay"): perishables (with Hunger
-   and Thirst), tolls, points of interest, rare finds, map fog, night-only finds, bounties,
-   weather. Codex round 10: workshop sprites and smoked fish (ART_SPEC.md).
-7. **More quest types**: bounty, escort, find a lost caravan, deliver to a specific NPC.
+6b. **Playtest v0.9.1** (Graeme): carry fish inland (`age fish 3` to skip ahead), cross a toll
+   bridge with a full wagon and then find the ford (`find ford`), buy a map in a tavern, run
+   brandy from a camp (`smuggler`) into a city by the fields. Tune config "perish", "tolls",
+   "fog", "smugglers", "fords" and goods' `perish_days` / `fence`.
+7. **More quest types**: escort, find a lost caravan, deliver to a specific NPC.
 8. **Title screen and new-game options** (seed, world size). The pause menu already has New
    world; a title screen can reuse PauseMenu's page style.
 9. Scale the world to ~1,000 chunks, then thread chunk generation if it stutters.
 
 ### Known issues / rough edges
+- (v0.10) At night the person you owe an errand may be indoors: their tag says so; come back in
+  the morning.
+- (v0.10) Half-step zooms (2.5, 3.5, 4.5) can shimmer slightly on pixel art; whole numbers are crisp.
+- (v0.10) Town layouts changed (four more buildings), so existing worlds' towns look different.
+  Nothing in a town is saved, so saves are unaffected.
+- (v0.10) Selling a worn tool fetches the full market price.
+- (v0.9.1) A lot's age is a mean over its units, so topping old fish up with fresh ones
+  stretches the old ones' life a little. Workshop inputs taken back out come back fresh.
+- (v0.9.1) Hired traders and pedlars pay no tolls and their fish don't spoil.
+- (v0.9.1) Toll huts are greybox (art: `art/sprites/toll_booth.png`, `smuggler.png`,
+  `art/tiles/ford.png`, icons for brandy, silk, tobacco).
+- (v0.9.1) Smuggler trades are remembered for that night in memory only (like pedlars).
+- (v0.9.1) Walking off the edge of a city's road to dodge the gate needs only a few steps; the
+  watch roll (30%) is the whole deterrent.
+- (v0.9) Sites are new ground in existing worlds: a camp built before v0.9 could sit where a
+  site now clears its patch (rare; the site's collider overlaps it).
+- (v0.9) Weather doesn't touch camps (fires burn the same in rain) or hired traders' risk yet.
+- (v0.9) Any creature of the bounty's kind killed near the lair counts, not only the pack.
 - (v0.7) Pedlar trades aren't saved (they're per leg, in memory), and pedlars ignore danger.
 - (v0.7) Villagers walk through each other and through clutter (no collision, by design).
 - (v0.7) Town buildings all face the camera, so south-side houses on east-west streets show
@@ -197,6 +290,37 @@ Update this at the end of every session: what changed, what's next, known issues
 - The exported build won't include unimported PNGs: open the project in the editor once before exporting.
 
 ## Session log
+- **2026-11-29 (session 13)**: v0.10 from Graeme's second "new features" note: `TownLayout.SERVICE_BUILDINGS`,
+  `TownNode.services/service_near`, `TradeWindow.open(town, tab)` + Smithy tab, `Visuals` stand-ins,
+  `Errands` + errand quest + `TalkWindow` + chatter.json, `Gear`, `Danger`, regrowth in `GameState._regrow`,
+  map zoom/pan (`MapCanvas._to`), wheel camera zoom (`main.set_zoom`), rain splashes, console scroll,
+  click-marker fix. 6 new unit tests. No save bump: new fields read with defaults (`player.wear`;
+  "mined" entries gain a regrow hour). Codex round 12 delivered (buildings, steel tools, swords, letter).
+- **2026-11-29 (session 13)**: deeper markets (`economy.market_depth` 3; stock saved per unit
+  of depth), `player.paid` average cost, `GameState.quote_buy / quote_sell`, Max and All show
+  "n: total g", All stops at cost. Save v10. 2 unit tests. Then: click a townsperson or a town
+  building to walk up and use it (`Main.use_at`, `Player.use_at` / `_use`; pointing-hand cursor
+  over them), and road speed reaches `player.road_margin_px` (12) past the drawn edge
+  (`WorldModel.is_paved_near`). 1 unit test, 3 smoke checks.
+  Then: fills any window with no bands (stretch "disabled", UI 1:1), world zoom x window
+  height / 720 (`Main._view_scale`), minimum window 1280x720.
+  Then: named Merchant's Mile; `SettingsPanel` (sound, window mode, UI scale, v-sync, frame cap,
+  zoom, autosave, pause on focus loss); "Save and go to title" in the pause menu; object tiles
+  collide as octagons (slip between rocks). Title screen: Codex, tools/codex/title_round1.md.
+- **2026-11-29 (session 12)**: v0.9.1, the remaining "Deeper Gameplay" side additions:
+  `Perish` (freshness maps on pack and chests, ground `made`), `Tolls` + `WorldModel.bridges /
+  bridge_tiles / fords / ground_speed` + `WorldGen._place_fords` + toll huts and the
+  turn-back in main, `Fog` (GameState.explored, map overlay, tavern maps), `Smugglers` +
+  contraband goods (excluded from markets, pedlars, wrecks, trader routes) + smuggler mode in
+  PedlarWindow + fence in the Tavern tab. Save v9. 4 unit tests, smoke checks for the
+  smuggler, a toll bridge and the fogged map. Built alongside another session's gear/danger work.
+- **2026-11-29 (session 11)**: v0.9 "wilds and weather", from the side additions of the vault
+  plan "Deeper Gameplay": rare finds (herbs, night-only glowcaps with `GlowLayer`, gem outcrops;
+  `Mining.open_now`), apothecary workshop, `Sites` + `SiteNode` + data/sites.json (WorldGen stage
+  5, save v8), `BountyQuest` + `MobSpawner._bounty_packs` + `Mob.home`, `Weather` +
+  `WeatherLayer` (rain, fog, lightning, thunder synth; cart mud, mob sight, sky tint), map
+  diamonds and lair crosses, console commands, 4 new unit tests and smoke checks. Codex round 10
+  (workshops, smoked fish, hired trader) and round 11 (finds, places, apothecary) landed.
 - **2026-11-29 (session 10)**: v0.8 "deeper gameplay", all six build steps of the vault plan
   "Deeper Gameplay" with its recommended answers (see DECISIONS.md): stale prices, event quests,
   `Standing`, `Prosperity` + band-aware `TownLayout` + `WorldGen.relayout_town`, `Workshops` +

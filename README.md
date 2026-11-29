@@ -1,4 +1,4 @@
-# Pixel RPG (working title)
+# Merchant's Mile
 
 A top-down pixel-art trading RPG. Buy goods cheap where they're made, haul them across a large
 procedurally generated continent, and sell them where they're wanted. Night falls every ten

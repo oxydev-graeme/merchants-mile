@@ -153,10 +153,13 @@ static func sell_to(i: int, st: Dictionary, g: String) -> String:
 		return "You have none."
 	if not Content.get_entry("goods", g).get("tradeable", true):
 		return "That isn't yours to sell."
+	if Content.get_entry("goods", g).get("contraband", false):
+		return "Not that. Not on the open road."
 	if not can_buy_more(i, int(st.leg)):
 		return "The pedlar's pack is full."
+	var p := Perish.price(g, offer(g, str(st.to)))
 	GameState.remove_cargo(g, 1)
-	GameState.add_gold(offer(g, str(st.to)))
+	GameState.add_gold(p)
 	var key := "%d:%d" % [i, int(st.leg)]
 	_bought[key] = int(_bought.get(key, 0)) + 1
 	Sfx.play("coin")

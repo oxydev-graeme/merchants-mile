@@ -23,6 +23,7 @@ Hear the placeholders (writes one .wav per id):
 | dismantle | a structure is taken down | knocks + scrape |
 | ignite | a campfire is built or fed | flame whump + crackle |
 | chest | goods moved into/out of a chest | lid knock |
+| thunder | lightning in a storm | distant crack and low roll |
 | chip | a pickaxe strikes rock without breaking it | bright clink, gritty tick |
 | rubble | a rock or boulder breaks | crack, then stones settling |
 | chop | an axe strikes a tree without felling it | dull knock, splintery crack |

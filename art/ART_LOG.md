@@ -146,3 +146,23 @@ Drew four low bramble silhouettes at native 16×16 resolution in Python and Pill
 Reviewed the exported strips and berry sprites on the [contact sheet](contact_sheet.png), with both bush states composited over grass and forest floor at 3× and the ground pickup reduced to 12×12. After review I tightened the contact shadows and kept a few leaf highlights on the picked bushes so their crowns stay readable on the forest floor. The sheet uses Georgia and Consolas as Windows fallbacks for its labels and headings.
 
 The updated verifier passed all 112 game PNGs, including the four new assets, and confirmed that each picked variant has the exact same transparency mask as its fruiting counterpart. Visual review used the exported PNGs.
+
+## Round 10
+
+Drew four camp workshops, two smoked fish sprites, and a hired trader with twelve directional walk cels at native resolution in Python and Pillow. The workshops use the shared daylight palette, with a glowing stone hearth and anvil, a sheltered loom with rose cloth, two brewery casks beside a copper kettle, and smoke rising from a soot-darkened hut. The smoked fish are tied by the tails and use amber and bark tones. The trader wears a blue hood and tabard and carries a wooden pack frame and staff.
+
+Reviewed the new art on the [contact sheet](contact_sheet.png) at 4× and in a forest camp composite at 3×, including the smoked fish pickup at 0.75×. I stepped the brewery casks forward so both lids and hoops read at play scale and corrected the foot order in the right-facing walk. The verifier passed all 120 game PNGs, including the workshop anchors, the trader's standing pose and walk cels, and both smoked fish sizes. Visual review used the exported sprites.
+
+## Round 11
+
+Drew 18 native-resolution PNGs in Python and Pillow with the shared 32-colour daylight palette. The herb and glowcap strips each have four layouts with matching gathered footprints. The gem outcrops show blue facets emerging from split stone. Herbs, glowcaps and gems each have a 16×16 pickup icon and a separately drawn 32×32 Pack sprite. The apothecary has drying herbs, jars and a mortar. The four wilderness landmarks include a jagged watchtower, a lamp-lit stone shrine, an overturned wagon and a collapsed camp. Searched wagons show open crates and loose boards, and searched camps lose their bedroll.
+
+Reviewed the [contact sheet](contact_sheet.png) at 4× and in 3× terrain samples beside the merchant, house, tent and earlier workshops. I clarified the detached wagon wheel and open crates, brightened the shrine's figure and lamp, and added broader leaves to the Pack herb bundle. The verifier passed all 138 game PNGs and checked the new object footprints, landmark anchors, searched states and 4× placements. Visual review used the exported PNGs.
+
+## Round 12
+
+Drew four native-resolution town services in Python and Pillow with the shared 32-colour daylight palette. The 40×40 smithy has a stone hearth, an anvil and a quench barrel. The 40×40 stable has double barn doors, hay in the loft, a horseshoe and a water trough. The 32×32 trading house has shutters, a coin sign and a strongbox. The 32×32 workshop yard has a covered bench, stacked planks and a sawhorse.
+
+Added 16×16 icons and 32×32 Pack sprites for the steel axe, steel pickaxe, iron sword, steel sword and sealed letter. The reforged tools keep their iron silhouettes and wooden hafts, with brighter steel heads. The steel sword has a longer blade with a fuller and a brass guard.
+
+Reviewed the [contact sheet](contact_sheet.png) at 4×, the services beside the inn and tavern at 3×, and the gear on the dark Pack slot. I deepened the workshop opening, separated the sawhorse legs, rounded the traders’ coin and simplified the letter icon’s folds. The verifier passed all 152 game PNGs, including dimensions, palette, transparency, building anchors, matching iron and steel tool silhouettes, and 4× contact-sheet placement. The art inventory follows the spec and the catalogue includes goods with Pack artwork. Visual review used the exported PNGs.

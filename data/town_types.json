@@ -19,22 +19,22 @@
     { "id": "forge_town", "size": 2, "clutter": ["crates", "barrel", "bench"], "name": "Forge town", "rarity": 0.8,
       "biome_weights": { "grassland": 2, "hills": 2 },
       "produces": { "tools": 5, "pickaxe": 2, "axe": 2 },
-      "consumes": { "iron_ore": 6, "timber": 4, "grain": 3 } },
+      "consumes": { "iron_ore": 6, "timber": 4, "grain": 3, "gems": 0.4 } },
     { "id": "weavers_town", "size": 2, "clutter": ["planter", "bench", "crates"], "name": "Weavers' town", "rarity": 0.8,
       "biome_weights": { "grassland": 3, "forest": 1 },
       "produces": { "cloth": 6 },
-      "consumes": { "wool": 7, "grain": 3, "spices": 1 } },
+      "consumes": { "wool": 7, "grain": 3, "spices": 1, "glowcap": 0.4 } },
     { "id": "oasis_bazaar", "size": 2, "clutter": ["crates", "barrel", "planter"], "name": "Oasis bazaar", "rarity": 1.0,
       "biome_weights": { "desert": 8 },
       "produces": { "spices": 4, "salt": 4 },
-      "consumes": { "grain": 5, "cloth": 4, "fish": 3, "wine": 2, "smoked_fish": 2 } },
+      "consumes": { "grain": 5, "cloth": 4, "fish": 3, "wine": 2, "smoked_fish": 2, "gems": 0.6 } },
     { "id": "monastery", "size": 1, "clutter": ["planter", "bench", "planter"], "name": "Monastery", "rarity": 0.6,
       "biome_weights": { "hills": 2, "forest": 2, "swamp": 1 },
       "produces": { "medicine": 3, "wine": 4 },
-      "consumes": { "grain": 4, "cloth": 2, "salt": 1 } },
+      "consumes": { "grain": 4, "cloth": 2, "salt": 1, "herbs": 1.5, "glowcap": 0.5 } },
     { "id": "market_city", "size": 3, "clutter": ["barrel", "crates", "bench", "planter"], "name": "Market city", "rarity": 0.5,
       "biome_weights": { "grassland": 2, "beach": 1 },
       "produces": { "ale": 3, "tools": 1 },
-      "consumes": { "grain": 6, "fish": 4, "wine": 3, "spices": 2, "cloth": 3, "pelts": 2, "medicine": 1, "berries": 3, "smoked_fish": 2 } }
+      "consumes": { "grain": 6, "fish": 4, "wine": 3, "spices": 2, "cloth": 3, "pelts": 2, "medicine": 1, "berries": 3, "smoked_fish": 2, "gems": 1, "glowcap": 0.8, "herbs": 0.8 } }
   ]
 }

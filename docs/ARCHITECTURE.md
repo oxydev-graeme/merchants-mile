@@ -135,8 +135,14 @@ call it directly. `teleport()` lives in main.gd.
 Per good per town: stock, production/day, consumption/day, target. Hourly:
 `stock += (prod - cons) * dt + (target - stock) * drift * dt`. Price =
 `base * clamp((target / stock) ^ elasticity, min, max)`, ± spread for buy/sell. Each unit traded
-moves stock by 1, so prices react to you. Saves keep stock only; production is regenerated
-from town type + seed, so tuning `town_types.json` affects existing saves.
+moves stock by 1, so prices react to you. `economy.market_depth` (3) multiplies target,
+production and consumption: town-to-town gaps are unchanged, but a unit moves the price a third
+as far. Saves keep stock only, divided by depth; production is regenerated from town type +
+seed, so tuning `town_types.json` affects existing saves.
+`player.paid` holds the average gold paid per good in the pack (set by market buys only,
+cleared when the last unit leaves). `GameState.quote_buy / quote_sell` simulate a trade without
+making it; the trade window's Max and All buttons show those totals, and All
+(`sell(..., above_cost = true)`) stops at the first unit that would fetch less than you paid.
 The player only **knows** prices they have seen (`GameState.known_prices`, recorded on visiting
 a market or trading); the map and "Best known elsewhere" use that.
 
@@ -264,10 +270,51 @@ plain Dictionary (saves as JSON). Behaviour comes from a `QuestTemplate` script 
   near the player) and the map (blue dots). Hire on the town window's Traders tab (Trusted);
   manage in the journal.
 
+## Wilds and weather (v0.9)
+- **Rare finds**: object tiles with a `mine` block (tiles.json), like berry bushes. `night_only`
+  makes `Mining.open_now` refuse by day. `GlowLayer` (main) scans the tiles round the player a
+  few times a second for tiles with a `glow` colour and keeps a pool of PointLights on them.
+- **Sites** (`src/world/sites.gd`, static; data/sites.json): `Sites.place(w)` is WorldGen's last
+  stage, from its own RNG, writing `w.sites` / `w.site_by_id` and clearing a small disc of
+  overrides. `SiteNode` (one per site, built in main like TownNode) is the sprite, collider and
+  shrine lamp. `GameState.sites` (saved) holds seen / looted / prayed. main checks
+  `Sites.near` for the E prompt and `Sites.look_around` twice a second for "you come across".
+  `Sites.use` drops loot with `GameState.drop_on_ground` and returns `wake` for night ruins.
+- **Bounties** (`src/quests/templates/bounty_quest.gd`, `BountyQuest`): data `{mob, need,
+  killed, lair, road_to}`; counts `mob_killed` events near the lair. `MobSpawner._bounty_packs`
+  keeps up to `pack` of them alive at the lair (group `bounty_<uid>`, `Mob.home` leash) while
+  the player is within the despawn range. The map draws a red cross per open lair.
+- **Weather** (`src/world/weather.gd`, static): `state_at(hour)` hashes the 6-hour block with
+  the seed; `now()` blends into a new state over an hour. Read by DayNight (tint), Mob (sight),
+  `GameState.speed_mult` (mud for `wheels`), Hud (label) and `WeatherLayer` (CanvasLayer 4:
+  rain streaks, fog rect, lightning flash + `thunder`). `Weather.forced` is the console override.
+
+## Perishables, tolls, map fog, smugglers (v0.9.1)
+- **Perish** (`src/economy/perish.gd`, static): goods with `perish_days`. A freshness map
+  (good -> mean hour made) sits beside each store: `player.fresh`, a chest's `fresh`, a ground
+  item's `made`. `GameState.add_cargo(g, n, made)` and `buy` merge into it; `store`/`take`/
+  `pick_up` carry it; emptying a good erases it. `Perish.price` scales your sale price
+  (`GameState.sell`, pedlars); `Perish.tick` (hourly) throws out lots past their age.
+- **Tolls** (`src/economy/tolls.gd`, static): `WorldGen._bridge` records each deck in
+  `w.bridges` and `w.bridge_tiles`; `_place_fords` (after towns) turns river water into `ford`
+  tiles far from bridges (`w.fords`). `WorldModel.ground_speed` (tiles.json `speed`,
+  `wheels_speed`) slows the player there. main: `_check_bridge_toll` each frame and the gate in
+  `_update_town_presence`, both only on a real step (`_stepped`: not a teleport, respawn or
+  load); not paying = `_turn_back` to last frame's position. `Tolls.pay/search/sneak_in` take
+  the dice roll as an argument.
+- **Fog** (`src/world/fog.gd`, static): `GameState.explored` (byte per chunk, saved deflated
+  + base64). main reveals round the player twice a second and on teleport. `Fog.town_known`
+  decides what the map draws, hovers and cycles; `overlay_image()` is drawn over the base map
+  and roads, under the markers. `buy_map` from the Tavern tab.
+- **Smugglers** (`src/economy/smugglers.gd`, static): `visits(tile, hours)` is a pure function
+  of seed, night and fire tile (lit fires only); `near()` feeds main's `_update_smuggler` (one
+  Node2D) and the E prompt; `PedlarWindow.open_smuggler`. Contraband goods (`contraband: true`)
+  are skipped by `Market.create`; `fence` sells them in the Tavern tab (`player.fenced`).
+
 ## Saving
 `user://save_1.json`: seed, player (incl. position), market stock, known prices, visited towns,
 active quests, stats, structures, market events and clock (save v4); mined/regrowing tiles and
-ground items (v6); price ages, standing and debts, town growth, plots and traders (v7). F5 saves, F9 loads, autosave on entering a town, continue on
+ground items (v6); price ages, standing and debts, town growth, plots and traders (v7); sites found and searched (v8); explored map, perishables' ages, maps bought (v9). F5 saves, F9 loads, autosave on entering a town, continue on
 launch. Bump `SaveSystem.VERSION` and add to `_migrate()` when the format changes.
 
 ## Art

@@ -13,9 +13,19 @@
       "mine": { "tool": "", "hits": 1, "yield": { "berries": [2, 4] }, "verb": "pick", "done": "pick", "material": "leaf",
                 "regrow_hours": 72, "bare": "berry_bush_bare" } },
     { "id": "berry_bush_bare", "layer": "object", "name": "Picked bush", "color": "#3d7a34", "walkable": false, "pattern": "bush_bare" },
+    { "id": "herb_patch",   "layer": "object", "name": "Herb patch",    "color": "#5e9a48", "pattern": "herbs",
+      "mine": { "tool": "", "hits": 1, "yield": { "herbs": [1, 2] }, "verb": "gather", "done": "gather", "material": "leaf",
+                "regrow_hours": 96, "bare": "herb_patch_bare" } },
+    { "id": "herb_patch_bare", "layer": "object", "name": "Cropped herbs", "color": "#5e9a48", "pattern": "herbs_bare" },
+    { "id": "glowcap",      "layer": "object", "name": "Glowcaps",      "color": "#cfe8dc", "pattern": "mushrooms", "glow": "#7fe0d0",
+      "mine": { "tool": "", "hits": 1, "yield": { "glowcap": [1, 2] }, "verb": "pick", "done": "pick", "material": "leaf",
+                "regrow_hours": 120, "bare": "glowcap_bare", "night_only": true } },
+    { "id": "glowcap_bare", "layer": "object", "name": "Picked glowcaps", "color": "#8a8a70", "pattern": "mushrooms_bare" },
     { "id": "hills",        "name": "Hills",         "color": "#7d7654", "blend": 80, "pattern": "speckle" },
     { "id": "rock",         "layer": "object", "name": "Rock",          "color": "#6d6a66", "walkable": false, "pattern": "rock",
       "mine": { "tool": "pickaxe", "hits": 3, "yield": { "stone": [1, 2] }, "chance": { "iron_ore": [0.15, 1, 1] } } },
+    { "id": "gem_rock",     "layer": "object", "name": "Crystal outcrop", "color": "#6d6a66", "walkable": false, "pattern": "crystal",
+      "mine": { "tool": "pickaxe", "hits": 6, "yield": { "gems": [1, 2], "stone": [1, 1] }, "chance": { "gems": [0.3, 1, 1] } } },
     { "id": "mountain",     "name": "Mountain",      "color": "#8f8c88", "blend": 20, "walkable": false, "pattern": "rock" },
     { "id": "desert_sand",  "name": "Desert sand",   "color": "#e0b96a", "blend": 70, "pattern": "speckle" },
     { "id": "cactus",       "layer": "object", "name": "Cactus",        "color": "#4e7d3a", "walkable": false, "pattern": "tree" },
@@ -25,6 +35,7 @@
     { "id": "bridge",       "name": "Bridge",        "color": "#7a5532", "pattern": "planks" },
     { "id": "bridge_ew",    "name": "Bridge",        "color": "#7a5532", "pattern": "planks_v", "art_rotated": "bridge" },
     { "id": "street",       "name": "Street",        "color": "#a89a80", "blend": 35, "pattern": "cobble" },
+    { "id": "ford",         "name": "Ford",          "color": "#5a8fae", "pattern": "ford", "speed": 0.5, "wheels_speed": 0.6 },
     { "id": "town_floor",   "name": "Town square",   "color": "#b9ad97", "blend": 30, "pattern": "cobble" }
   ]
 }

@@ -2,3 +2,4 @@
 *.tmp
 /screenshots/
 /tools/codex/*.log
+/graphify-out/

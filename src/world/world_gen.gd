@@ -9,7 +9,9 @@ extends RefCounted
 ##   4. rasterise: rivers, then roads (bridges where they cross water), then town plazas,
 ##      all written into WorldModel.overrides
 ## If a seed gives too few towns, the next seed is tried (the model records the seed used).
-## New world features (dungeons, ruins, landmarks) belong here as another stage.
+##   4b. fords: a slow crossing or two per river, well away from the (tolled) bridges
+##   5. sites (Sites.place): ruins, shrines, wrecks, abandoned camps, from their own RNG
+## New world features (dungeons, landmarks) belong here as another stage.
 
 const MAX_ATTEMPTS := 10
 
@@ -30,6 +32,7 @@ static func generate(seed_value: int, bands: Dictionary = {}) -> WorldModel:
 			break
 		push_warning("WorldGen: seed %d gave only %d towns, retrying" % [w.world_seed, w.towns.size()])
 	_rasterize(w, bands)
+	Sites.place(w)  # last, from its own RNG: ruins, shrines, wrecks, abandoned camps
 	w.clear_prop_cache()  # props rolled before roads and plazas existed may sit on them
 	return w
 
@@ -394,6 +397,8 @@ static func _bridge(w: WorldModel, from: Vector2i, to: Vector2i, road: int, brid
 			var q := Vector2i(mid.x + k, s) if vertical else Vector2i(s, mid.y + k)
 			if _is_bridge(w, q):
 				return
+	var idx := w.bridges.size()
+	w.bridges.append({"mid": mid, "from": from, "to": to, "vertical": vertical})
 	for s in range(lo - 1, hi + 2):
 		for k in range(-1, 2):
 			var q := Vector2i(mid.x + k, s) if vertical else Vector2i(s, mid.y + k)
@@ -401,6 +406,7 @@ static func _bridge(w: WorldModel, from: Vector2i, to: Vector2i, road: int, brid
 				continue
 			if (s >= lo and s <= hi) or _needs_bridge(w, q) or _is_bridge(w, q):
 				w.set_override(q, deck)  # a rectangle bank to bank, plus any water it overhangs
+				w.bridge_tiles[q] = idx
 			elif not w.is_override(q) or w.tile_at(q.x, q.y) == road:
 				w.set_override(q, road)
 	# Join the deck's ends to where the road meets each bank.
@@ -470,6 +476,59 @@ static func _rasterize(w: WorldModel, bands: Dictionary = {}) -> void:
 		t["pre_layout"] = pre
 		t["layout"] = TownLayout.build(w, t, _town_rng(w, t), int(bands.get(t.id, -1)))
 		t["radius"] = float(t.layout.radius)
+	_place_fords(w)
+
+
+## Fords: the back way over a river. Up to `fords.per_river` places per river, at least
+## `fords.bridge_gap_tiles` from any bridge and well clear of towns, where the river's water is
+## turned into a shallow "ford" patch bank to bank. Wading is slow (Tolls explains why it's worth
+## it). From their own RNG, so they never move anything else.
+static func _place_fords(w: WorldModel) -> void:
+	var ford := Content.index_of("tiles", "ford")
+	var water := Content.index_of("tiles", "water")
+	if ford < 0:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([w.world_seed, "fords"])
+	var gap := Content.cfg_f("fords.bridge_gap_tiles", 50.0)
+	var spacing := Content.cfg_f("fords.spacing_tiles", 60.0)
+	var per := Content.cfg_i("fords.per_river", 2)
+	for r in w.rivers:
+		var pts: Array = r.get("points", [])
+		if pts.size() < 6:
+			continue
+		var made := 0
+		for attempt in 12:
+			if made >= per:
+				break
+			var i := rng.randi_range(2, int((pts.size() - 1) * 0.85))
+			var p: Vector2 = pts[i]
+			var ok := true
+			for b in w.bridges:
+				if Vector2(b.mid).distance_to(p) < gap:
+					ok = false
+					break
+			for f in w.fords:
+				if ok and Vector2(f).distance_to(p) < spacing:
+					ok = false
+			for t in w.towns:
+				if ok and Vector2(t.tile).distance_to(p) < float(t.get("layout", {}).get("max_radius", 12)) + 12.0:
+					ok = false
+			if not ok:
+				continue
+			var along := float(i) / maxf(1.0, pts.size() - 1)
+			var rad := lerpf(1.0, 2.1, along) + 1.6
+			var c := Vector2i(floori(p.x), floori(p.y))
+			var cells := 0
+			for dy in range(-4, 5):
+				for dx in range(-4, 5):
+					var q := c + Vector2i(dx, dy)
+					if Vector2(q).distance_to(p - Vector2(0.5, 0.5)) <= rad and w.is_override(q) and w.tile_at(q.x, q.y) == water:
+						w.set_override(q, ford)
+						cells += 1
+			if cells > 0:
+				w.fords.append(c)
+				made += 1
 
 
 ## A road along `pts` (tiles), 2 tiles wide, walked as one continuous line so a crossing that

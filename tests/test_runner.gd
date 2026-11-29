@@ -32,6 +32,11 @@ const TESTS := [
 	"test_ground_items",
 	"test_foraging",
 	"test_buy_sell_all",
+	"test_market_depth",
+	"test_paid_and_quotes",
+	"test_road_margin",
+	"test_service_doors",
+	"test_slip_between_rocks",
 	"test_price_staleness",
 	"test_event_quests",
 	"test_standing",
@@ -39,6 +44,20 @@ const TESTS := [
 	"test_prosperity",
 	"test_workshops",
 	"test_traders",
+	"test_wild_finds",
+	"test_sites",
+	"test_bounty",
+	"test_weather",
+	"test_perishables",
+	"test_tolls",
+	"test_fog",
+	"test_smugglers",
+	"test_danger",
+	"test_gear",
+	"test_regrow",
+	"test_town_services",
+	"test_errands",
+	"test_map_zoom",
 ]
 
 var _failures := 0
@@ -224,6 +243,138 @@ func test_quests_courier() -> void:
 	GameClock.advance(float(qs.active[0].duration_hours) + 1.0)
 	check(qs.active.is_empty(), "courier quest fails after deadline")
 	check(GameState.cargo_qty("parcel") == 0, "parcel removed on failure")
+
+
+func test_market_depth() -> void:
+	GameState.new_game(4242)
+	var m: Market = GameState.markets.values()[0]
+	var g: String = m.goods()[0]
+	var depth := Content.cfg_f("economy.market_depth", 1.0)
+	check(depth > 1.0, "markets are deeper than one unit per step (depth %s)" % depth)
+	check(absf(m.target[g] - float(Content.get_entry("goods", g).get("target_stock", Content.cfg_f("economy.default_target_stock", 30.0))) * depth) < 0.001, "target stock scales with depth")
+	# A depth-d market at stock s prices like a depth-1 market at s/d: town gaps are unchanged.
+	var s0: float = m.stock[g]
+	var shallow := absf(m.price_at(g, s0) - float(Content.get_entry("goods", g).base_price) * clampf(pow(m.target[g] / depth / maxf(s0 / depth, 1.0), Content.cfg_f("economy.elasticity", 0.9)), Content.cfg_f("economy.min_mult", 0.35), Content.cfg_f("economy.max_mult", 3.0)))
+	check(shallow < 0.001, "depth leaves the settled price where it was")
+	var saved: Dictionary = m.to_save()
+	check(absf(float(saved.stock[g]) - s0 / depth) < 0.001, "stock is saved per unit of depth")
+	m.stock[g] = 0.0
+	m.from_save(saved)
+	check(absf(m.stock[g] - s0) < 0.001, "and loads back to the same stock")
+	# A typical haul of 20 grain from a producer to a consumer still pays.
+	var prod: Market = null
+	var cons: Market = null
+	for mk in GameState.markets.values():
+		if mk.is_producer("grain") and prod == null:
+			prod = mk
+		if mk.is_consumer("grain") and cons == null:
+			cons = mk
+	if prod and cons:
+		GameState.player.gold = 100000
+		GameState.player.transport = "hand_cart"
+		var cost_before := GameState.gold()
+		var n := GameState.buy(prod.town_id, "grain", 20)
+		var spent := cost_before - GameState.gold()
+		var q := GameState.quote_sell(cons.town_id, "grain", n)
+		check(n == 20 and int(q.total) > spent, "20 grain hauled producer to consumer pays (%d for %d)" % [int(q.total), spent])
+
+
+func test_paid_and_quotes() -> void:
+	GameState.new_game(777)
+	var tid: String = GameState.world.towns[0].id
+	var m: Market = GameState.markets[tid]
+	GameState.player.gold = 100000
+	GameState.player.transport = "hand_cart"
+	var g := "grain"
+	var q := GameState.quote_buy(tid, g, 12)
+	var gold0 := GameState.gold()
+	var stock0: float = m.stock[g]
+	check(int(q.n) == 12 and absf(m.stock[g] - stock0) < 0.001 and GameState.gold() == gold0, "a quote changes nothing")
+	var n := GameState.buy(tid, g, 12)
+	check(n == int(q.n) and gold0 - GameState.gold() == int(q.total), "the buy quote matches the buy (%d for %d)" % [n, int(q.total)])
+	check(absf(GameState.paid_avg(g) * n - float(q.total)) < 0.01, "average paid is the total over the units (%.2f)" % GameState.paid_avg(g))
+	GameState.add_cargo(g, 3)
+	check(absf(GameState.paid_avg(g) * n - float(q.total)) < 0.01, "goods found or made don't change the average paid")
+	var qs := GameState.quote_sell(tid, g, 9999)
+	var got := GameState.gold()
+	var sold := GameState.sell(tid, g, 9999)
+	check(sold == int(qs.n) and GameState.gold() - got == int(qs.total), "the sell quote matches the sell")
+	check(GameState.paid_avg(g) == 0.0 and not GameState.player.paid.has(g), "selling the last one forgets the price paid")
+	# All stops at cost: buy here, then try to sell straight back (the spread makes that a loss).
+	GameState.buy(tid, g, 10)
+	var qa := GameState.quote_sell(tid, g, 9999, true)
+	check(int(qa.n) == 0, "selling straight back is below cost, so All sells none")
+	check(GameState.sell(tid, g, 9999, true) == 0 and GameState.cargo_qty(g) == 10, "and All leaves them in the pack")
+	check(GameState.sell(tid, g, 9999) == 10, "plain sell still sells the lot")
+	GameState.buy(tid, g, 5)
+	GameState.handle_death()
+	check(GameState.player.paid.is_empty(), "death clears what you paid")
+	var src := FileAccess.get_file_as_string("res://src/ui/trade_window.gd")
+	check(src.contains("quote_buy") and src.contains("quote_sell") and src.contains("9999, true"), "Max and All show their totals and All stops at cost")
+
+
+func test_road_margin() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	# Find a road tile with open ground straight beside it.
+	var found := false
+	for c in w.overrides:
+		for t in w.overrides[c]:
+			var tt: Vector2i = t
+			if found or not w.is_paved(tt) or w.is_paved(tt + Vector2i(0, 1)) or w.is_paved(tt + Vector2i(0, 2)) or w.is_paved(tt + Vector2i(1, 1)) or w.is_paved(tt + Vector2i(-1, 1)):
+				continue
+			found = true
+			var edge := w.tile_center(tt) + Vector2(0, w.tile_size * 0.5)  # the drawn edge
+			var m := Content.cfg_f("player.road_margin_px", 12.0)
+			check(w.is_paved_near(edge + Vector2(0, m - 2.0), m), "just off the road edge still counts as road")
+			check(not w.is_paved_near(edge + Vector2(0, m + 2.0), m), "further off does not")
+			check(not w.is_paved_near(edge + Vector2(0, 4.0), 0.0), "with no margin, the drawn edge is the limit")
+		if found:
+			break
+	check(found, "found a road edge to test")
+
+
+func test_service_doors() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var total := 0
+	var bad: Array = []
+	for t in w.towns:
+		var c := w.tile_center(t.tile)
+		for sv in TownNode.services(t):
+			var r: Rect2 = sv.rect
+			var door := TownNode.door_of(r)
+			for from in [c + Vector2(0, 60), c + Vector2(-90, 0), c + Vector2(90, 0)]:
+				var path := Pathfinder.find_path(from, door)
+				if path.is_empty():
+					continue
+				total += 1
+				var end: Vector2 = path[path.size() - 1]
+				if str(TownNode.service_near(t, end).get("tab", "")) != str(sv.tab):
+					bad.append("%s %s" % [t.name, sv.tab])
+	check(total > 50, "walked to every town building's door (%d paths)" % total)
+	check(bad.is_empty(), "every door you walk to is close enough to use, and uses that building (%s)" % str(bad.slice(0, 5)))
+
+
+func test_slip_between_rocks() -> void:
+	var ts := TilePalette.build()
+	var src := ts.get_source(0) as TileSetAtlasSource
+	var ids := Content.ids("tiles")
+	var poly := func(id: String) -> PackedVector2Array:
+		return src.get_tile_data(Vector2i(0, ids.find(id)), 0).get_collision_polygon_points(0, 0)
+	var rock: PackedVector2Array = poly.call("rock")
+	var water: PackedVector2Array = poly.call("water")
+	check(water.size() == 4, "water keeps a full-tile square")
+	check(rock.size() == 8, "a rock has a smaller octagon")
+	# Two rocks touching at a corner: the gap across the diagonal must fit the player's box.
+	var t := float(Content.cfg_i("world.tile_size", 16))
+	var n := Vector2(1, 1).normalized()
+	var reach := -INF
+	for p in rock:
+		reach = maxf(reach, p.dot(n))
+	var gap := Vector2(t, t).dot(n) - 2.0 * reach
+	var player_w := (8.0 + 6.0) / sqrt(2.0)  # Player's 8x6 box across the diagonal
+	check(gap > player_w + 0.5, "the player fits between rocks touching at a corner (gap %.1f, needs %.1f)" % [gap, player_w])
 
 
 func test_save_roundtrip() -> void:
@@ -662,7 +813,7 @@ func test_props() -> void:
 	check(w.chunk_props(c) == WorldGen.generate(777).chunk_props(c), "props are deterministic")
 	# Mining a prop away: it's gone and its tiles are walkable again.
 	var p0: Dictionary = w.chunk_props(c)[0]
-	w.removed[p0.anchor] = true
+	w.removed[p0.anchor] = INF
 	w.invalidate_props(p0.anchor)
 	check(w.prop_covering(p0.anchor).is_empty(), "a removed prop is gone")
 	# Clumps: rock density in hills varies a lot from place to place.
@@ -955,7 +1106,7 @@ func test_price_staleness() -> void:
 	check(best.has("age") and absf(float(best.age) - 30.0) < 0.01, "best known price carries its age")
 	var old := {"version": 6, "game": {"player": {}, "known_prices": {"town_0": {"day": 3, "hour": 10, "buy": {}, "sell": {}, "stock": {}}}}}
 	var mig: Dictionary = SaveSystem._migrate(old)
-	check(int(mig.version) == 7 and float(mig.game.known_prices.town_0.t) == 58.0, "v6 saves get the hour each price was seen")
+	check(int(mig.version) == SaveSystem.VERSION and float(mig.game.known_prices.town_0.t) == 58.0, "v6 saves get the hour each price was seen")
 
 
 func test_event_quests() -> void:
@@ -1267,3 +1418,577 @@ func test_traders() -> void:
 	GameState.player.gold = 0
 	TradingHouse.on_day()
 	check(not GameState.traders.has(tr3), "an unpaid trader quits")
+
+
+func _find_object(w: WorldModel, id: String) -> Vector2i:
+	return Console.find_object(w, Vector2i(w.size_chunks / 2, w.size_chunks / 2) * w.chunk_size, Content.index_of("tiles", id))
+
+
+func test_wild_finds() -> void:
+	GameState.new_game(777)
+	var w := GameState.world
+	for id in ["herb_patch", "glowcap", "gem_rock"]:
+		check(_find_object(w, id) != Vector2i.MAX, "%s grows somewhere near the middle" % id)
+	var herb := _find_object(w, "herb_patch")
+	var msg := Mining.strike(Mining.at_tile(herb))
+	check(msg == "You gather the herb patch." and _ground_qty("herbs") >= 1, "herbs gathered by hand: " + msg)
+	check(w.base_object_at(herb.x, herb.y) == Content.index_of("tiles", "herb_patch_bare"), "cropped herbs show bare")
+	# Glowcaps: only in the dark.
+	var cap := _find_object(w, "glowcap")
+	GameClock.set_time(12.0)
+	var m := Mining.at_tile(cap)
+	check(not Mining.open_now(m.def), "glowcaps are shut at noon")
+	check(Mining.strike(m).contains("after dark") and _ground_qty("glowcap") == 0, "and can't be picked by day")
+	check(Mining.prompt(w.tile_center(cap) + Vector2(0, 10), Vector2.UP).contains("after dark"), "the hint says to come back at night")
+	GameClock.set_time(23.0)
+	check(Mining.strike(Mining.at_tile(cap)) == "You pick the glowcaps." and _ground_qty("glowcap") >= 1, "picked at night")
+	var glow := GlowLayer.new()
+	add_child(glow)
+	await get_tree().process_frame
+	check(glow._glow.has(Content.index_of("tiles", "glowcap")), "glowcaps glow")
+	glow.queue_free()
+	# Gems need a pickaxe and several hits.
+	var gem := _find_object(w, "gem_rock")
+	var gm := Mining.at_tile(gem)
+	check(Mining.strike(gm).contains("pickaxe"), "gems need a pickaxe")
+	GameState.add_cargo("pickaxe", 1)
+	for i in int(gm.def.hits):
+		Mining.strike(Mining.at_tile(gem))
+	check(_ground_qty("gems") >= 1, "the outcrop gives gems (%d)" % _ground_qty("gems"))
+	check(Mining.at_tile(gem).is_empty(), "and is gone")
+	# Who wants them: no town makes them, and the right towns pay over the odds.
+	var best := 0.0
+	for tid in GameState.markets:
+		var mk: Market = GameState.markets[tid]
+		check(not mk.is_producer("gems") and not mk.is_producer("glowcap") and not mk.is_producer("herbs"), "nobody makes rare finds (%s)" % tid)
+		if mk.is_consumer("gems"):
+			best = maxf(best, mk.price("gems") / 75.0)
+	check(best > 1.5, "cities pay well for gems (x%.2f)" % best)
+	check(Content.get_entry("structures", "apothecary").workshop.output == "medicine", "an apothecary turns herbs into medicine")
+
+
+func test_sites() -> void:
+	GameState.new_game(777)
+	var w := GameState.world
+	check(w.sites.size() > 60, "the wild is dotted with places (%d)" % w.sites.size())
+	var kinds := {}
+	for s in w.sites:
+		kinds[s.type] = true
+		check(w.is_walkable(s.tile) and w.is_walkable(s.tile + Vector2i(0, 1)), "%s stands on clear ground" % s.id)
+		for t in w.towns:
+			check(Vector2(t.tile).distance_to(Vector2(s.tile)) > float(t.layout.max_radius) + 10.0, "%s keeps clear of %s" % [s.id, t.name])
+	check(kinds.size() == Content.ids("sites").size(), "every kind of site appears (%s)" % str(kinds.keys()))
+	var again := WorldGen.generate(777)
+	check(again.sites.size() == w.sites.size() and again.sites[5].tile == w.sites[5].tile, "sites are deterministic")
+	# Searching a ruin: loot once, then nothing.
+	var ruin: Dictionary = w.sites.filter(func(s): return s.type == "ruin")[0]
+	var loot := Sites.loot_for(ruin)
+	check(not loot.is_empty() and int(loot.get("stone", 0)) >= 1, "a ruin has something in it: %s" % str(loot))
+	GameClock.set_time(12.0)
+	var gold := GameState.gold()
+	var r := Sites.use(ruin)
+	check(not r.has("wake") and str(r.msg).begins_with("You search the ruined tower"), "searched by day: " + str(r.msg))
+	check(GameState.gold() == gold + roundi(int(loot.get("gold", 0)) * Danger.loot_mult(Danger.level_at(Sites.base_of(ruin)))), "found its gold (scaled by the country's danger)")
+	check(_ground_qty("stone") >= int(loot.stone), "its goods pop out")
+	check(Sites.is_spent(ruin) and Sites.use(ruin).msg == "There's nothing left here.", "only once")
+	# At night a ruin wakes something.
+	var ruin2: Dictionary = w.sites.filter(func(s): return s.type == "ruin")[1]
+	GameClock.set_time(GameClock.total_hours + 11.0)
+	check(Sites.use(ruin2).has("wake"), "searching a ruin at night wakes its sleepers")
+	# A wreck carries trade goods.
+	var wreck: Dictionary = w.sites.filter(func(s): return s.type == "wreck")[0]
+	var wl := Sites.loot_for(wreck)
+	var trade_goods := 0
+	for g in wl:
+		if g != "gold":
+			trade_goods += int(wl[g])
+	check(trade_goods >= 2, "a wreck's cargo is still there: %s" % str(wl))
+	var near_road := false
+	for dy in range(-9, 10):
+		for dx in range(-9, 10):
+			if w.is_paved(wreck.tile + Vector2i(dx, dy)):
+				near_road = true
+	check(near_road, "a wreck lies beside a road")
+	# A shrine heals once a day.
+	var shrine: Dictionary = w.sites.filter(func(s): return s.type == "shrine")[0]
+	GameState.damage_player(60.0)
+	check(Sites.use(shrine).get("rest", false) and GameState.health() == GameState.health_max(), "a shrine heals")
+	check(not Sites.use(shrine).get("rest", false), "but once a day")
+	GameClock.set_time(GameClock.total_hours + 24.0)
+	check(not Sites.is_spent(shrine), "and again tomorrow")
+	# Seeing and saving.
+	var fresh: Dictionary = w.sites.filter(func(s): return not GameState.sites.has(str(s.id)))[0]
+	var seen := Sites.look_around(Sites.base_of(fresh))
+	check(seen.has(fresh) and Sites.is_seen(str(fresh.id)), "walking by a place marks it found")
+	var data := GameState.to_save()
+	GameState.from_save(JSON.parse_string(JSON.stringify(data)))
+	check(Sites.is_spent(GameState.world.site_by_id[ruin.id]) and Sites.is_seen(str(fresh.id)), "searched and found places survive a save")
+
+
+func test_bounty() -> void:
+	GameState.new_game(777)
+	var w := GameState.world
+	var bt: QuestTemplate = GameState.quests.template("bounty")
+	check(bt != null, "bounty quests exist")
+	var q: Dictionary = {}
+	var tid := ""
+	for t in w.towns:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 5
+		q = bt.generate({"town": t, "market": GameState.markets[t.id], "world": w, "rng": rng})
+		if not q.is_empty():
+			tid = t.id
+			break
+	check(not q.is_empty(), "some town posts a bounty")
+	q.template = "bounty"
+	q.town_id = tid
+	q.state = "offer"
+	check(GameState.quests.accept(q) == "", "accepted")
+	var lair := BountyQuest.lair_pos(q)
+	check(w.is_paved(w.tile_of(lair)), "the lair is on the road")
+	check(w.nearest_town(lair).distance / w.tile_size >= 40.0, "well out of town")
+	check(int(q.reward_gold) > 30, "pays (%d)" % int(q.reward_gold))
+	var mob := str(q.data.mob)
+	Events.mob_killed.emit(mob, lair + Vector2(9999, 0))
+	check(int(q.data.killed) == 0, "kills far from the lair don't count")
+	Events.mob_killed.emit("not_" + mob, lair)
+	check(int(q.data.killed) == 0, "other creatures don't count")
+	for i in int(q.data.need):
+		Events.mob_killed.emit(mob, lair + Vector2(20, 0))
+	check(BountyQuest.remaining(q) == 0, "the pack is dealt with")
+	check(not GameState.quests.can_turn_in(q, str(q.data.road_to)), "hand it in where it was posted")
+	var gold := GameState.gold()
+	check(GameState.quests.turn_in(q, tid) and GameState.gold() > gold, "paid on return")
+	check(Standing.points(tid) > 0.0, "and the town thinks better of you")
+
+
+func test_weather() -> void:
+	GameState.new_game(777)
+	Weather.forced = ""
+	var seen := {}
+	for b in 400:
+		seen[Weather.state_at(b * 6.0 + 0.5)] = true
+	check(seen.has("clear") and seen.has("rain") and seen.has("storm") and seen.has("fog"), "all kinds of weather happen: %s" % str(seen.keys()))
+	for b in 400:
+		var h := b * 6.0 + 0.5
+		if Weather.state_at(h) == "fog":
+			check(fposmod(floorf(h / 6.0) * 6.0, 24.0) < 10.0, "fog only by night and morning (hour %.0f)" % h)
+	check(Weather.state_at(100.0) == Weather.state_at(100.0), "weather is a pure function of time")
+	GameState.player.transport = "ox_wagon"
+	Weather.forced = "clear"
+	var dry := GameState.speed_mult(false)
+	Weather.forced = "storm"
+	check(GameState.speed_mult(false) < dry, "a storm bogs a wagon down off the road")
+	check(GameState.speed_mult(true) == float(Content.get_entry("transports", "ox_wagon").road_speed), "roads stay good")
+	GameState.player.transport = "pack_mule"
+	check(GameState.speed_mult(false) == float(Content.get_entry("transports", "pack_mule").offroad_speed), "a mule doesn't care")
+	check(Weather.sight_mult() < 1.0, "creatures see less in a storm")
+	Weather.forced = ""
+	GameState.player.transport = ""
+
+
+func test_perishables() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var tid: String = w.towns[0].id
+	GameState.player.gold = 5000
+	GameClock.set_time(100.0)
+	check(Perish.is_perishable("fish") and Perish.is_perishable("berries"), "fish and berries perish")
+	check(not Perish.is_perishable("smoked_fish") and not Perish.is_perishable("grain"), "smoked fish and grain keep")
+	check(GameState.buy(tid, "fish", 4) == 4, "bought fish")
+	check(is_equal_approx(float(Perish.pack().fish), 100.0), "fish are as fresh as the hour they were bought")
+	check(is_equal_approx(Perish.value_mult("fish"), 1.0), "fresh fish fetch full price")
+	GameClock.set_time(148.0)  # two days on
+	var m := Perish.value_mult("fish")
+	check(m < 0.75 and m > Content.cfg_f("perish.floor", 0.25), "two-day-old fish are worth less (%.2f)" % m)
+	check(Perish.price("fish", 20) < 20 and Perish.price("grain", 20) == 20, "the sale price drops for fish only")
+	check(Perish.status("fish").contains("Goes off in"), "the pack says when: " + Perish.status("fish"))
+	var sp: int = GameState.markets[tid].sell_price("fish")
+	var gold := GameState.gold()
+	var aged0 := Perish.price("fish", sp)
+	GameState.sell(tid, "fish", 1)
+	var aged := aged0
+	check(GameState.gold() - gold == aged and aged < sp, "selling aged fish pays the aged price (%d, fresh %d)" % [aged, sp])
+	# Buying more blends the lot's age.
+	GameState.buy(tid, "fish", 3)
+	check(float(Perish.pack().fish) > 100.0 and float(Perish.pack().fish) < 148.0, "a fresh batch blends in (%.1f)" % float(Perish.pack().fish))
+	# A chest keeps their age.
+	var t := _open_tile(w)
+	GameState.add_cargo("timber", 3)
+	GameState.add_cargo("tools", 1)
+	check(GameState.build("chest", t) == "", "built a chest")
+	var made := float(Perish.pack().fish)
+	GameState.store(t, "fish", 9999)
+	check(GameState.cargo_qty("fish") == 0 and not Perish.pack().has("fish"), "fish into the chest")
+	check(is_equal_approx(float(GameState.structure_at(t).fresh.fish), made), "the chest remembers how old they are")
+	GameState.take(t, "fish", 9999)
+	check(is_equal_approx(float(Perish.pack().fish), made), "and they come out just as old")
+	# Things on the ground keep their age too.
+	var gid := GameState.drop_on_ground("berries", 2, w.tile_center(t), Vector2.INF, 0.0, 90.0)
+	GameState.pick_up(gid)
+	check(is_equal_approx(float(Perish.pack().berries), 90.0), "berries picked up off the ground are as old as when dropped")
+	# A save keeps the ages.
+	var data: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.from_save(data)
+	check(is_equal_approx(float(Perish.pack().fish), made) and GameState.cargo_qty("fish") > 0, "ages survive a save")
+	# They go off.
+	GameClock.set_time(90.0 + Perish.days("berries") * 24.0 + 1.0)
+	GameState.add_cargo("smoked_fish", 2)
+	Perish.tick()
+	check(GameState.cargo_qty("berries") == 0 and not Perish.pack().has("berries"), "rotten berries are thrown out")
+	check(GameState.cargo_qty("fish") > 0, "the fish are younger and still in the pack")
+	GameClock.set_time(made + Perish.days("fish") * 24.0 + 1.0)
+	Perish.tick()
+	check(GameState.cargo_qty("fish") == 0 and GameState.cargo_qty("smoked_fish") == 2, "fish rot, smoked fish keep")
+	GameState.add_cargo("fish", 2)
+	GameState.handle_death()
+	check(Perish.pack().is_empty(), "death empties the freshness map with the pack")
+
+
+func test_tolls() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	check(w.bridges.size() > 0 and w.bridge_tiles.size() > 0, "road bridges are recorded (%d)" % w.bridges.size())
+	var b: Dictionary = w.bridges[0]
+	var any_deck := false
+	for t in w.bridge_tiles:
+		if int(w.bridge_tiles[t]) == 0 and w.bridge_at(t) == 0:
+			any_deck = true
+	check(any_deck, "bridge_at finds a bridge's deck")
+	check(w.bridge_at(w.towns[0].tile) == -1, "a town square is no bridge")
+	# Fords: the back way.
+	check(w.fords.size() > 0, "rivers have fords (%d)" % w.fords.size())
+	var ford := Content.index_of("tiles", "ford")
+	for f in w.fords:
+		check(w.tile_at(f.x, f.y) == ford or w.tile_at(f.x + 1, f.y) == ford or w.tile_at(f.x, f.y + 1) == ford, "ford at %s is shallow water" % str(f))
+		for br in w.bridges:
+			check(Vector2(br.mid).distance_to(Vector2(f)) >= Content.cfg_f("fords.bridge_gap_tiles", 50.0) - 2.0, "ford %s is well away from the bridges" % str(f))
+	var ft := w.fords[0] as Vector2i
+	var fc := ft
+	for dy in range(-3, 4):
+		for dx in range(-3, 4):
+			if w.tile_at(ft.x + dx, ft.y + dy) == ford:
+				fc = ft + Vector2i(dx, dy)
+	check(w.is_walkable(fc) and not w.is_paved(fc), "a ford is walkable, off the road")
+	check(w.ground_speed(fc) < 1.0 and w.ground_speed(fc, true) < w.ground_speed(fc), "wading is slow, slower with wheels")
+	check(w.ground_speed(w.towns[0].tile) == 1.0, "the town square is not")
+	var again := WorldGen.generate(4242)
+	check(again.fords == w.fords and again.bridges.size() == w.bridges.size(), "fords and bridges are deterministic")
+	# Bridge toll by weight.
+	check(Tolls.bridge_due() == 0, "an empty pack crosses free")
+	GameState.player.transport = "ox_wagon"
+	GameState.add_cargo("stone", 10)  # 40 weight
+	check(Tolls.bridge_due() == ceili(40 * Content.cfg_f("tolls.bridge_per_weight", 0.1)), "toll by weight (%d)" % Tolls.bridge_due())
+	GameState.player.gold = 100
+	var r := Tolls.pay(Tolls.bridge_due(), "the bridge", w.towns[0].id, 0.99)
+	check(r.ok and GameState.gold() == 100 - Tolls.bridge_due(), "paid: " + str(r.msg))
+	GameState.player.gold = 1
+	r = Tolls.pay(Tolls.bridge_due(), "the bridge", w.towns[0].id, 0.99)
+	check(not r.ok and GameState.gold() == 1, "can't pay, turned back: " + str(r.msg))
+	# Searches seize contraband.
+	GameState.player.gold = 100
+	var tid: String = w.towns[0].id
+	Standing.add(tid, 30.0)
+	GameState.add_cargo("brandy", 3)
+	r = Tolls.pay(Tolls.bridge_due(), "the bridge", tid, 0.99)
+	check(GameState.cargo_qty("brandy") == 3, "no search on a lucky roll")
+	var before := Standing.points(tid)
+	var gold := GameState.gold()
+	r = Tolls.pay(Tolls.bridge_due(), "the bridge", tid, 0.0)
+	check(GameState.cargo_qty("brandy") == 0 and str(r.msg).contains("seize 3"), "searched: " + str(r.msg))
+	check(GameState.gold() < gold - Tolls.bridge_due() and Standing.points(tid) < before, "fined, and standing lost")
+	check(GameState.cargo_qty("stone") == 10, "lawful goods are left alone")
+	# City gates.
+	var city: String = w.towns[1].id
+	GameState.growth[city] = {"p": 0.0, "band": Content.cfg_i("tolls.gate_band", 3), "supplied": 0.0}
+	check(Tolls.gated(city) and Tolls.gate_due(city) > Tolls.bridge_due(), "a city gate charges more (%d)" % Tolls.gate_due(city))
+	GameState.growth[city].band = 1
+	check(not Tolls.gated(city) and Tolls.gate_due(city) == 0, "a village has no gate")
+	GameState.growth[city].band = 3
+	gold = GameState.gold()
+	check(Tolls.sneak_in(city, 0.99).begins_with("You slip into") and GameState.gold() == gold, "the back way in is free if the watch doesn't see you")
+	var caught := Tolls.sneak_in(city, 0.0)
+	check(caught.contains("watch catches you") and GameState.gold() < gold, "caught coming in the back way: " + caught)
+	Standing.add(city, 500.0)
+	check(Tolls.gate_due(city) == 0, "Honoured: the gate waves you through")
+	GameState.player.transport = ""
+
+
+func test_fog() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var start: String = w.towns[0].id
+	var n0 := Fog.explored_count()
+	check(n0 > 0 and n0 < w.size_chunks * w.size_chunks / 10, "the map starts mostly hidden (%d chunks seen)" % n0)
+	check(Fog.is_explored(w.town_position(start)) and Fog.town_known(start), "the start town is on the map")
+	var far: Dictionary = {}
+	for t in w.towns:
+		if not Fog.town_known(t.id):
+			far = t
+			break
+	check(not far.is_empty(), "far towns are hidden until found")
+	var pos := w.town_position(far.id) + Vector2(400, 0)
+	check(Fog.reveal(pos, 40.0) > 0 and Fog.is_explored(pos), "walking somewhere reveals it")
+	check(Fog.reveal(pos, 40.0) == 0, "and only once")
+	# Hearing of a town puts it on the map.
+	var heard: Dictionary = {}
+	for t in w.towns:
+		if not Fog.town_known(t.id):
+			heard = t
+			break
+	if not heard.is_empty():
+		GameState.record_prices(heard.id)
+		check(Fog.town_known(heard.id), "a town whose prices you heard of shows on the map")
+	# Maps for sale.
+	GameState.player.gold = 1000
+	var price := Fog.map_price(start)
+	var before := Fog.explored_count()
+	check(Fog.buy_map(start) == "" and GameState.gold() == 1000 - price, "bought the local map for %d" % price)
+	check(Fog.explored_count() > before + 100, "it fills in a big stretch (%d -> %d)" % [before, Fog.explored_count()])
+	check(Fog.buy_map(start) != "" and GameState.gold() == 1000 - price, "only once per town")
+	check(Fog.explored_fraction() > 0.0 and Fog.explored_fraction() < 1.0, "explored fraction %.2f" % Fog.explored_fraction())
+	# Saving.
+	var bytes := GameState.explored.duplicate()
+	var data: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	check(str(data.explored).length() < 4000, "fog saves small (%d chars)" % str(data.explored).length())
+	GameState.from_save(data)
+	check(GameState.explored == bytes and Fog.has_map(start), "fog and bought maps survive a save")
+	# A save from before fog reveals round the towns you had visited.
+	data.erase("explored")
+	data.visited = {start: true}
+	GameState.from_save(data)
+	check(Fog.is_explored(w.town_position(start)) and Fog.explored_count() < bytes.count(1), "an old save opens with the ground round its towns revealed")
+	var img := Fog.overlay_image()
+	check(img.get_width() == w.size_chunks and img.get_pixelv(w.chunk_of_tile(w.towns[0].tile)).a == 0.0, "the map overlay is clear over explored ground")
+
+
+func test_smugglers() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var tid: String = w.towns[0].id
+	check(Smugglers.contraband().size() >= 2, "there is contraband: %s" % str(Smugglers.contraband()))
+	for g in Smugglers.contraband():
+		check(not GameState.markets[tid].goods().has(g), "no market deals in %s" % g)
+	check(Smugglers.night_of(12.0) == -1 and Smugglers.night_of(23.0) == 0 and Smugglers.night_of(26.0) == 0 and Smugglers.night_of(47.0) == 1, "nights are numbered by the day they began")
+	var t := _open_tile(w)
+	GameState.add_cargo("timber", 2)
+	check(GameState.build("campfire", t) == "", "lit a campfire")
+	GameState.structures[t].lit_until = 99999.0
+	var came := 0
+	var away := 0
+	for night in 30:
+		if Smugglers.visits(t, night * 24.0 + 23.9):
+			came += 1
+		else:
+			away += 1
+		check(not Smugglers.visits(t, night * 24.0 + 13.0), "never by day")
+	check(came > 3 and away > 3, "some nights a smuggler comes, some not (%d of 30)" % came)
+	var night := -1
+	for k in 30:
+		if Smugglers.visits(t, k * 24.0 + 23.9):
+			night = k
+			break
+	var h := night * 24.0 + 23.9
+	GameState.structures[t].lit_until = h - 1.0
+	check(not Smugglers.visits(t, h), "not to a cold fire")
+	GameState.structures[t].lit_until = 99999.0
+	GameClock.set_time(h)
+	var sm := Smugglers.near(w.tile_center(t) + Vector2(20, 0), 4.0)
+	check(not sm.is_empty() and sm.tile == t and int(sm.night) == night, "found the smuggler by the fire")
+	check(Smugglers.near(w.tile_center(t) + Vector2(2000, 0), 4.0).is_empty(), "but not from far off")
+	var st := Smugglers.stock(t, night)
+	check(not st.is_empty(), "they have goods")
+	var g: String = st.keys()[0]
+	check(Content.get_entry("goods", g).get("contraband", false) and int(st[g].price) < int(Content.get_entry("goods", g).base_price), "cheap contraband: %s at %d" % [g, int(st[g].price)])
+	GameState.player.gold = 500
+	check(Smugglers.buy_from(t, night, g) == "" and GameState.cargo_qty(g) == 1 and GameState.gold() == 500 - int(st[g].price), "bought one")
+	var st2 := Smugglers.stock(t, night)
+	check((int(st2[g].qty) if st2.has(g) else 0) == int(st[g].qty) - 1, "their stock goes down")
+	var gold := GameState.gold()
+	check(Smugglers.sell_to(t, night, g) == "" and GameState.gold() == gold + Smugglers.offer(g), "they take it back cheap")
+	check(Smugglers.sell_to(t, night, "grain") != "", "but only their own kind of goods")
+	# Fencing in a tavern.
+	GameState.add_cargo(g, 20)
+	var fp := Smugglers.fence_price(tid, g)
+	check(fp > 0, "the tavern pays %d for %s" % [fp, g])
+	gold = GameState.gold()
+	var cap := Content.cfg_i("smugglers.fence_per_day", 12)
+	check(Smugglers.fence(tid, g, 9999) == cap and GameState.gold() == gold + fp * cap, "fenced a day's worth")
+	check(Smugglers.fence_left(tid) == 0 and Smugglers.fence(tid, g, 1) == 0, "the keeper won't take more today")
+	GameClock.set_time(GameClock.total_hours + 24.0)
+	check(Smugglers.fence_left(tid) == cap, "tomorrow they will")
+	check(Smugglers.fence(tid, "grain", 1) == 0, "only contraband goes under the counter")
+	# Pedlars won't touch it.
+	GameState.add_cargo(g, 1)
+	check(Pedlars.sell_to(0, Pedlars.state(0, GameClock.total_hours), g) != "", "pedlars won't buy contraband")
+
+
+# --- "New features" list: danger by region, gear, regrowth, town buildings, townsfolk, map zoom ---
+
+func test_danger() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var start := w.tile_center(w.towns[0].tile)
+	check(Danger.level_at(start) <= 2, "the starting town is in tame country: %d" % Danger.level_at(start))
+	var far := start
+	for t in w.towns:
+		if w.tile_center(t.tile).distance_to(start) > far.distance_to(start):
+			far = w.tile_center(t.tile)
+	check(Danger.level_at(far) > Danger.level_at(start), "the far side is wilder (%d > %d)" % [Danger.level_at(far), Danger.level_at(start)])
+	var wolf := Content.get_entry("mobs", "wolf")
+	var d1 := Danger.scaled_def(wolf, 1)
+	var d5 := Danger.scaled_def(wolf, 5)
+	check(is_equal_approx(float(d1.hp), float(wolf.hp)), "level 1 leaves a wolf as it is")
+	check(float(d5.hp) > float(wolf.hp) and float(d5.damage) > float(wolf.damage), "level 5 wolves are tougher")
+	check(float(d5.speed) <= float(wolf.speed) * Content.cfg_f("danger.max_speed_mult", 1.1) + 0.01, "but never much quicker")
+	check(str(d5.name).begins_with("Dire"), "and have a name to match: " + str(d5.name))
+	check(float(Content.get_entry("mobs", "wolf").hp) == float(wolf.hp), "scaling never touches the content")
+	check(Danger.loot_mult(3) > 1.0, "places in wilder country pay more")
+
+
+func test_gear() -> void:
+	GameState.new_game(4242)
+	GameState.player.cargo = {}
+	check(Gear.best("axe") == "", "no axe in an empty pack")
+	GameState.add_cargo("axe", 1)
+	GameState.add_cargo("steel_axe", 1)
+	check(Gear.best("axe") == "steel_axe", "the best axe is used")
+	check(Gear.power("axe") == 2, "steel fells in half the strokes")
+	GameState.remove_cargo("steel_axe", 1)
+	var dur := Gear.durability("axe")
+	for i in dur - 1:
+		Gear.use("axe")
+	check(Gear.uses_left("axe") == 1, "an axe wears with use")
+	check(Gear.repair_cost("axe") > 0, "a worn axe costs something to mend")
+	var msg := Gear.use("axe")
+	check(GameState.cargo_qty("axe") == 0 and msg.contains("breaks"), "a spent axe breaks: " + msg)
+	check(not GameState.player.wear.has("axe"), "its wear is forgotten")
+	GameState.add_cargo("pickaxe", 1)
+	Gear.use("pickaxe")
+	GameState.player.gold = 500
+	check(Gear.repair("pickaxe") == "" and Gear.uses_left("pickaxe") == Gear.durability("pickaxe"), "the smith mends a pickaxe")
+	check(Gear.can_upgrade("pickaxe") != "", "steel needs ore")
+	GameState.add_cargo("iron_ore", 3)
+	var gold := GameState.gold()
+	check(Gear.upgrade("pickaxe") == "", "the smith forges steel")
+	check(GameState.cargo_qty("steel_pickaxe") == 1 and GameState.cargo_qty("pickaxe") == 0 and GameState.cargo_qty("iron_ore") == 0, "iron and ore became steel")
+	check(GameState.gold() < gold, "and it cost gold")
+	check(Gear.weapon_bonus() == 0.0, "bare-handed: no weapon bonus")
+	check(Gear.buy("sword") == "" and Gear.weapon_bonus() > 0.0, "a bought sword hits harder")
+	check(not Content.get_entry("goods", "sword").get("tradeable", true), "swords are gear, not market goods")
+	var m := {"key": Vector2i(1, 1), "def": {"tool": "pickaxe", "hits": 4, "yield": {}}, "name": "test rock", "rect": Rect2(16, 16, 16, 16)}
+	Mining.reset()
+	Mining.strike(m)
+	check(Gear.uses_left("steel_pickaxe") == Gear.durability("steel_pickaxe") - 1, "a strike wears the pick")
+	GameState.handle_death()
+	check(GameState.player.wear.is_empty(), "death forgets all wear")
+
+
+func test_regrow() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var t := Vector2i(10, 10)
+	GameState.player_px = Vector2(-99999, -99999)
+	w.removed[t] = GameClock.total_hours + 2.0
+	GameState._regrow()
+	check(w.removed.has(t), "not back before its time")
+	w.removed[t] = GameClock.total_hours - 1.0
+	GameState.player_px = w.tile_center(t)
+	GameState._regrow()
+	check(w.removed.has(t), "never grows back in front of you")
+	GameState.player_px = Vector2(-99999, -99999)
+	GameState._regrow()
+	check(not w.removed.has(t), "grows back out of sight")
+	w.removed[t] = INF
+	GameState._regrow()
+	check(w.removed.has(t), "INF never grows back")
+	check(Mining.respawn_hours({"material": "wood"}) < Mining.respawn_hours({}), "trees come back sooner than rock")
+	w.removed[Vector2i(3, 4)] = 123.0
+	var d := GameState.to_save()
+	GameState.from_save(d)
+	check(is_equal_approx(float(GameState.world.removed.get(Vector2i(3, 4), 0.0)), 123.0), "regrow time survives a save")
+	check(float(GameState.world.removed.get(t, 0.0)) == INF, "and so does never")
+	GameState.player_px = Vector2.INF
+
+
+func test_town_services() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var missing := 0
+	var stable_ok := true
+	for t in w.towns:
+		var tabs := TownNode.services(t).map(func(s): return str(s.tab))
+		for need in ["Market", "Notices", "Inn", "Tavern", "Smithy", "Traders", "Workshop"]:
+			if not tabs.has(need):
+				missing += 1
+		if tabs.has("Stable") != TownNode.has_stable(t):
+			stable_ok = false
+	check(missing == 0, "every town has its service buildings (%d missing)" % missing)
+	check(stable_ok, "a town shows a stable building exactly when it sells animals")
+	var t0: Dictionary = w.towns[0]
+	var inns := TownNode.services(t0).filter(func(s): return s.tab == "Inn")
+	check(not inns.is_empty(), "the first town has an inn")
+	if inns.is_empty():
+		return
+	var r: Rect2 = inns[0].rect
+	var door := Vector2(r.get_center().x, r.end.y + 4.0)
+	check(str(TownNode.service_near(t0, door).get("tab", "")) == "Inn", "standing at the inn's door finds the inn")
+	check(TownNode.service_near(t0, door + Vector2(0, 2000)).is_empty(), "nothing far from any building")
+	check(Visuals.has_sprite("trading_house") or Visuals.sprite("trading_house").get_size() == Visuals.sprite("house").get_size(), "a building with no art borrows its stand-in")
+
+
+func test_errands() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var tid := str(w.towns[0].id)
+	var n1 := Errands.person_name(tid, 0)
+	check(n1 == Errands.person_name(tid, 0) and n1 != "", "people keep their names: " + n1)
+	var found: Dictionary = {}
+	var idx := -1
+	for day in 8:
+		for i in 8:
+			var q := Errands.offer(tid, i)
+			if not q.is_empty() and str(q.data.kind) == "fetch":
+				found = q
+				idx = i
+				break
+		if not found.is_empty():
+			break
+		GameClock.set_time(GameClock.total_hours + 24.0)
+	check(not found.is_empty(), "someone in town has an errand within a few days")
+	if found.is_empty():
+		return
+	check(str(Errands.offer(tid, idx).get("offer_id", "")) == str(found.offer_id), "the same person asks the same thing all day")
+	check(GameState.quests.offers_for(tid).filter(func(q): return str(q.template) == "errand").is_empty(), "errands never go on the notice board")
+	check(GameState.quests.accept(found) == "", "accept an errand")
+	check(Errands.offer(tid, idx).is_empty(), "no second errand from them while one's open")
+	check(not Errands.can_hand_in(found, tid, idx), "can't hand in without the goods")
+	GameState.player.gold = 0
+	GameState.player.cargo[str(found.data.good)] = int(found.data.qty)
+	check(not Errands.can_hand_in(found, tid, (idx + 1) % 8), "only the person who asked takes them")
+	check(Errands.hand_in(found, tid, idx), "hand the goods over")
+	check(GameState.gold() > 0 and GameState.cargo_qty(str(found.data.good)) == 0, "paid, goods gone")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in 10:
+		var line := Errands.chatter(tid, rng)
+		check(line.begins_with("\"") and not line.contains("{"), "chatter reads cleanly: " + line)
+
+
+func test_map_zoom() -> void:
+	GameState.new_game(4242)
+	var c := MapWindow.MapCanvas.new()
+	c.size = Vector2(560, 560)
+	c.world = GameState.world
+	var tile := Vector2(1000, 1500)
+	var at := c._to(tile)
+	c.zoom_at(2.0, at)
+	check(c._to(tile).distance_to(at) < 0.01, "zooming keeps the point under the cursor still")
+	check(is_equal_approx(c.zoom, 2.0), "zoomed in 2x")
+	c.zoom_at(100.0, at)
+	check(c.zoom <= MapWindow.MapCanvas.MAX_ZOOM, "zoom is capped")
+	c.reset_view()
+	check(c.zoom == 1.0 and c.pan == Vector2.ZERO, "0 shows the whole map")
+	c.zoom_at(0.1, Vector2(100, 100))
+	check(c.zoom == 1.0 and c.pan == Vector2.ZERO, "can't zoom out past the whole map")
+	c.free()

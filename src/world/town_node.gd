@@ -7,6 +7,15 @@ extends Node2D
 
 ## Things too small to bother walking round: no collision for these.
 const NO_COLLISION := ["bench", "planter"]
+## Which building offers which part of the town window (TradeWindow.TABS). Walk up to one and
+## press E. Titles are what the HUD tag and the window header call them.
+const SERVICES := {"market_stall": "Market", "notice_board": "Notices", "inn": "Inn", "tavern": "Tavern",
+	"smithy": "Smithy", "stable": "Stable", "workshop_hall": "Workshop", "trading_house": "Traders"}
+const TITLES := {"Market": "The market", "Notices": "The notice board", "Inn": "The inn", "Tavern": "The tavern",
+	"Smithy": "The smithy", "Stable": "The stable", "Workshop": "Workshop yard", "Traders": "The trading house"}
+## px round a building's sprite that counts as at its door. Building bases block whole tiles, so
+## the first tile you can stand on in front of one can be up to ~27 px below the sprite.
+const SERVICE_REACH := 30.0
 
 var town: Dictionary
 var _lamps: Array[PointLight2D] = []
@@ -43,7 +52,7 @@ func rebuild() -> void:
 func _build() -> void:
 	var layout: Dictionary = town.get("layout", {})
 	for b in layout.get("buildings", []):
-		_add_building(str(b[0]), b[1])
+		_add_building(shown_id(town, str(b[0])), b[1])
 	var radius := Content.cfg_f("towns.lamp_radius", 64.0)
 	for p in layout.get("lamps", []):
 		var post := Sprite2D.new()
@@ -56,13 +65,81 @@ func _build() -> void:
 		add_child(l)
 		_lamps.append(l)
 	var walk: Array = layout.get("walk", [])
-	var n := Content.cfg_i("towns.villagers_base", 2) + Content.cfg_i("towns.villagers_per_size", 2) * int(layout.get("size", 1))
+	var n := villager_count(town)
 	if walk.size() >= 2:
 		for i in n:
 			var v := Villager.new()
 			v.setup(walk, ["villager_a", "villager_b", "villager_c"][i % 3], hash(str(town.id)) + i * 7919)
+			v.town_id = str(town.id)
+			v.index = i
+			v.display_name = Errands.person_name(str(town.id), i)
+			v.add_to_group("villagers")
 			add_child(v)
 			_villagers.append(v)
+
+
+## How many townsfolk walk this town's streets (they're numbered 0..n-1; Errands names them).
+static func villager_count(t: Dictionary) -> int:
+	return Content.cfg_i("towns.villagers_base", 2) + Content.cfg_i("towns.villagers_per_size", 2) * int(t.get("layout", {}).get("size", 1))
+
+
+static func service_title(tab: String) -> String:
+	return str(TITLES.get(tab, tab))
+
+
+## True if this town's stable lot is a working stable (it sells animals); else it shows a house.
+static func has_stable(t: Dictionary) -> bool:
+	return GameState.has_game() and not GameState.transports_sold_in(str(t.id)).is_empty()
+
+
+## The sprite a layout building shows (a stable lot without a stable is a house).
+static func shown_id(t: Dictionary, id: String) -> String:
+	return "house_c" if id == "stable" and not has_stable(t) else id
+
+
+## Service buildings of town `t` in world px: [{"tab", "id", "rect"}].
+static func services(t: Dictionary) -> Array:
+	var out: Array = []
+	var center := GameState.world.tile_center(t.tile)
+	for b in t.get("layout", {}).get("buildings", []):
+		var id := str(b[0])
+		if not SERVICES.has(id) or shown_id(t, id) != id:
+			continue
+		var tex := Visuals.sprite(id)
+		var at := center + (b[1] as Vector2)
+		out.append({"tab": SERVICES[id], "id": id, "rect": Rect2(at - Vector2(tex.get_width() / 2.0, tex.get_height()), tex.get_size())})
+	return out
+
+
+## The service whose building `pos` (world px) stands at, within `reach` of its sprite: the
+## nearest {"tab", "id", "rect"}, or {}.
+static func service_near(t: Dictionary, pos: Vector2, reach: float = SERVICE_REACH) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d := INF
+	for s in services(t):
+		var r: Rect2 = s.rect
+		# Measured to the front (bottom edge), where the door is: in a tight town another building's
+		# back can be nearer than the one whose door you stand at.
+		# Off to the side counts double, so standing in front of one beats being beside another.
+		var d := Vector2((clampf(pos.x, r.position.x, r.end.x) - pos.x) * 2.0, r.end.y - pos.y).length()
+		if d <= reach and d < best_d:
+			best_d = d
+			best = s
+	return best
+
+
+## Where to stand to use the building drawn in `rect` (world px): the centre of the first open
+## tile straight below its base, as a feet anchor. Clicking a building walks here.
+static func door_of(rect: Rect2) -> Vector2:
+	var w := GameState.world
+	var x := rect.get_center().x
+	var base := w.tile_of(rect.end)
+	Pathfinder._gather_towns(base - Vector2i(4, 4), base + Vector2i(4, 4))
+	for dy in range(0, 4):
+		var t := w.tile_of(Vector2(x, rect.end.y + 2.0 + dy * w.tile_size))
+		if not Pathfinder.blocked(t):
+			return w.tile_center(t) + Vector2(0, 3)
+	return Vector2(x, rect.end.y + 4.0)
 
 
 ## The solid base of building `id` standing at `at` (world or local), as a rect.

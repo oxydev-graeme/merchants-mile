@@ -11,6 +11,10 @@ example) shows in the test output and the Godot debugger.
 ```
 - `base_price` is the price at target stock; `weight` uses cargo space (capacity 60).
 - Optional: `"target_stock": 30`, `"tradeable": false` (quest-only items like `parcel`).
+- Optional: `"perish_days": 4`: it loses value in the pack and is thrown out at that age
+  (floor in config "perish").
+- Optional: `"contraband": true` with `"fence": {town_type: mult}`: never in markets; smugglers
+  sell it at camps, taverns buy it at base price x mult; toll keepers seize it.
 - Then make some town type produce it and another consume it, or it'll be flat-priced everywhere.
 - `desc`: one or two sentences shown in the Pack (inventory) window.
 - Icon: `art/icons/honey.png` (16x16), or a placeholder square in `color` is used.
@@ -195,6 +199,20 @@ Events available in `on_event`: `mob_killed {mob_id, position}`, `entered_town {
   `decay_per_day`, `supply_gain`, `market_per_band`, `stable_band`. A town type's `size` is its
   starting band; it can grow `bands_up` bands, to at most `top_band`.
 - `traders`: fees, wages, risk, speed, capacity. `knowledge`: when a price counts as stale.
+- `weather`: `block_hours`, `chances` per state, `mud_slow` (wheeled transports off-road in rain).
+  The states themselves (rain, darkening, fog, creature sight) are in `Weather.STATES`.
+- `sites`: `count`, `spacing_tiles`. Bounty tuning is in quests.json `bounty.params`.
+
+## Places of interest: `data/sites.json`
+`{"id", "name", "weight", "biomes": [...] or "near_road": true, "size", "color", "map_color",
+"action": "search" | "pray", "loot": {good: [min, max]}, "chance": {good: [p, min, max]},
+"gold": [min, max], "cargo": [kinds min, max] + "cargo_qty": [min, max] (random trade goods),
+"night_wakes": [mob, n], "light": colour, "desc"}`. Art: `art/sprites/<id>.png`, optionally
+`<id>_searched.png`. Count and spacing: config "sites". Placed from their own RNG, so adding one
+never moves towns or roads (it can move other sites).
+
+A forageable that only opens at night: add `"night_only": true` to its `mine` block; a `glow`
+colour on the tile makes it shine in the dark.
 
 ## Tuning: `data/config.json`
 World size and town density, day length, player speed/stamina/cargo, economy curve, mob

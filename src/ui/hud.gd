@@ -24,6 +24,7 @@ var _prompt: Label
 var _log: VBoxContainer
 var _keys: Label
 var _tags: Dictionary = {}  ## town_id -> Label
+var _svc_tags: Dictionary = {}  ## "town_id:building" -> Label: names over a town's service buildings
 
 
 func _ready() -> void:
@@ -115,6 +116,9 @@ func _process(_delta: float) -> void:
 	if not GameState.has_game():
 		return
 	_time.text = "%s  ·  %s" % [GameClock.time_string(), GameClock.phase().capitalize()]
+	var sky := Weather.label(str(Weather.now().id))
+	if sky != "":
+		_time.text += "  ·  " + sky
 	var tid := GameState.current_town_id
 	if tid != "":
 		_where.text = "In %s (%s) · safe" % [GameState.town_name(tid), GameState.town_type_name(tid)]
@@ -123,7 +127,7 @@ func _process(_delta: float) -> void:
 	elif player:
 		var near := GameState.world.nearest_town(player.global_position)
 		var biome := GameState.world.biome_id(GameState.world.biome_at(GameState.world.tile_of(player.global_position).x, GameState.world.tile_of(player.global_position).y))
-		_where.text = "%s · %s is %d tiles away" % [str(Content.get_entry("biomes", biome).get("name", biome)), str(near.town.name), int(near.distance / GameState.world.tile_size)]
+		_where.text = "%s · %s country · %s is %d tiles away" % [str(Content.get_entry("biomes", biome).get("name", biome)), Danger.name_of(Danger.level_at(player.global_position)), str(near.town.name), int(near.distance / GameState.world.tile_size)]
 	_hp.max_value = GameState.health_max()
 	_hp.value = GameState.health()
 	if player:
@@ -134,7 +138,10 @@ func _process(_delta: float) -> void:
 	_cargo.text = "Cargo %s / %d" % [_fmt(GameState.cargo_weight()), int(GameState.capacity())]
 	_keys.visible = bool(Settings.get_value("show_hints"))
 	_update_tags()
-	_prompt.text = "[E] Visit %s (market, notices, stable, inn, tavern)" % GameState.town_name(tid) if tid != "" else context_prompt
+	_update_service_tags()
+	_prompt.text = context_prompt
+	if tid != "" and context_prompt == "":
+		_prompt.text = "%s: walk up to a building or a townsperson and press E" % GameState.town_name(tid)
 	if priority_prompt != "":
 		_prompt.text = priority_prompt
 	_prompt.visible = _prompt.text != ""
@@ -169,6 +176,67 @@ func _update_tags() -> void:
 		if not seen.has(id):
 			_tags[id].queue_free()
 			_tags.erase(id)
+
+
+## Small name tags ("Smithy", "Inn") over the service buildings of the town you're in, so you
+## can find them. Only within `towns.service_tag_tiles` of you.
+func _update_service_tags() -> void:
+	var seen := {}
+	var tid := GameState.current_town_id
+	if player and tid != "":
+		var t: Dictionary = GameState.world.town_by_id[tid]
+		var xf := get_viewport().get_canvas_transform()
+		var near := Content.cfg_f("towns.service_tag_tiles", 12.0) * GameState.world.tile_size
+		for s in TownNode.services(t):
+			var r: Rect2 = s.rect
+			var top := Vector2(r.get_center().x, r.position.y - 3.0)
+			if top.distance_to(player.global_position) > near:
+				continue
+			var key := "%s:%s" % [tid, str(s.id)]
+			seen[key] = true
+			var l: Label = _svc_tags.get(key)
+			if l == null:
+				l = UiKit.world_label(str(s.tab), UiKit.BODY, UiKit.GOLD)
+				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				add_child(l)
+				move_child(l, 0)
+				_svc_tags[key] = l
+			l.reset_size()
+			l.position = (xf * top - Vector2(l.size.x / 2.0, l.size.y)).round()
+	# Townsfolk you have errand business with: a gold "!" tag over them anywhere in their town,
+	# so you can find them; nearby people show their names.
+	if player and tid != "":
+		var xf2 := get_viewport().get_canvas_transform()
+		for node in get_tree().get_nodes_in_group("villagers"):
+			var v := node as Villager
+			if v.town_id != tid:
+				continue
+			var q := Errands.owed_to(tid, v.index)
+			var near_me := v.global_position.distance_to(player.global_position) < 3.0 * GameState.world.tile_size
+			if q.is_empty() and not (near_me and v.available()):
+				continue
+			var key := "v:%s:%d" % [tid, v.index]
+			seen[key] = true
+			var text := v.display_name
+			var col := UiKit.TEXT
+			if not q.is_empty():
+				text = "! " + v.display_name + ("" if v.available() else " (indoors till morning)")
+				col = UiKit.GOLD
+			var l: Label = _svc_tags.get(key)
+			if l == null:
+				l = UiKit.world_label(text, UiKit.BODY, col)
+				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				add_child(l)
+				move_child(l, 0)
+				_svc_tags[key] = l
+			l.text = text
+			l.add_theme_color_override("font_color", col)
+			l.reset_size()
+			l.position = (xf2 * (v.global_position + Vector2(0, -20)) - Vector2(l.size.x / 2.0, l.size.y)).round()
+	for k in _svc_tags.keys():
+		if not seen.has(k):
+			_svc_tags[k].queue_free()
+			_svc_tags.erase(k)
 
 
 func _fmt(x: float) -> String:

@@ -1,0 +1,3 @@
+Round 11 adds 18 native-resolution PNGs in the shared palette, covering wild finds, pickup and Pack art, the apothecary, and four landmarks with searched variants for the wagon and camp.
+
+Regenerated the [contact sheet](/C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/contact_sheet.png) and updated the [art log](/C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/ART_LOG.md). After reviewing at 3× and 4×, I clarified the wagon wheel and open crates, the shrine’s figure and lamp, and the herb bundle. All 138 PNGs passed verification. Visual review used exported sprites and terrain composites.

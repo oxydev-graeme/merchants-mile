@@ -21,20 +21,33 @@ var _fading := false
 var _facing := Vector2.DOWN
 var _sprite: SpriteAnimator
 var _player: Player
+## A bounty pack's lair (world px): while wandering it drifts back if it strays too far.
+var home := Vector2.INF
+const HOME_LEASH := 120.0
 
 
-func setup(id: String) -> void:
+## The country's danger where it was born (Danger); 0 = work it out from where it stands.
+var level := 0
+
+
+func setup(id: String, p_level: int = 0) -> void:
 	mob_id = id
+	level = p_level
 	def = Content.get_entry("mobs", id)
 	hp = float(def.get("hp", 20))
 
 
 func _ready() -> void:
+	if level <= 0:
+		level = Danger.level_at(global_position)
+	def = Danger.scaled_def(Content.get_entry("mobs", mob_id), level)
+	hp = float(def.get("hp", 20))
 	add_to_group("mobs")
 	collision_layer = 4
 	collision_mask = 1
 	_sprite = SpriteAnimator.new()
 	_sprite.setup(mob_id, def)
+	_sprite.self_modulate = Danger.tint(level)
 	add_child(_sprite)
 	var shape := CollisionShape2D.new()
 	var c := CircleShape2D.new()
@@ -56,7 +69,7 @@ func _physics_process(delta: float) -> void:
 		_fade_out()
 	var to_player := _player.global_position - global_position
 	var dist := to_player.length()
-	var sight := lerpf(float(def.get("sight_day", 60)), float(def.get("sight_night", 100)), dark)
+	var sight := lerpf(float(def.get("sight_day", 60)), float(def.get("sight_night", 100)), dark) * Weather.sight_mult()
 	if _player.torch_held():
 		# A torch lets you see, and be seen: creatures spot the flame from further off at night.
 		sight *= lerpf(1.0, Content.cfg_f("torch.mob_sight_mult", 1.3), dark)
@@ -70,6 +83,8 @@ func _physics_process(delta: float) -> void:
 			if _wander_t <= 0.0:
 				_wander_t = randf_range(1.0, 3.0)
 				_wander_dir = Vector2.ZERO if randf() < 0.3 else Vector2.from_angle(randf() * TAU)
+				if home != Vector2.INF and global_position.distance_to(home) > HOME_LEASH:
+					_wander_dir = global_position.direction_to(home)
 			velocity = _wander_dir * speed * 0.4
 			if dist < sight and not safe and not _fading:
 				state = State.CHASE

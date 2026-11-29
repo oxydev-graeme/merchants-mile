@@ -1,0 +1,21 @@
+{
+  "sites": [
+    { "id": "ruin", "name": "Ruined tower", "weight": 3, "biomes": ["hills", "grassland", "forest", "desert"],
+      "size": [28, 36], "color": "#7d7870", "map_color": "#c8b8a0", "action": "search",
+      "loot": { "stone": [1, 3] }, "chance": { "tools": [0.4, 1, 1], "gems": [0.4, 1, 2], "medicine": [0.3, 1, 1], "wine": [0.3, 1, 2] },
+      "gold": [5, 40], "night_wakes": ["ghoul", 2],
+      "desc": "The stump of an old watchtower. Whoever kept it left in a hurry." },
+    { "id": "shrine", "name": "Wayside shrine", "weight": 2, "biomes": ["hills", "grassland", "forest", "desert", "swamp", "beach"],
+      "size": [16, 24], "color": "#b8b0a0", "map_color": "#ffe08a", "action": "pray", "light": "#ffd890",
+      "desc": "A weathered stone saint with a lamp that never quite goes out. Rest here once a day." },
+    { "id": "wreck", "name": "Wrecked wagon", "weight": 3, "near_road": true,
+      "size": [28, 18], "color": "#6a4a30", "map_color": "#d08a50", "action": "search",
+      "cargo": [2, 3], "cargo_qty": [2, 5], "gold": [0, 15],
+      "desc": "A trader's wagon on its side, a wheel gone. Night hounds had the oxen; the cargo is still here." },
+    { "id": "abandoned_camp", "name": "Abandoned camp", "weight": 2, "biomes": ["forest", "grassland", "hills", "swamp"],
+      "size": [24, 18], "color": "#7a6a50", "map_color": "#a0c070", "action": "search",
+      "loot": { "timber": [1, 3], "torch": [1, 3] }, "chance": { "axe": [0.3, 1, 1], "pickaxe": [0.3, 1, 1], "pelts": [0.5, 1, 3], "herbs": [0.4, 1, 2] },
+      "gold": [0, 10],
+      "desc": "A cold fire ring and a torn tent. Someone meant to come back." }
+  ]
+}

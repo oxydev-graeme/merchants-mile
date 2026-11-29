@@ -36,11 +36,15 @@ static func _texture_from(path: String) -> Texture2D:
 
 
 ## Static sprite for an entity id. `fallback` supplies "color" and "size" for the placeholder.
+## A visuals.json entry with "stand_in" borrows that sprite until its own art exists (new town
+## buildings look like a house rather than a grey box).
 static func sprite(id: String, fallback: Dictionary = {}) -> Texture2D:
 	var tex := _texture_from(ART_DIR + "sprites/" + id + ".png")
 	if tex:
 		return tex
 	var entry := fallback if not fallback.is_empty() else Content.get_entry("visuals", id)
+	if entry.has("stand_in") and str(entry.stand_in) != id:
+		return sprite(str(entry.stand_in))
 	return placeholder("ph_" + id, Color.html(str(entry.get("color", "#ff00ff"))), entry.get("size", [12, 12]))
 
 

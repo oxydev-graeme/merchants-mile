@@ -184,3 +184,51 @@ Pickups on the ground use the 16x16 icons drawn at 0.75x, so icons must read sma
 
 `smoked_fish`: icon `art/icons/smoked_fish.png` (16x16) and item sprite `art/items/smoked_fish.png`
 (32x32). Two or three golden-brown smoked fish tied by the tails with twine.
+
+`hired_trader` (12x16, plus a `_walk` sheet 36x64 like the pedlar): a trader you hired, walking
+the roads with a laden pack. Must read apart from the pedlar at a glance: a blue tabard or hood
+(the map shows your traders as blue dots), a sturdy pack frame, a walking staff. Falls back to
+the pedlar sprite while missing.
+
+## Round 11: wild finds, places, apothecary (v0.9; greybox meanwhile)
+Object tiles (64x16, four 16x16 variants, transparent background, like `berry_bush`):
+| tile_id | Description |
+|---|---|
+| herb_patch | A low clump of wild herbs: feathery and broad leaves, a few pale cream flower heads. Reads as "worth picking" next to tall_grass and flowers |
+| herb_patch_bare | The same clumps cropped short (same silhouette footprint, no flowers, stubby stems) |
+| glowcap | A ring or cluster of pale mushrooms with cyan-white caps and gills, on swamp and forest floor. Drawn in daylight; the engine adds a cyan glow at night |
+| glowcap_bare | The same spot with only stalk stubs and a few broken caps |
+| gem_rock | A small grey outcrop (like `rock`) split open with blue crystals jutting out of it. Solid, mined with a pickaxe |
+
+Goods (icon 16x16 + Pack sprite 32x32): `herbs` (a tied bundle of green sprigs), `glowcap` (two or three
+pale cyan-capped mushrooms), `gems` (two or three rough blue crystals, one cut facet catching the light).
+
+Sprites (transparent, bottom-centre anchored):
+| id | Size | Description |
+|---|---|---|
+| apothecary | 18x18 | Player-built workshop: a small timber hut with bundles of herbs hung under the eaves, jars on a shelf, a mortar by the door |
+| ruin | 28x36 | A broken stone watchtower: one tall jagged wall with an arched window, rubble and weeds at its foot |
+| shrine | 16x24 | A weathered stone saint in a little roofed niche on a plinth, a lamp at its feet (the engine adds the light at night) |
+| wreck | 28x18 | A trader's wagon on its side, one wheel off, spilled crates and sacks |
+| wreck_searched | 28x18 | The same wagon with the crates broken open and empty |
+| abandoned_camp | 24x18 | A cold fire ring, a collapsed torn tent and a bedroll |
+| abandoned_camp_searched | 24x18 | The same, bedroll gone, things kicked about |
+
+A searched ruin looks the same (it dims a touch in game).
+
+## Round 12: town service buildings, steel tools, swords (v0.10; stand-ins meanwhile)
+Every town now has a building per service; you walk up to it and press E. Until drawn, the new
+buildings borrow a house sprite (`"stand_in"` in visuals.json), so **keep each one the size of its
+stand-in** (town lots are laid out from sprite sizes).
+
+Sprites (transparent, bottom-centre anchored, timber-framed town style like inn/tavern/houses):
+| id | Size | Stand-in | Description |
+|---|---|---|---|
+| smithy | 40x40 | house_c | A stone forge-front with an open side, a glowing hearth, an anvil and a quench barrel out front, a chimney with smoke. Reads as "the smith" across a square |
+| stable | 40x40 | house_c | A barn with a wide double door, hay in the loft hatch, a horseshoe over the door, a water trough |
+| trading_house | 32x32 | house | A narrow, well-kept counting house: a hanging sign with a coin or scales, a strongbox by the door, shuttered windows |
+| workshop_hall | 32x32 | house_b | A builder's yard with an open-fronted shed, a workbench, stacked planks and a sawhorse: where you rent a plot |
+
+Goods (icon 16x16 + Pack sprite 32x32): `steel_axe`, `steel_pickaxe` (the iron ones redrawn with
+bright blue-grey steel heads, clearly a tier above), `sword` (plain iron sword), `steel_sword`
+(brighter, longer blade with a fuller and a brass guard), `letter` (a folded letter with a red wax seal).

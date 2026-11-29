@@ -7,8 +7,8 @@ extends Node
 ## See docs/ADDING_CONTENT.md.
 
 const DATA_DIR := "res://data/"
-const COLLECTIONS: Array[String] = ["tiles", "biomes", "goods", "town_types", "mobs", "quests", "visuals", "transports", "structures", "market_events", "props"]
-const SINGLES: Array[String] = ["config", "names"]
+const COLLECTIONS: Array[String] = ["tiles", "biomes", "goods", "town_types", "mobs", "quests", "visuals", "transports", "structures", "market_events", "props", "sites"]
+const SINGLES: Array[String] = ["config", "names", "chatter"]
 const REQUIRED_TILES: Array[String] = ["road", "bridge", "town_floor"]
 
 var errors: PackedStringArray = PackedStringArray()
@@ -173,6 +173,16 @@ func _validate() -> void:
 			_ref(owner + " sold_by", "town_types", str(tt))
 		if float(tr.get("capacity", 0)) <= 0.0 or int(tr.get("price", 0)) <= 0:
 			errors.append(owner + ": needs a positive capacity and price")
+	for si in all("sites"):
+		var owner := "site '%s'" % si.id
+		for b in si.get("biomes", []):
+			_ref(owner, "biomes", b)
+		for g in si.get("loot", {}):
+			_ref(owner + " loot", "goods", g)
+		for g in si.get("chance", {}):
+			_ref(owner + " chance", "goods", g)
+		if si.has("night_wakes"):
+			_ref(owner + " night_wakes", "mobs", str(si.night_wakes[0]))
 	for st in all("structures"):
 		var owner := "structure '%s'" % st.id
 		if typeof(st.get("cost", {})) != TYPE_DICTIONARY or st.get("cost", {}).is_empty():

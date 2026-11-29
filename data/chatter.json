@@ -1,0 +1,71 @@
+{
+  "any": [
+    "Mind the roads after dark. Nothing good walks them at night.",
+    "Prices never stay put long. What's cheap today is dear next week.",
+    "My grandfather said every road leads to {town} in the end. He never left it.",
+    "The tavern keeper hears everything. Buy a drink and listen.",
+    "If you're hauling heavy, get yourself a mule. Your back will thank you.",
+    "A campfire keeps the beasts off, they say, so long as it burns.",
+    "The smith can put a proper edge on a blade, for a price.",
+    "Stay on the roads if you can. Fewer things in the grass there.",
+    "Folk who are known in a town get a better deal. Stands to reason.",
+    "I saw a pedlar come through yesterday with a cart full of odds and ends.",
+    "Old ruins out in the wild have things in them still. And things guarding them, at night.",
+    "There's a shrine on the hill road. Rest there and you'll walk the better for it."
+  ],
+  "night": [
+    "You shouldn't be wandering at this hour. Stay in the lamplight.",
+    "Can't sleep either? The dogs have been howling since dusk."
+  ],
+  "weather_rain": [
+    "This rain will turn the tracks to soup. Carts bog down off the road.",
+    "Good for the fields, this rain. Bad for my roof."
+  ],
+  "weather_storm": [
+    "Listen to that thunder! Nobody sensible is out on the road tonight.",
+    "A storm like this, the beasts can't smell you. Small mercies."
+  ],
+  "weather_fog": [
+    "Fog's so thick you could lose a wagon in it. Easy to slip past trouble, mind."
+  ],
+  "town_farming_village": [
+    "We grow more grain than we can eat. Take some off our hands, why don't you?",
+    "Salt. We always need salt, come the slaughtering."
+  ],
+  "town_fishing_port": [
+    "Fresh fish won't keep. Get it inland quick or don't bother.",
+    "The boats came in heavy this morning."
+  ],
+  "town_mining_town": [
+    "Down the pits, a good pick is worth more than gold.",
+    "The miners drink the ale as fast as it arrives."
+  ],
+  "town_logging_camp": [
+    "Timber's cheap here and heavy everywhere. That's the trouble with it.",
+    "A good axe makes short work of an oak. A blunt one makes a long day."
+  ],
+  "town_forge_town": [
+    "Bring us ore and we'll pay for it. The forges never stop.",
+    "Every tool you'll find on the road was hammered out here."
+  ],
+  "danger_1": [
+    "It's quiet country round here. Mostly wolves, and they keep their distance."
+  ],
+  "danger_2": [
+    "Further out, the beasts get bolder. Don't go wandering unarmed."
+  ],
+  "danger_3": [
+    "The country round here is dangerous. Travel by day, and in company if you can."
+  ],
+  "danger_4": [
+    "Out here the wolves are as big as ponies. You'll want steel, not iron."
+  ],
+  "danger_5": [
+    "You came all this way? Then you've seen what lives out there. Dire things."
+  ],
+  "price_hint": [
+    "{good} fetches a fine price in {town}, so they say.",
+    "My cousin in {town} wrote that they're crying out for {good_lc}.",
+    "If you've {good_lc} to sell, {town} is paying well for it, I hear."
+  ]
+}

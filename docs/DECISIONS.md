@@ -207,3 +207,114 @@ plan's recommendation. Each is cheap to reverse in `config.json`.
   after a long sleep). Their position for the map and the world is then derived from the leg.
 - **A trader's visit refreshes your prices for that town**: the reason to have a trading house
   is partly information, which ties phase 5 back to phase 1.
+
+## 2026-11-29 (session 11): wilds and weather (by Claude, revisit freely)
+Graeme said "continue deepening the game", so this took the side additions of the "Deeper
+Gameplay" plan that don't wait on another decision. Perishables still wait for Hunger and
+Thirst (its recommended answer); tolls and map fog were left for a later session.
+- **Rare finds are mine blocks, like berry bushes**: data only plus `night_only`. Nobody makes
+  them, so they're only ever found; a low `target_stock` keeps them scarce in markets, and the
+  consumers (monastery, city, bazaar...) pay up to ~3x. Gems sit in hills next to iron ore.
+- **New scatter rules go at the end of a biome's list.** Inserting one shifts the hash salts of
+  everything after it and reshuffles every existing world's rocks and trees (a test caught it).
+- **Glowcaps open only in the dark** (the plan's "night-only finds"): pushing on at dusk is now
+  sometimes the point. They glow so you can find them; lights are pooled near the player.
+- **Sites come from their own RNG after everything else**, so v0.9 adds them to old worlds
+  without moving a town or road. Their state is a small saved dictionary (seen, looted, prayed).
+- **Loot is fixed per site** (seeded), so reloading doesn't reroll a ruin. Wrecks carry ordinary
+  trade goods (6-60 base), not rare finds: finding gems should mean digging.
+- **Ruins at night wake ghouls**: the same risk-for-reward trade as the road at night.
+- **A shrine heals but isn't a safe zone**: the campfire stays the only way to hold the night
+  off, so building camps keeps its point.
+- **Bounties are a quest template, the pack lives at its lair while the quest is open** (spawned
+  out of sight, leashed with `Mob.home`). Kills count by kind and distance from the lair, which
+  needs no tagging and survives saves. Reward scales with how dangerous the creature is (hp x
+  damage, capped at 3x a wolf). They make combat pay without making it compulsory.
+- **Weather is a pure function of seed and hour**, like pedlars: nothing saved, the same on
+  reload. 6-hour spells; the first day is always fair so a new game doesn't open in a storm.
+  Fog only before 10:00. Effects are deliberately few: mud for wheeled transports (new
+  `wheels` flag), creature sight, sky tint. Deserts stay dry (by the player's biome).
+
+## 2026-11-29 (session 12): perishables, tolls, map fog, smugglers (by Claude, revisit freely)
+Graeme asked for the four remaining side additions of "Deeper Gameplay".
+- **Perishables went in without Hunger and Thirst**, because Graeme asked for them now. They
+  touch only value, not eating, so H&T can add a "food" block later without undoing anything.
+- **A lot's age is a mean, not per unit**: one number per good per store, no per-unit state in
+  saves. Off at perish_days for the whole lot, so mixing has a small cost and a small exploit.
+- **Value falls to 25%, then the lot rots**: a straight line is easy to read in the Pack.
+- **Tolls by weight, not value**: it punishes hauling heavy cheap goods (stone, timber) over
+  rivers, and leaves spices nearly free, which keeps light dear goods the trader's prize.
+- **Fords are the back road**: placing new roads would have moved every existing world's towns
+  and roads. Fords come after everything else (own RNG), so they don't. Slow wading off the road
+  is the price. City gates have no walls; the watch roll is the risk of the fields.
+- **Turned back, not in debt**: can't pay means you can't cross. Simple and fair.
+- **Fog at chunk resolution**: 192x192 bytes, deflated in the save. A copy of the local map is
+  a tavern service, once per town. Old saves get the country round their visited towns.
+- **Contraband sells only under the counter**: keeping it out of markets avoids it moving prices
+  and feeding prosperity, and gives taverns a second job. Seizure costs standing in the nearest
+  town, which ties smuggling back to reputation.
+- **Smugglers come only to lit fires at night**: it makes a camp worth lighting and pushes the
+  night trade-off the plan wanted.
+
+## 2026-11-29 (session 13): deeper markets, Max and All show their totals (by Claude)
+Graeme found he lost money buying low and selling high. The maths was right; the cause was
+quantity: every unit moves the price, the screen shows only the first unit's price, and the
+spread takes about 25% on a round trip. Ale x40 farm to mine cost 761 and fetched 485.
+- **Deeper markets, not a flatter curve.** Lowering elasticity or raising target stock alone
+  also shrinks the gap between producer and consumer towns, so trading got worse. Scaling
+  target, production and consumption together (`economy.market_depth: 3`) keeps the gaps and
+  cuts each unit's impact to a third. Grain x80 now pays (+316); about 80 units of one good is
+  still near break-even, so a single good can't fill an ox wagon at a profit.
+- **Depth, not "move stock by 0.35 per unit"**: same prices, but the Stock column still counts
+  units you can actually buy.
+- **Show totals, don't hide them.** Max and All carry "n: total g" and an average in the
+  tooltip, so a bad dump is visible before the click.
+- **All stops at cost** (average paid, `player.paid`); Ctrl+Sell still sells the lot. Max has
+  no guard: a buy can't know where you'll sell.
+- Hired traders trade the same deeper markets, so their routes pay more too. Watch for it in
+  the playtest. Prosperity divides consumption by depth so towns don't need 3x the hauling.
+
+## 2026-11-29 (session 13): town life, gear, danger (by Claude, revisit freely)
+Graeme's second "new features" list.
+- **No player levelling; danger rises by region instead.** Graeme asked for levels with enemies
+  scaling to them. That breaks pillar 4 (no kill XP, avoiding fights is never wrong), and enemies
+  that scale with you make levels pointless. Graeme agreed: harder country further from the start;
+  progression stays money, gear and transport. Creature speed is capped so running stays possible.
+- **Service buildings, no interiors** (Graeme's choice): walk to the building, E opens its tab.
+- **Every town has every service building**; the stable lot is a house where no animals are sold,
+  so a town that opens a stable later doesn't move anything.
+- **Tool tiers + wear**: gives iron ore and the smith a job and makes tools a running cost. Steel
+  and swords are gear, not market goods, so they don't disturb the economy.
+- **Errands come from people, not the board**, and go to a named person marked with a gold "!".
+- **Trees and rocks regrow** slowly and out of sight: a finite world with permanent felling would
+  strip the land round the towns you use most.
+
+## 2026-11-29 (session 13): click to use, forgiving roads (by Claude)
+- **Click to use, alongside E.** In a crowd E picks whoever is nearest, so a click on a
+  townsperson or a service building walks up and opens that one. Same walk-up-then-act pattern
+  as clicking a mob or a rock; townsfolk are followed as they wander. Only town folk and
+  buildings for now; camp structures, pedlars and sites still use E.
+- **Road speed by margin, not by tile.** Diagonal roads are staircases of tiles, so walking
+  along one clipped the corners and dropped to off-road speed. Paved ground within 12 px (3/4 of
+  a tile, 8 directions) counts. Tolls and build rules still use the exact tile.
+- **Fill any window, UI at 1:1.** Stretch mode "disabled": no black bands, and the UI keeps
+  its pixel size (crisp font, same size as at 1280x720). The world zoom is multiplied by window
+  height / 720, so a maximised window shows the same country, bigger; spawn ranges and night
+  sight stay as tuned. Minimum window 1280x720. Very high-DPI screens (4K) will show a small UI;
+  a UI scale setting is the fix if that comes up.
+
+## 2026-11-29 (session 13): name, settings, rocks (by Claude)
+- **Name: Merchant's Mile** (Graeme's pick). Godot's user folder follows the name, so the dev
+  save and settings were copied from "Pixel RPG (working title)" by hand. GitHub repo renamed
+  merchants-mile and made private.
+- **Settings in one panel** (`SettingsPanel`, tabs Sound / Display / Gameplay) shared by the pause
+  menu and the title screen. Window mode replaces the old fullscreen tick (old "fullscreen: true"
+  becomes borderless). Interface size is the root `content_scale_factor`; Auto picks whole numbers
+  only (1, or 2 on a 4K screen) because the pixel font goes soft at 1.25x/1.5x, which stay
+  selectable and say so. Sizes that don't fit the usable screen (less the taskbar) aren't offered.
+  World zoom already follows the visible rect, so the country looks the same at any UI size.
+- **Window mode is pushed only when it changes**, so maximising by hand isn't undone the next
+  time any setting is saved.
+- **Rocks, trees, bushes and cactus collide as an octagon** inset 2 px with 4 px corners cut, so
+  two touching at a corner leave an 11 px diagonal gap (the player needs 10). Water and mountains
+  keep full squares. The pathfinder still treats them as whole tiles, so click paths go round.

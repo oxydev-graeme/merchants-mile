@@ -18,6 +18,9 @@ var ground: Dictionary = {}        ## id -> {"good", "qty", "x", "y", "t" (GameC
 var growth: Dictionary = {}        ## town_id -> {"p", "band", "supplied", ["pending"]}: towns that grow (Prosperity)
 var plots: Dictionary = {}         ## town_id -> {"id" (workshop structure or ""), ["workshop"]}: plots bought in town (Workshops)
 var traders: Array = []            ## hired traders (TradingHouse)
+var sites: Dictionary = {}         ## site id -> {"seen", "looted", "prayed"}: ruins, shrines, wrecks (Sites)
+var explored := PackedByteArray()  ## 1 per chunk the player has seen or bought a map of (Fog)
+var player_px := Vector2.INF      ## the player's position this frame (set by main; not saved)
 var _next_ground_id := 1
 
 
@@ -70,6 +73,9 @@ func new_game(seed_value: int = -1) -> void:
 		"health": Content.cfg_f("player.health_max", 100.0),
 		"last_town": start.id,
 		"transport": "",
+		"fresh": {},
+		"maps": {},
+		"paid": {},
 	}
 	known_prices = {}
 	visited = {}
@@ -81,10 +87,14 @@ func new_game(seed_value: int = -1) -> void:
 	_next_ground_id = 1
 	plots = {}
 	traders = []
+	sites = {}
+	Smugglers.reset()
 	quests = QuestSystem.new()
 	GameClock.set_time(Content.cfg_f("time.start_hour", 8.0))
 	market_events = MarketEvents.new()
 	market_events.on_day(GameClock.day(), world.tile_center(start.tile), Content.cfg_i("market_events.start_events", 3))
+	Fog.reset()
+	Fog.reveal(world.tile_center(start.tile), Content.cfg_f("fog.start_radius_tiles", 60.0))
 
 
 func _build_markets() -> void:
@@ -105,6 +115,7 @@ func _on_hour(_day: int, _hour: int) -> void:
 	Standing.check_debts()
 	Workshops.tick()
 	TradingHouse.tick()
+	Perish.tick()
 	_regrow()
 	_expire_ground()
 
@@ -176,6 +187,9 @@ func damage_player(amount: float) -> bool:
 ## Called by main after the player dies: cargo lost, health restored at the last town.
 func handle_death() -> void:
 	player.cargo = {}
+	player["wear"] = {}
+	player.fresh = {}
+	player["paid"] = {}
 	player.health = health_max()
 	stats.deaths = int(stats.get("deaths", 0)) + 1
 	Events.inventory_changed.emit()
@@ -212,12 +226,14 @@ func free_capacity() -> float:
 	return capacity() - cargo_weight()
 
 
-## Adds up to qty units that fit; returns how many were added.
-func add_cargo(g: String, qty: int) -> int:
+## Adds up to qty units that fit; returns how many were added. `made` is the hour perishable
+## goods were made (bought, caught, picked; -1 = now), so they keep ageing (Perish).
+func add_cargo(g: String, qty: int, made: float = -1.0) -> int:
 	var wt := float(Content.get_entry("goods", g).get("weight", 1.0))
 	var fit := qty if wt <= 0.0 else mini(qty, floori((free_capacity() + 0.0001) / wt))
 	if fit <= 0:
 		return 0
+	Perish.merge(Perish.pack(), g, cargo_qty(g), fit, made)
 	player.cargo[g] = cargo_qty(g) + fit
 	Events.inventory_changed.emit()
 	return fit
@@ -229,13 +245,16 @@ func add_cargo(g: String, qty: int) -> int:
 # pickup.expire_hours so the world doesn't fill up with litter.
 
 ## Leaves `qty` of good `g` at world position `pos`. `from` (where it flew out of) and `delay`
-## (seconds before it lands, e.g. while a tree falls) are for the view only. Returns the id.
-func drop_on_ground(g: String, qty: int, pos: Vector2, from: Vector2 = Vector2.INF, delay: float = 0.0) -> int:
+## (seconds before it lands, e.g. while a tree falls) are for the view only. `made` keeps a
+## perishable's age (Perish; -1 = made now). Returns the id.
+func drop_on_ground(g: String, qty: int, pos: Vector2, from: Vector2 = Vector2.INF, delay: float = 0.0, made: float = -1.0) -> int:
 	if qty <= 0 or not Content.has("goods", g):
 		return 0
 	var id := _next_ground_id
 	_next_ground_id += 1
 	ground[id] = {"good": g, "qty": qty, "x": pos.x, "y": pos.y, "t": GameClock.total_hours}
+	if Perish.is_perishable(g):
+		ground[id].made = GameClock.total_hours if made < 0.0 else made
 	Events.ground_item_added.emit(id, pos if from == Vector2.INF else from, delay)
 	return id
 
@@ -245,7 +264,7 @@ func pick_up(id: int) -> int:
 	if not ground.has(id):
 		return 0
 	var it: Dictionary = ground[id]
-	var got := add_cargo(str(it.good), int(it.qty))
+	var got := add_cargo(str(it.good), int(it.qty), float(it.get("made", -1.0)))
 	if got <= 0:
 		return 0
 	it.qty = int(it.qty) - got
@@ -272,12 +291,35 @@ func _expire_ground() -> void:
 			Events.ground_item_removed.emit(id)
 
 
-## Bushes picked clean fruit again once their time is up (WorldModel.regrowing).
+## Bushes picked clean fruit again once their time is up (WorldModel.regrowing). Felled trees
+## and mined rocks come back too (WorldModel.removed), but never in sight of the player (config
+## "regrow.hidden_tiles") and never under something you've built.
 func _regrow() -> void:
 	for t in world.regrowing.keys():
 		if float(world.regrowing[t]) <= GameClock.total_hours:
 			world.regrowing.erase(t)
 			Events.world_changed.emit(t)
+	var hide_px := Content.cfg_f("regrow.hidden_tiles", 24.0) * world.tile_size
+	for t in world.removed.keys():
+		if float(world.removed[t]) > GameClock.total_hours:
+			continue
+		var at := world.tile_center(t)
+		if player_px != Vector2.INF and at.distance_to(player_px) < hide_px:
+			continue
+		if _built_near(t):
+			continue
+		world.removed.erase(t)
+		world.invalidate_props(t)
+		Events.world_changed.emit(t)
+
+
+## Anything you've built within a prop's reach of tile `t` (props span up to 3x3 tiles).
+func _built_near(t: Vector2i) -> bool:
+	for dy in range(-1, 4):
+		for dx in range(-1, 4):
+			if structures.has(t + Vector2i(dx, dy)):
+				return true
+	return false
 
 
 func remove_cargo(g: String, qty: int) -> int:
@@ -287,6 +329,9 @@ func remove_cargo(g: String, qty: int) -> int:
 	var left := cargo_qty(g) - n
 	if left <= 0:
 		player.cargo.erase(g)
+		Perish.pack().erase(g)
+		player.get("wear", {}).erase(g)
+		_paid().erase(g)
 	else:
 		player.cargo[g] = left
 	Events.inventory_changed.emit()
@@ -309,7 +354,10 @@ func speed_mult(on_paved: bool) -> float:
 	var t := transport()
 	if t.is_empty():
 		return 1.0
-	return float(t.get("road_speed", 1.0)) if on_paved else float(t.get("offroad_speed", 1.0))
+	if on_paved:
+		return float(t.get("road_speed", 1.0))
+	# Wheels bog down off the road in the rain (Weather).
+	return float(t.get("offroad_speed", 1.0)) * (Weather.mud_mult() if t.get("wheels", false) else 1.0)
 
 
 func transports_sold_in(town_id: String) -> Array:
@@ -501,6 +549,11 @@ func camp_at(pos: Vector2, margin: float = 1.0) -> Dictionary:
 	return {}
 
 
+## Tiles of every campfire (lit or not).
+func fire_tiles() -> Array[Vector2i]:
+	return _fires
+
+
 func _index_structures() -> void:
 	_fires.clear()
 	for t in structures:
@@ -564,8 +617,12 @@ func store(t: Vector2i, g: String, qty: int) -> int:
 		n = mini(n, floori((room + 0.0001) / wt))
 	if n <= 0:
 		return 0
+	var made := Perish.made_of(Perish.pack(), g)
 	remove_cargo_silent(g, n)
 	var st: Dictionary = structures[t].storage
+	if not structures[t].has("fresh"):
+		structures[t]["fresh"] = {}
+	Perish.merge(structures[t].fresh, g, int(st.get(g, 0)), n, made)
 	st[g] = int(st.get(g, 0)) + n
 	Events.inventory_changed.emit()
 	Events.storage_changed.emit(t)
@@ -575,12 +632,14 @@ func store(t: Vector2i, g: String, qty: int) -> int:
 ## Move up to qty units of a good from a chest into cargo. Returns how many moved.
 func take(t: Vector2i, g: String, qty: int) -> int:
 	var st := storage_of(t)
-	var n := add_cargo(g, mini(qty, int(st.get(g, 0))))
+	var cf: Dictionary = structure_at(t).get("fresh", {})
+	var n := add_cargo(g, mini(qty, int(st.get(g, 0))), Perish.made_of(cf, g) if cf.has(g) else -1.0)
 	if n <= 0:
 		return 0
 	var left := int(st[g]) - n
 	if left <= 0:
 		st.erase(g)
+		cf.erase(g)
 	else:
 		st[g] = left
 	Events.storage_changed.emit(t)
@@ -613,6 +672,8 @@ func buy(town_id: String, g: String, qty: int) -> int:
 			Standing.use_reserve(town_id, g)
 		else:
 			m.apply_buy(g, 1)
+		Perish.merge(Perish.pack(), g, cargo_qty(g), 1)
+		_note_paid(g, p)
 		player.cargo[g] = cargo_qty(g) + 1
 		spent += p
 		n += 1
@@ -628,12 +689,17 @@ func buy(town_id: String, g: String, qty: int) -> int:
 
 
 ## Sell up to qty units one at a time (price falls as stock rises). Returns units sold.
-func sell(town_id: String, g: String, qty: int) -> int:
+## Perishables fetch less as they age (Perish.price). With `above_cost`, stops at the first unit
+## that would fetch less than you paid on average (the All button).
+func sell(town_id: String, g: String, qty: int, above_cost: bool = false) -> int:
 	var m: Market = markets[town_id]
+	var floor_p := paid_avg(g) if above_cost else 0.0
 	var n := 0
 	var earned := 0
 	while n < qty and cargo_qty(g) > 0:
-		var p := m.sell_price(g)
+		var p := Perish.price(g, m.sell_price(g))
+		if p + 0.0001 < floor_p:
+			break
 		player.gold = gold() + p
 		m.apply_sell(g, 1)
 		remove_cargo_silent(g, 1)
@@ -648,10 +714,78 @@ func sell(town_id: String, g: String, qty: int) -> int:
 	return n
 
 
+# --- What you paid, and trade quotes ------------------------------------------------
+# player.paid: good -> average gold paid per unit for what you carry. Only market buys set it;
+# goods you find, make or take from storage join the lot at its average. Cleared when the last
+# unit leaves your pack.
+
+func _paid() -> Dictionary:
+	if not player.has("paid"):
+		player["paid"] = {}
+	return player.paid
+
+
+## Average paid per unit of `g` in your pack, or 0 if you didn't buy any.
+func paid_avg(g: String) -> float:
+	return float(_paid().get(g, 0.0))
+
+
+func _note_paid(g: String, p: int) -> void:
+	var q := cargo_qty(g)
+	var paid := _paid()
+	paid[g] = (float(paid[g]) * q + p) / (q + 1) if paid.has(g) and q > 0 else float(p)
+
+
+## What buy(town_id, g, qty) would do, without doing it: {"n": units, "total": gold}.
+func quote_buy(town_id: String, g: String, qty: int) -> Dictionary:
+	var m: Market = markets[town_id]
+	var wt := float(Content.get_entry("goods", g).get("weight", 1.0))
+	var money := gold() + Standing.credit_left(town_id)
+	var room := free_capacity()
+	var held := Standing.reserve_left(town_id, g)
+	var s: float = m.stock.get(g, 0.0)
+	var n := 0
+	var total := 0
+	while n < qty:
+		var p := m.buy_price_at(g, s)
+		var reserved := floori(s) < 1
+		if (reserved and held < 1) or room + 0.0001 < wt or money < p:
+			break
+		money -= p
+		room -= wt
+		if reserved:
+			held -= 1
+		else:
+			s = maxf(0.0, s - 1.0)
+		total += p
+		n += 1
+	return {"n": n, "total": total}
+
+
+## What sell(town_id, g, qty, above_cost) would do, without doing it: {"n", "total"}.
+func quote_sell(town_id: String, g: String, qty: int, above_cost: bool = false) -> Dictionary:
+	var m: Market = markets[town_id]
+	var floor_p := paid_avg(g) if above_cost else 0.0
+	var s: float = m.stock.get(g, 0.0)
+	var n := 0
+	var total := 0
+	while n < mini(qty, cargo_qty(g)):
+		var p := Perish.price(g, m.sell_price_at(g, s))
+		if p + 0.0001 < floor_p:
+			break
+		s += 1.0
+		total += p
+		n += 1
+	return {"n": n, "total": total}
+
+
 func remove_cargo_silent(g: String, qty: int) -> void:
 	var left := cargo_qty(g) - qty
 	if left <= 0:
 		player.cargo.erase(g)
+		Perish.pack().erase(g)
+		player.get("wear", {}).erase(g)
+		_paid().erase(g)
 	else:
 		player.cargo[g] = left
 
@@ -747,12 +881,14 @@ func to_save() -> Dictionary:
 		"stats": stats.duplicate(),
 		"structures": structures.values().map(func(x): return x.duplicate(true)),
 		"market_events": market_events.to_save(),
-		"mined": world.removed.keys().map(func(t): return [t.x, t.y]),
+		"mined": world.removed.keys().map(func(t): return [t.x, t.y, float(world.removed[t]) if float(world.removed[t]) != INF else -1.0]),
 		"regrowing": world.regrowing.keys().map(func(t): return [t.x, t.y, world.regrowing[t]]),
 		"ground": ground.values().map(func(x): return x.duplicate()),
 		"growth": growth.duplicate(true),
 		"plots": plots.duplicate(true),
 		"traders": traders.duplicate(true),
+		"sites": sites.duplicate(true),
+		"explored": Fog.to_save(),
 	}
 
 
@@ -767,8 +903,9 @@ func from_save(d: Dictionary) -> void:
 	for tid in growth.keys():
 		if not world.town_by_id.has(tid):
 			growth.erase(tid)
-	for m in d.get("mined", []):
-		world.removed[Vector2i(int(m[0]), int(m[1]))] = true
+	for m in d.get("mined", []):  # [x, y, hour it grows back (-1: never)]
+		var back := float(m[2]) if m.size() > 2 else 0.0
+		world.removed[Vector2i(int(m[0]), int(m[1]))] = INF if back < 0.0 else back
 	for r in d.get("regrowing", []):
 		world.regrowing[Vector2i(int(r[0]), int(r[1]))] = float(r[2])
 	world.clear_prop_cache()
@@ -777,6 +914,8 @@ func from_save(d: Dictionary) -> void:
 	for e in d.get("ground", []):
 		if typeof(e) == TYPE_DICTIONARY and Content.has("goods", str(e.get("good", ""))) and int(e.get("qty", 0)) > 0:
 			ground[_next_ground_id] = {"good": str(e.good), "qty": int(e.qty), "x": float(e.x), "y": float(e.y), "t": float(e.get("t", 0.0))}
+			if e.has("made"):
+				ground[_next_ground_id].made = float(e.made)
 			_next_ground_id += 1
 	Mining.reset()
 	Pedlars.reset()
@@ -791,6 +930,14 @@ func from_save(d: Dictionary) -> void:
 		if Content.has("goods", g):
 			cg[g] = int(player.cargo[g])
 	player.cargo = cg
+	var fr := {}
+	var old_fresh: Dictionary = player.get("fresh", {})
+	for g in old_fresh:
+		if cg.has(g) and Perish.is_perishable(g):
+			fr[g] = float(old_fresh[g])
+	player.fresh = fr
+	if typeof(player.get("maps", null)) != TYPE_DICTIONARY:
+		player.maps = {}
 	player.gold = int(player.get("gold", 0))
 	if not Content.has("transports", str(player.get("transport", ""))):
 		player.transport = ""
@@ -812,13 +959,34 @@ func from_save(d: Dictionary) -> void:
 				if Content.has("goods", g):
 					st[g] = int(e.storage[g])
 			s.storage = st
+			var sf := {}
+			var ef: Dictionary = e.get("fresh", {})
+			for g in ef:
+				if st.has(g):
+					sf[g] = float(ef[g])
+			s.fresh = sf
 		if Content.get_entry("structures", s.id).has("workshop"):
 			s.workshop = Workshops.load_state(e.get("workshop", {}))
 		structures[t] = s
 	_index_structures()
 	plots = Workshops.load_plots(d.get("plots", {}))
+	sites = {}
+	var sd: Dictionary = d.get("sites", {})
+	for sid in sd:
+		if world.site_by_id.has(str(sid)) and typeof(sd[sid]) == TYPE_DICTIONARY:
+			sites[str(sid)] = sd[sid]
 	traders = TradingHouse.load_traders(d.get("traders", []))
 	quests = QuestSystem.new()
 	quests.from_save(d.get("quests", {}))
 	market_events = MarketEvents.new()
 	market_events.from_save(d.get("market_events", {}))
+	Smugglers.reset()
+	Fog.from_save(str(d.get("explored", "")))
+	if Fog.explored_count() == 0:  # a save from before map fog: reveal round the towns you know
+		var r := Content.cfg_f("fog.migrate_radius_tiles", 160.0)
+		for tid in visited:
+			if world.town_by_id.has(tid):
+				Fog.reveal(world.town_position(tid), r)
+		var pp: Array = player.get("pos", [])
+		if pp.size() == 2:
+			Fog.reveal(Vector2(float(pp[0]), float(pp[1])), r)

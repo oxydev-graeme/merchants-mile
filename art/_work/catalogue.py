@@ -6,7 +6,7 @@ sys.dont_write_bytecode = True
 from atelier import *
 from PIL import ImageFont
 import terrain, travellers, settlement, goods, transports, camp, items, foraging
-import round7_people, round7_props, round7_town
+import round7_people, round7_props, round7_town, round10, round11, round12
 
 PACK_SLOT = '#2a303c'
 
@@ -64,6 +64,64 @@ def foraging_sample(ground):
     return im
 
 
+def workshop_sample():
+    im = blank(160, 64)
+    with Image.open(ROOT/'tiles/forest_floor.png') as floor:
+        tile_patch(im, floor, (
+            (0,2,1,3,2,1,0,3,2,0), (3,1,0,2,3,1,2,1,0,3),
+            (2,0,3,1,0,2,1,0,3,1), (0,3,1,2,1,3,0,2,1,2),
+        ))
+    for name, x, base in (
+        ('tent', 15, 24), ('forge', 51, 28), ('loom', 88, 26), ('smokehouse', 127, 29),
+        ('chest', 26, 44), ('campfire', 65, 48), ('brewery', 114, 53),
+        ('player', 38, 60), ('pedlar', 142, 45), ('hired_trader', 151, 58),
+    ):
+        with Image.open(ROOT/'sprites'/f'{name}.png') as sprite:
+            im.alpha_composite(sprite, (x-sprite.width//2, base-sprite.height))
+    with Image.open(ROOT/'icons/smoked_fish.png') as pickup:
+        im.alpha_composite(pickup.resize((12,12), Image.Resampling.NEAREST), (88,42))
+    return im
+
+
+def wild_sample(ground, objects, sprites, pickups):
+    im = blank(192, 64)
+    with Image.open(ROOT/'tiles'/f'{ground}.png') as floor:
+        tile_patch(im, floor, (
+            (0,2,1,3,2,1,0,3,2,0,1,3), (3,1,0,2,3,1,2,1,0,3,2,0),
+            (2,0,3,1,0,2,1,0,3,1,3,2), (0,3,1,2,1,3,0,2,1,2,0,1),
+        ))
+    for name, variant, x, y in objects:
+        with Image.open(ROOT/'tiles'/f'{name}.png') as strip:
+            left = 16 * variant
+            im.alpha_composite(strip.crop((left, 0, left+16, 16)), (x, y))
+    for name, x, base in sprites:
+        with Image.open(ROOT/'sprites'/f'{name}.png') as sprite:
+            im.alpha_composite(sprite, (x - sprite.width//2, base - sprite.height))
+    for name, x, y in pickups:
+        with Image.open(ROOT/'icons'/f'{name}.png') as icon:
+            im.alpha_composite(icon.resize((12, 12), Image.Resampling.NEAREST), (x, y))
+    return im
+
+
+def town_services_sample():
+    im = blank(400, 80)
+    with (Image.open(ROOT/'tiles/grass.png') as grass,
+          Image.open(ROOT/'tiles/street.png') as street,
+          Image.open(ROOT/'tiles/town_floor.png') as square):
+        for row, strip in enumerate((grass, grass, grass, street, square)):
+            variants = tuple((x + x//4 + row*3) % 4 for x in range(25))
+            tile_patch(im, strip, (variants,), (0, row*16))
+    for name, x, base in (
+        ('house', 19, 47), ('smithy', 60, 47), ('inn', 109, 48),
+        ('stable', 160, 48), ('tavern', 215, 48), ('trading_house', 267, 47),
+        ('workshop_hall', 308, 47), ('market_stall', 347, 52), ('notice_board', 382, 53),
+        ('lamp_post', 95, 65), ('player', 177, 74), ('well', 221, 71),
+    ):
+        with Image.open(ROOT/'sprites'/f'{name}.png') as sprite:
+            im.alpha_composite(sprite, (x-sprite.width//2, base-sprite.height))
+    return im
+
+
 def palette():
     swatch=blank(len(PIGMENTS),1)
     for x,(k,_,_) in enumerate(PIGMENTS):
@@ -76,13 +134,17 @@ def palette():
 def sheet():
     W=1264
     walk_panel_height = 654
-    pack = json.loads((ROOT.parent/'data/goods.json').read_text(encoding='utf-8'))['goods']
+    goods_data = json.loads((ROOT.parent/'data/goods.json').read_text(encoding='utf-8'))['goods']
+    pack = [good for good in goods_data if (ROOT/'items'/f"{good['id']}.png").is_file()]
     pack.sort(key=lambda good: good['id'] in ('pickaxe', 'axe'))
     pack_panel_height = 86 + 166 * ((len(pack) + 3) // 4)
     round7_panel_height = 1430
     catalogue_height = 2224 + walk_panel_height + pack_panel_height
     foraging_y = catalogue_height + round7_panel_height
-    im=blank(W,foraging_y+299,'W')
+    workshops_y = foraging_y + 299
+    wild_y = workshops_y + 397
+    services_y = wild_y + 690
+    im=blank(W,services_y+664,'W')
     pen=ImageDraw.Draw(im)
     pen.fontmode='1'
     font_dir = Path(os.environ.get('FRONTIER_ART_FONT_DIR', '/usr/share/fonts/truetype/dejavu'))
@@ -96,6 +158,7 @@ def sheet():
     heading=font('DejaVuSerif',25)
     mono=font('DejaVuSansMono',14)
     small=font('DejaVuSansMono',12)
+    trade_label=font('DejaVuSansMono',10)
     def txt(x,y,s,f=mono,c='K',anchor='lt'):
         pen.text((x,y),s,font=f,fill=PAL[c],anchor=anchor)
     def section(y,title,caption):
@@ -135,12 +198,13 @@ def sheet():
         display('sprites',name,center,847,True,True)
         txt(center,862,name,small,'D','mt')
         xx+=width
-    section(903,'Trade goods',f'{len(pack)} ICONS   /   16 × 16')
-    for i,good in enumerate(pack):
+    trade_goods = [good for good in pack if good['id'] not in (*round11.CARGO, *round12.CARGO)]
+    section(903,'Trade goods',f'{len(trade_goods)} ICONS   /   16 × 16')
+    for i,good in enumerate(trade_goods):
         name=good['id']
-        x=28+((2*i+1)*(W-56))//(2*len(pack))
+        x=28+((2*i+1)*(W-56))//(2*len(trade_goods))
         display('icons',name,x,1020,True,True)
-        txt(x,1035,name,small,'D','mt')
+        txt(x,1035,name,trade_label,'D','mt')
     section(1080,'Creatures','STANDING POSE   /   WALK CYCLES FACING DOWN · LEFT · RIGHT · UP')
     for i,name in enumerate(n for n in travellers.ACTORS if n != 'player'):
         x=29+i*243
@@ -285,6 +349,88 @@ def sheet():
         sample = foraging_sample(ground).resize((432,192), Image.Resampling.NEAREST)
         im.alpha_composite(sample,(x,foraging_y+66))
         txt(x,foraging_y+267,label,small,'D')
+
+    section(workshops_y+12,'Workshops and hired traders','SPRITES AT 4×   /   CAMP AT 3×')
+    for i, name in enumerate(round10.WORKSHOPS):
+        x = 28 + 124*i
+        rect(im,(x,workshops_y+66,x+119,workshops_y+150),'I')
+        display('sprites',name,x+60,workshops_y+146,center=True,bottom=True)
+        txt(x+60,workshops_y+159,name,small,'D','mt')
+    sample = workshop_sample().resize((480,192), Image.Resampling.NEAREST)
+    im.alpha_composite(sample,(28,workshops_y+183))
+
+    rect(im,(542,workshops_y+66,829,workshops_y+341),'I')
+    display('sprites','hired_trader',558,workshops_y+75)
+    display('sprites','pedlar',558,workshops_y+161)
+    display('sprites','hired_trader_walk',621,workshops_y+75)
+    for row, direction in enumerate(('Down','Left','Right','Up')):
+        txt(777,workshops_y+101+64*row,direction,small,'D')
+    txt(582,workshops_y+143,'Hired',small,'D','mt')
+    txt(582,workshops_y+229,'Pedlar',small,'D','mt')
+    txt(693,workshops_y+350,'Left foot · Standing · Right foot',small,'D','mt')
+
+    for row, name in enumerate(('fish', 'smoked_fish')):
+        y = workshops_y + 66 + row * 155
+        pen.rectangle((857,y,1235,y+137),fill=PACK_SLOT)
+        display('items',name,878,y+5)
+        display('icons',name,1031,y+37)
+        txt(1117,y+61,name.replace('_',' ').capitalize(),mono,'W')
+
+    section(wild_y+12, 'Wild finds and wayside landmarks', 'ROUND 11   /   SPRITES AT 4×')
+    for i, name in enumerate(('herb_patch', 'herb_patch_bare', 'glowcap', 'glowcap_bare', 'gem_rock')):
+        x, y = 28 + (i//2)*408, wild_y + 65 + (i%2)*91
+        rect(im, (x, y, x+255, y+63), 'h')
+        display('tiles', name, x, y)
+        txt(x, y+69, name, small, 'D')
+    for i, name in enumerate(('apothecary', 'ruin', 'shrine', 'wreck', 'wreck_searched',
+                              'abandoned_camp', 'abandoned_camp_searched')):
+        x, y = 28 + i*173, wild_y+251
+        rect(im, (x, y, x+164, y+150), 'I')
+        display('sprites', name, x+82, y+148, center=True, bottom=True)
+        txt(x+82, y+158, name, trade_label, 'D', 'mt')
+    hills = wild_sample('hills', (
+        ('rock', 2, 27, 19), ('tall_grass', 1, 3, 43), ('herb_patch', 2, 15, 34),
+        ('flowers', 2, 58, 15), ('herb_patch_bare', 2, 48, 42),
+        ('gem_rock', 1, 73, 37), ('rock', 3, 166, 10),
+    ), (
+        ('house', 26, 33), ('apothecary', 54, 30), ('ruin', 98, 40),
+        ('wreck', 133, 43), ('player', 109, 56), ('wreck_searched', 167, 55),
+    ), (('herbs', 62, 48), ('gems', 92, 51)))
+    woods = wild_sample('forest_floor', (
+        ('glowcap', 0, 4, 33), ('glowcap_bare', 0, 36, 44),
+        ('berry_bush', 1, 90, 13), ('glowcap', 3, 110, 39), ('tall_grass', 2, 174, 45),
+    ), (
+        ('tent', 23, 26), ('abandoned_camp', 63, 28), ('shrine', 94, 39),
+        ('abandoned_camp_searched', 142, 31), ('forge', 169, 24),
+        ('brewery', 152, 60), ('smokehouse', 177, 43), ('player', 70, 56),
+    ), (('glowcap', 22, 51),))
+    for x, sample, label in (
+        (28, hills, 'Hills · terrain and landmarks at 3×'),
+        (660, woods, 'Forest floor · camps and pickups at 3×'),
+    ):
+        im.alpha_composite(sample.resize((576, 192), Image.Resampling.NEAREST), (x, wild_y+448))
+        txt(x, wild_y+650, label, small, 'D')
+
+    section(services_y+12, 'Town services', 'ROUND 12   /   SPRITES AT 4×   /   STREET AT 3×')
+    for i, name in enumerate(round12.BUILDINGS):
+        x, y = 28 + i*304, services_y+64
+        rect(im, (x,y,x+287,y+166), 'I')
+        display('sprites', name, x+144, y+164, center=True, bottom=True)
+        txt(x+144,y+176,name,small,'D','mt')
+    street = town_services_sample().resize((1200,240), Image.Resampling.NEAREST)
+    im.alpha_composite(street, (28,services_y+264))
+
+    section(services_y+529, 'Iron and steel', 'PACK SPRITES AT 2×   /   ICONS AT 3×')
+    for i, name in enumerate(('axe', 'steel_axe', 'pickaxe', 'steel_pickaxe', 'sword', 'steel_sword')):
+        x, y = 28 + (i//2)*408 + (i%2)*198, services_y+574
+        pen.rectangle((x,y,x+193,y+63),fill=PACK_SLOT)
+        for folder, offset, scale in (('items', 24, 2), ('icons', 119, 3)):
+            with Image.open(ROOT/folder/f'{name}.png') as gear:
+                size = gear.width*scale
+                im.alpha_composite(gear.resize((size,size), Image.Resampling.NEAREST),
+                                   (x+offset,y+(64-size)//2))
+        label = 'Iron sword' if name == 'sword' else name.replace('_',' ').capitalize()
+        txt(x+97,y+70,label,small,'D','mt')
     return im
 
 if __name__=='__main__':
@@ -299,5 +445,8 @@ if __name__=='__main__':
     round7_town.build()
     round7_people.build()
     foraging.build()
+    round10.build()
+    round11.build()
+    round12.build()
     palette()
     save(sheet(),'','contact_sheet')

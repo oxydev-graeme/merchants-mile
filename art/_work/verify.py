@@ -13,25 +13,45 @@ icons = spec.split('## Item icons:')[1].split('## Item sprites:')[0]
 prop_section = spec.split('## Big props (round 7)')[1].split('## Town additions')[0]
 town_section = spec.split('## Town additions (round 7)')[1].split('## Tiles (round 7)')[0]
 new_tiles = spec.split('## Tiles (round 7)')[1].split('## Item (round 7)')[0]
-foraging_section = spec.split('## Round 9: foraging')[1]
+foraging_section = spec.split('## Round 9: foraging')[1].split('## Round 10:')[0]
+workshop_section = spec.split('## Round 10: workshops')[1].split('## Round 11:')[0]
+wild_section = spec.split('## Round 11:')[1].split('## Round 12:')[0]
+services_section = spec.split('## Round 12:')[1].split('\n## ')[0]
 foraging_objects = re.findall(r'^\| (\w+) \| OBJECT',foraging_section,re.M)
+wild_objects = re.findall(r'^\| (\w+) \|',wild_section.split('Goods (')[0],re.M)[1:]
+wild_goods = re.findall(r'`(\w+)` \(',wild_section.split('Goods (')[1].split('Sprites (')[0])
 new_items = re.findall(r'^`(\w+)`:', spec.split('## Item (round 7)')[1], re.M)
 sprite_sizes = {name:(int(w), int(h)) for name,w,h in
                 re.findall(r'^\| (\w+) \| (\d+)x(\d+) \|',sprites+town_section,re.M)}
+workshop_sizes = {name:(int(w), int(h)) for name,w,h in
+                  re.findall(r'^\| (\w+) \| (\d+)x(\d+) \|',workshop_section,re.M)}
+wild_sizes = {name:(int(w), int(h)) for name,w,h in
+              re.findall(r'^\| (\w+) \| (\d+)x(\d+) \|',wild_section,re.M)}
+service_sizes = {name:(int(w), int(h)) for name,w,h in
+                 re.findall(r'^\| (\w+) \| (\d+)x(\d+) \|',services_section,re.M)}
+service_goods = re.findall(r'`(\w+)`', services_section.split('Goods (', 1)[1])
+sprite_sizes.update(workshop_sizes)
+sprite_sizes.update(wild_sizes)
+sprite_sizes.update(service_sizes)
+trader_name, trader_width, trader_height = re.search(
+    r'^`(hired_trader)` \((\d+)x(\d+),',workshop_section,re.M).groups()
+sprite_sizes[trader_name] = (int(trader_width), int(trader_height))
 prop_strips = {name:(int(w), int(h), int(n)) for name,w,h,n in
                re.findall(r'^\| (\w+) \| (\d+)x(\d+) \| (\d+) \(', prop_section, re.M)}
 tile_names = re.findall(r'^\| (\w+) \|',tiles,re.M)[1:]
 tile_names += re.findall(r'^\| (\w+) \| GROUND:',new_tiles,re.M)
-tile_names.extend(foraging_objects)
+tile_names.extend(foraging_objects + wild_objects)
 object_names = set(re.findall(r'^\| (\w+) \| OBJECT:',tiles,re.M))
-object_names.update(foraging_objects)
+object_names.update(foraging_objects + wild_objects)
 icon_names = re.search(r'^([a-z_]+(?:, [a-z_]+)+)\.$',icons,re.M)[1].split(', ')
-icon_names.extend(new_items)
+icon_names.extend(new_items + wild_goods + service_goods)
 items = json.loads((ROOT.parent/'data/goods.json').read_text(encoding='utf-8'))['goods']
-item_names = sorted(good['id'] for good in items)
+good_ids = {good['id'] for good in items}
+# The spec assigns artwork in rounds. Other goods can use the game's fallback.
+item_names = sorted(icon_names)
 tile_size = tuple(map(int,re.search(r'Size \*\*(\d+)x(\d+)\*\*',tiles).groups()))
 transport_names = ['pack_mule', 'camel', 'hand_cart', 'ox_wagon']
-people_names = ['villager_a', 'villager_b', 'villager_c', 'pedlar']
+people_names = ['villager_a', 'villager_b', 'villager_c', 'pedlar', trader_name]
 walk_names = 'player wolf ghoul night_hound bog_lurker sand_scorpion'.split() + transport_names + people_names
 expected = {f'tiles/{n}.png':tile_size for n in tile_names}
 expected.update({f'sprites/{n}.png':s for n,s in sprite_sizes.items()})
@@ -42,9 +62,10 @@ expected.update({f'sprites/{n}_walk.png':(sprite_sizes[n][0]*walk_columns[n],spr
 expected.update({f'icons/{n}.png':(16,16) for n in icon_names})
 expected.update({f'items/{n}.png':(32,32) for n in item_names})
 numbers = (len(tile_names), len(sprite_sizes), len(prop_strips), len(walk_names), len(icon_names))
-assert numbers == (21,35,4,14,19), f'Unexpected inventory: {numbers}'
-assert len(object_names)==7, 'Expected seven object tiles in contract'
-assert sorted(item_names) == sorted(icon_names), 'Pack and trade item IDs differ'
+assert numbers == (26,51,4,15,28), f'Unexpected inventory: {numbers}'
+assert len(object_names)==12, 'Expected twelve object tiles in contract'
+assert set(item_names) <= good_ids, 'Artwork item IDs are missing from goods.json'
+centered_sprites = workshop_sizes.keys() | wild_sizes.keys() | service_sizes.keys()
 palette_doc = (ROOT/'PALETTE.md').read_text(encoding='utf-8')
 swatches = [tuple(bytes.fromhex(rgb)) for rgb in re.findall(r'`#([A-Fa-f0-9]{6})`',palette_doc)]
 errors=[]
@@ -131,6 +152,35 @@ def perimeter(tile):
                  if x in (0,width-1) or y in (0,height-1))
 
 
+def check_wild_states():
+    for name in ('herb_patch', 'glowcap'):
+        full = ROOT/'tiles'/f'{name}.png'
+        bare = ROOT/'tiles'/f'{name}_bare.png'
+        if not full.is_file() or not bare.is_file():
+            continue
+        with Image.open(full) as grown, Image.open(bare) as picked:
+            for i in range(4):
+                box = (16*i, 0, 16*(i+1), 16)
+                grown_alpha = grown.crop(box).getchannel('A')
+                picked_alpha = picked.crop(box).getchannel('A')
+                footprint = (0, 13, 16, 16)
+                check(grown_alpha.crop(footprint).tobytes() == picked_alpha.crop(footprint).tobytes(),
+                      f'{name} variant {i+1} shifted its contact footprint')
+                check(grown_alpha.getbbox() and picked_alpha.getbbox() and
+                      picked_alpha.getbbox()[1] > grown_alpha.getbbox()[1],
+                      f'{name} variant {i+1} must be shorter after gathering')
+    for name in ('wreck', 'abandoned_camp'):
+        before = ROOT/'sprites'/f'{name}.png'
+        after = ROOT/'sprites'/f'{name}_searched.png'
+        if not before.is_file() or not after.is_file():
+            continue
+        with Image.open(before) as stocked, Image.open(after) as searched:
+            upper = (0, 0, stocked.width, 8)
+            check(stocked.crop(upper).tobytes() == searched.crop(upper).tobytes(),
+                  f'{name} changed its upper structure after searching')
+            check(stocked.tobytes() != searched.tobytes(), f'{name} has identical search states')
+
+
 print(f'{"File":<34} {"Required":>13} {"Actual":>12}  Result')
 print('-'*67)
 palette=Image.open(ROOT/'palette.png')
@@ -175,6 +225,9 @@ for path,size in expected.items():
                     fruiting_shapes = shapes
                 else:
                     check(shapes == fruiting_shapes, path+' must match the fruiting silhouettes in order')
+            if Path(path).stem in wild_objects:
+                shapes = {frame.getchannel('A').tobytes() for frame in frames}
+                check(len(shapes) == 4, path+' needs four distinct silhouettes')
             check(len({f.tobytes() for f in frames})==4,path+' contains repeated variants')
         else:
             check(alphas=={0,255},path+' needs binary transparency')
@@ -214,6 +267,10 @@ for path,size in expected.items():
             else:
                 bounds = rgba.getchannel('A').getbbox()
                 check(bounds and bounds[3]==im.height,path+' floats')
+                if Path(path).stem in centered_sprites:
+                    center = im.width // 2
+                    base = rgba.getchannel('A').crop((center-1, im.height-1, center+1, im.height))
+                    check(base.getbbox(),path+' needs a bottom-centre anchor')
             if Path(path).stem in ('palisade', 'stone_wall') and im.size == size:
                 check_wall(im, path)
         in_pack = path.startswith(('items/', 'icons/'))
@@ -230,6 +287,18 @@ report('contact_sheet.png','4× artwork',dims(board.size),start)
 for folder in ('tiles','sprites','icons','items'):
     paths={p.relative_to(ROOT).as_posix() for p in (ROOT/folder).glob('*.png')}
     check(paths=={p for p in expected if p.startswith(folder+'/')},folder+' inventory differs')
+check_wild_states()
+for folder in ('icons', 'items'):
+    for tool in ('axe', 'pickaxe'):
+        iron_path = ROOT/folder/f'{tool}.png'
+        steel_path = ROOT/folder/f'steel_{tool}.png'
+        if iron_path.is_file() and steel_path.is_file():
+            with Image.open(iron_path) as iron, Image.open(steel_path) as steel:
+                check(iron.size == steel.size and
+                      iron.getchannel('A').tobytes() == steel.getchannel('A').tobytes(),
+                      f'{folder}/steel_{tool}.png changed the iron tool silhouette')
+                check(iron.tobytes() != steel.tobytes(),
+                      f'{folder}/steel_{tool}.png duplicates the iron tool')
 if errors:
     raise SystemExit('\n'.join(errors))
 print(f'\nVerified {len(expected)} game PNGs, palette order, all 4× placements, and both 3×2 walls.')

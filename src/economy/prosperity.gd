@@ -94,7 +94,7 @@ static func daily_need(town_id: String) -> float:
 	var need := 0.0
 	for g in m.goods():
 		if m.is_consumer(g):
-			need += m.consumption_now(g) * float(Content.get_entry("goods", g).get("base_price", 1))
+			need += m.consumption_now(g) / m.depth * float(Content.get_entry("goods", g).get("base_price", 1))  # per depth: a deeper market doesn't need more hauling to thrive
 	return maxf(1.0, need)
 
 

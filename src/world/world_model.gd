@@ -18,9 +18,14 @@ var towns: Array = []           ## Array of town Dictionaries, see WorldGen._pla
 var town_by_id: Dictionary = {}
 var roads: Array = []           ## {a, b, cells: Array[Vector2i] (chunks), points: Array[Vector2i] (tiles)}
 var rivers: Array = []          ## {cells: Array[Vector2i] (chunks), lake: bool, points: Array[Vector2] (tiles)}
+var sites: Array = []           ## places of interest, {id, type, tile} (see Sites)
+var site_by_id: Dictionary = {}
 var river_chunks: Dictionary = {}  ## chunk -> true where a river runs (towns keep clear)
+var bridges: Array = []        ## road bridges, {mid, from, to, vertical} (tiles); each has a toll (Tolls)
+var bridge_tiles: Dictionary = {}  ## deck tile Vector2i -> index into bridges
+var fords: Array = []          ## Vector2i: the middle of each ford, a slow toll-free crossing (Tolls)
 var overrides: Dictionary = {}  ## chunk Vector2i -> {tile Vector2i -> tile index} (roads, plazas)
-var removed: Dictionary = {}    ## tile Vector2i -> true: rocks and props the player has mined away (saved)
+var removed: Dictionary = {}    ## tile Vector2i -> game hour it grows back (INF: never): trees felled, rocks mined (saved)
 var regrowing: Dictionary = {}  ## tile Vector2i -> GameClock hour it fruits again: a picked bush shows its "bare" tile (saved)
 var _bare_of: Dictionary = {}   ## tile index -> its "bare" tile index (from the mine block), filled lazily
 
@@ -298,6 +303,38 @@ func is_paved(t: Vector2i) -> bool:
 		return false
 	var id := str(Content.entry_at("tiles", tile_at(t.x, t.y)).get("id", ""))
 	return id == "road" or id == "bridge" or id == "bridge_ew" or id == "town_floor" or id == "street"
+
+
+## True if paved ground lies within `margin` px of world point `pos`. Movement uses this, not
+## is_paved, so road speed reaches a little past the drawn edge: brushing the side of a road,
+## or cutting the corners of a diagonal one (a staircase of tiles), doesn't slow you down.
+func is_paved_near(pos: Vector2, margin: float) -> bool:
+	if is_paved(tile_of(pos)):
+		return true
+	if margin <= 0.0:
+		return false
+	for i in 8:
+		if is_paved(tile_of(pos + Vector2.RIGHT.rotated(i * PI / 4.0) * margin)):
+			return true
+	return false
+
+
+## Index of the road bridge whose deck covers tile `t`, or -1.
+func bridge_at(t: Vector2i) -> int:
+	var i := int(bridge_tiles.get(t, -1))
+	if i < 0:
+		return -1
+	var id := str(Content.entry_at("tiles", tile_at(t.x, t.y)).get("id", ""))
+	return i if id == "bridge" or id == "bridge_ew" else -1
+
+
+## Walking speed on the ground at `t` (tiles.json "speed"; fords are slow), and the extra
+## factor for wheels ("wheels_speed").
+func ground_speed(t: Vector2i, wheels: bool = false) -> float:
+	if not is_override(t):
+		return 1.0
+	var e := Content.entry_at("tiles", tile_at(t.x, t.y))
+	return float(e.get("speed", 1.0)) * (float(e.get("wheels_speed", 1.0)) if wheels else 1.0)
 
 
 func is_override(t: Vector2i) -> bool:

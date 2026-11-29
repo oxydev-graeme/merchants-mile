@@ -6,19 +6,19 @@
     { "id": "mountains",  "name": "Mountains",  "tile": "mountain",     "rule": { "elev_min": 0.55 },
       "props": [ { "id": "crag", "density": 0.45, "clump": 0.6 } ] },
     { "id": "hills",      "name": "Hills",      "tile": "hills",        "rule": { "elev_min": 0.38 }, "danger": 1.2, "road_cost": 2.5,
-      "scatter": [ { "tile": "rock", "density": 0.16, "clump": 1.0 }, { "tile": "tall_grass", "density": 0.05, "clump": 0.5 } ],
+      "scatter": [ { "tile": "rock", "density": 0.16, "clump": 1.0 }, { "tile": "tall_grass", "density": 0.05, "clump": 0.5 }, { "tile": "gem_rock", "density": 0.003 }, { "tile": "herb_patch", "density": 0.004, "clump": 0.6 } ],
       "props": [ { "id": "boulder", "density": 0.4, "clump": 1.0 }, { "id": "pine", "density": 0.2, "clump": 0.8 } ] },
     { "id": "desert",     "name": "Desert",     "tile": "desert_sand",  "rule": { "moist_max": -0.28 }, "danger": 1.0, "road_cost": 1.5,
       "scatter": [ { "tile": "cactus", "density": 0.02 }, { "tile": "rock", "density": 0.03, "clump": 1.0 } ],
       "props": [ { "id": "boulder", "density": 0.06, "clump": 1.0 } ] },
     { "id": "swamp",      "name": "Swamp",      "tile": "swamp",        "rule": { "moist_min": 0.32, "elev_max": 0.12 }, "danger": 1.5, "road_cost": 3.0,
-      "scatter": [ { "tile": "bog_water", "density": 0.15 }, { "tile": "tree", "density": 0.03 } ],
+      "scatter": [ { "tile": "bog_water", "density": 0.15 }, { "tile": "tree", "density": 0.03 }, { "tile": "glowcap", "density": 0.012, "clump": 0.8 }, { "tile": "herb_patch", "density": 0.005, "clump": 0.6 } ],
       "props": [ { "id": "tree_large", "density": 0.2, "clump": 0.8 } ] },
     { "id": "forest",     "name": "Forest",     "tile": "forest_floor", "rule": { "moist_min": 0.05 }, "danger": 1.3, "road_cost": 1.6,
-      "scatter": [ { "tile": "tree", "density": 0.06, "clump": 0.8 }, { "tile": "tall_grass", "density": 0.06 }, { "tile": "berry_bush", "density": 0.012, "clump": 0.7 } ],
+      "scatter": [ { "tile": "tree", "density": 0.06, "clump": 0.8 }, { "tile": "tall_grass", "density": 0.06 }, { "tile": "berry_bush", "density": 0.012, "clump": 0.7 }, { "tile": "herb_patch", "density": 0.007, "clump": 0.7 }, { "tile": "glowcap", "density": 0.003, "clump": 0.9 } ],
       "props": [ { "id": "tree_large", "density": 0.75, "clump": 0.5 }, { "id": "pine", "density": 0.6, "clump": 0.6 } ] },
     { "id": "grassland",  "name": "Grassland",  "tile": "grass",        "rule": {}, "danger": 0.8, "road_cost": 1.0,
-      "scatter": [ { "tile": "tall_grass", "density": 0.12, "clump": 0.5 }, { "tile": "flowers", "density": 0.03, "clump": 0.8 }, { "tile": "rock", "density": 0.012, "clump": 1.0 }, { "tile": "berry_bush", "density": 0.008, "clump": 0.8 } ],
+      "scatter": [ { "tile": "tall_grass", "density": 0.12, "clump": 0.5 }, { "tile": "flowers", "density": 0.03, "clump": 0.8 }, { "tile": "rock", "density": 0.012, "clump": 1.0 }, { "tile": "berry_bush", "density": 0.008, "clump": 0.8 }, { "tile": "herb_patch", "density": 0.004, "clump": 0.8 } ],
       "props": [ { "id": "tree_large", "density": 0.14, "clump": 1.0 }, { "id": "boulder", "density": 0.02, "clump": 1.0 } ] }
   ]
 }

@@ -233,8 +233,12 @@ func _show_detail() -> void:
 	_detail_name.text = str(def.get("name", _selected))
 	_detail_stats.text = "%d carried · weight %s each · %s total" % [qty, _fmt(wt), _fmt(wt * qty)]
 	_detail_desc.text = str(def.get("desc", ""))
+	if Perish.is_perishable(_selected):
+		_detail_desc.text += "\n\n" + Perish.status(_selected)
 	if def.get("quest_item", false):
 		_detail_price.text = "Deliver it for your courier job (see the journal, J)."
+	elif def.get("contraband", false):
+		_detail_price.text = "Contraband: sell it under the counter in a tavern. Toll keepers seize it."
 	else:
 		var best := GameState.best_known_sell(_selected)
 		_detail_price.text = "Best price you know: %d gold each in %s (day %d)." % [int(best.price), GameState.town_name(str(best.town_id)), int(best.day)] if not best.is_empty() \

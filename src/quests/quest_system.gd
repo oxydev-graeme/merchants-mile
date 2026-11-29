@@ -85,7 +85,7 @@ func _generate_offers(town_id: String, day: int) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([GameState.world.world_seed, town_id, day])
 	var want := Content.cfg_i("quests.offers_per_town", 2) + Prosperity.grown(town_id)  # bigger towns post more
-	var ids: Array = _templates.keys()
+	var ids: Array = _templates.keys().filter(func(id): return _templates[id].def.get("board", true) and float(_templates[id].def.get("weight", 1.0)) > 0.0)
 	var total := 0.0
 	for id in ids:
 		total += float(_templates[id].def.get("weight", 1.0))
@@ -149,8 +149,10 @@ func can_turn_in(q: Dictionary, town_id: String) -> bool:
 	return t != null and t.can_complete(q, town_id)
 
 
-func turn_in(q: Dictionary, town_id: String) -> bool:
-	if not can_turn_in(q, town_id):
+## `handed` skips the template's check: the caller has already made sure (an errand handed to
+## the right person: Errands).
+func turn_in(q: Dictionary, town_id: String, handed: bool = false) -> bool:
+	if not handed and not can_turn_in(q, town_id):
 		return false
 	template(str(q.template)).complete(q)
 	active.erase(q)

@@ -28,14 +28,28 @@ const HELP := [
 	"grow <band>                    set the nearest town's size band (1 village .. 4 great city)",
 	"prosper <points>               set the nearest town's prosperity (it changes size next morning)",
 	"find trader                    teleport to your nearest hired trader",
+	"find ruin|shrine|wreck|abandoned_camp   teleport to the nearest such place",
+	"find herb_patch|glowcap|gem_rock|berry_bush   teleport beside the nearest one",
+	"weather <clear|overcast|rain|storm|fog|auto>   set the sky (auto follows the seed)",
+	"bounty                         take a bounty from the nearest town; prints the lair",
+	"find lair                      teleport near your first open bounty's lair",
 	"hire                           hire a trader here (free, standing waived): buy what it makes, sell next door",
+	"find ford|toll                 teleport to the nearest ford, or onto the road just before the nearest toll bridge",
+	"toll                           what the bridges and the nearest town's gate would charge you now",
+	"smuggler                       light a campfire beside you, make it night, and bring a smuggler to it",
+	"age <good> <days>              age the perishable goods in your pack (fish, berries)",
+	"fog [clear]                    how much of the map you've explored; clear hides it all again",
+	"errand                         take an errand from someone in the nearest town (finds one)",
+	"danger                         the country's danger level here",
 	"clear                          clear this log",
 ]
-const MAX_LINES := 14
+const MAX_LINES := 400  ## kept in the scrollback; the panel shows what fits and scrolls
+const SCROLL_STEP := 48
 
 var main: Node  ## main.gd; needs player, cam, pack, world_node, spawner, _update_town_presence()
 var _input: LineEdit
 var _log: Label
+var _scroll: ScrollContainer
 var _lines: Array[String] = []
 var _history: Array[String] = []
 var _hist_i := 0
@@ -47,17 +61,26 @@ func _ready() -> void:
 	visible = false
 	var p := UiKit.panel(0.92)
 	p.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	p.offset_bottom = 260
+	p.offset_bottom = 420
 	add_child(p)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	p.add_child(v)
+	# The log scrolls (mouse wheel, PageUp/PageDown, Ctrl+Home/End) so long output such as
+	# help can be read in full; new output jumps back to the bottom.
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = false
+	v.add_child(_scroll)
 	_log = UiKit.label("", UiKit.BODY, UiKit.MUTED)
-	_log.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_log.size_flags_vertical = Control.SIZE_SHRINK_END | Control.SIZE_EXPAND
 	_log.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	v.add_child(_log)
+	_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_scroll.add_child(_log)
 	_input = LineEdit.new()
-	_input.placeholder_text = "command (help for a list)"
+	_input.placeholder_text = "command (help for a list; wheel or PgUp/PgDn scrolls)"
 	_input.add_theme_font_size_override("font_size", UiKit.BODY)
 	_input.text_submitted.connect(_submit)
 	_input.gui_input.connect(_on_input_key)
@@ -94,9 +117,41 @@ func _on_input_key(event: InputEvent) -> void:
 			_step_history(-1)
 		KEY_DOWN:
 			_step_history(1)
+		KEY_PAGEUP:
+			_scroll_by(-_page())
+		KEY_PAGEDOWN:
+			_scroll_by(_page())
+		KEY_HOME:
+			if not k.ctrl_pressed:
+				return
+			_scroll.scroll_vertical = 0
+		KEY_END:
+			if not k.ctrl_pressed:
+				return
+			_scroll_to_end()
 		_:
 			return
 	_input.accept_event()
+
+
+func _page() -> int:
+	return maxi(SCROLL_STEP, int(_scroll.size.y) - SCROLL_STEP)
+
+
+func _scroll_by(d: int) -> void:
+	_scroll.scroll_vertical = maxi(0, _scroll.scroll_vertical + d)
+
+
+func _scroll_to_end() -> void:
+	# The label resizes a frame after its text changes, so scroll once that has happened.
+	await get_tree().process_frame
+	var bar := _scroll.get_v_scroll_bar()
+	_scroll.scroll_vertical = int(bar.max_value)
+
+
+## How many lines are kept (tests).
+func line_count() -> int:
+	return _lines.size()
 
 
 func _step_history(d: int) -> void:
@@ -154,6 +209,25 @@ func run(text: String) -> String:
 	match cmd:
 		"help", "?":
 			return "\n".join(HELP)
+		"danger":
+			var lvl := Danger.level_at(main.player.global_position)
+			return "Danger here: %d (%s)." % [lvl, Danger.name_of(lvl)]
+		"errand":
+			var near := w.nearest_town(main.player.global_position)
+			var tid := str(near.town.id)
+			for day in 10:
+				for i in TownNode.villager_count(near.town):
+					var q := Errands.offer(tid, i)
+					if not q.is_empty():
+						var why := GameState.quests.accept(q)
+						return why if why != "" else "%s (person %d). %s" % [q.title, i, GameState.quests.describe(q)]
+				GameClock.set_time(GameClock.total_hours + 24.0)
+			return "Nobody in %s has an errand." % near.town.name
+		"zoom":
+			if a.size() < 2:
+				return "zoom <1-5>  (now %.2f)" % main._zoom_target
+			main.set_zoom(float(a[1]))
+			return "Zoom %.2f." % main._zoom_target
 		"clear":
 			_lines.clear()
 			_log.text = ""
@@ -183,6 +257,42 @@ func run(text: String) -> String:
 				var pp: Vector2 = Pedlars.state(best, GameClock.total_hours).pos
 				var pt := w.tile_of(pp + Vector2(0, 20))
 				return _tp([str(pt.x), str(pt.y)]) + " %s is here." % Pedlars.name_of(best)
+			if a.size() >= 2 and a[1] == "ford":
+				var bf := Vector2i.MAX
+				for f in w.fords:
+					if bf == Vector2i.MAX or Vector2(f).distance_to(Vector2(w.tile_of(main.player.global_position))) < Vector2(bf).distance_to(Vector2(w.tile_of(main.player.global_position))):
+						bf = f
+				if bf == Vector2i.MAX:
+					return "No fords in this world."
+				return _tp([str(bf.x), str(bf.y)]) + " A ford."
+			if a.size() >= 2 and a[1] == "toll":
+				var bb: Dictionary = {}
+				for b in w.bridges:
+					if bb.is_empty() or Vector2(b.from).distance_to(Vector2(w.tile_of(main.player.global_position))) < Vector2(bb.from).distance_to(Vector2(w.tile_of(main.player.global_position))):
+						bb = b
+				if bb.is_empty():
+					return "No bridges in this world."
+				var away: Vector2i = bb.from - (bb.to - bb.from).sign() * 4
+				return _tp([str(away.x), str(away.y)]) + " The toll bridge is just ahead."
+			if a.size() >= 2 and a[1] == "lair":
+				for q in GameState.quests.active:
+					if str(q.template) == "bounty":
+						var lt := w.tile_of(BountyQuest.lair_pos(q))
+						return _tp([str(lt.x + 10), str(lt.y)])
+				return "No open bounty."
+			if a.size() >= 2 and Content.has("sites", a[1]):
+				var bs: Dictionary = {}
+				for s in w.sites:
+					if str(s.type) == a[1] and (bs.is_empty() or Sites.base_of(s).distance_to(main.player.global_position) < Sites.base_of(bs).distance_to(main.player.global_position)):
+						bs = s
+				if bs.is_empty():
+					return "No %s in this world." % a[1]
+				return _tp([str(bs.tile.x), str(bs.tile.y + 2)]) + " " + Sites.name_of(bs) + "."
+			if a.size() >= 2 and Content.has("tiles", a[1]) and str(Content.get_entry("tiles", a[1]).get("layer", "")) == "object":
+				var ot := find_object(w, w.tile_of(main.player.global_position), Content.index_of("tiles", a[1]))
+				if ot == Vector2i.MAX:
+					return "No %s within 250 tiles." % a[1]
+				return _tp([str(ot.x), str(ot.y + 1)])
 			if a.size() >= 2 and Content.has("tiles", a[1]) and not Content.has("biomes", a[1]):
 				var ft := find_tile(w, w.tile_of(main.player.global_position), Content.index_of("tiles", a[1]))
 				if ft == Vector2i.MAX:
@@ -194,6 +304,25 @@ func run(text: String) -> String:
 			if c == Vector2i.MAX:
 				return "No %s found." % a[1]
 			return _tp([str(c.x * w.chunk_size + w.chunk_size / 2), str(c.y * w.chunk_size + w.chunk_size / 2)])
+		"weather":
+			var wid := a[1] if a.size() > 1 else "auto"
+			if wid != "auto" and not Weather.STATES.has(wid):
+				return "weather " + "|".join(Weather.STATES.keys()) + "|auto"
+			Weather.forced = "" if wid == "auto" else wid
+			return "Weather: %s." % Weather.now().id
+		"bounty":
+			var tid: String = w.nearest_town(main.player.global_position).town.id
+			var bt := GameState.quests.template("bounty")
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash([tid, GameClock.total_hours])
+			var q: Dictionary = bt.generate({"town": w.town_by_id[tid], "market": GameState.markets[tid], "world": w, "rng": rng})
+			if q.is_empty():
+				return "No bounty to be had here."
+			q["template"] = "bounty"
+			q["town_id"] = tid
+			q["state"] = "offer"
+			var why := GameState.quests.accept(q)
+			return why if why != "" else "%s Lair at %d,%d." % [q.title, int(q.data.lair[0]), int(q.data.lair[1])]
 		"wait":
 			var hrs := float(a[1]) if a.size() > 1 else 1.0
 			GameClock.advance(hrs)
@@ -269,6 +398,7 @@ func run(text: String) -> String:
 					break
 			if lent:
 				GameState.player.cargo.erase(tool)
+				Gear.tidy()
 			return out if out != "" else "Struck the %s." % m.name
 		"gold":
 			if a.size() < 2:
@@ -307,7 +437,49 @@ func run(text: String) -> String:
 			for tw in w.towns:
 				GameState.visited[tw.id] = true
 				GameState.record_prices(tw.id)
-			return "Visited %d towns." % w.towns.size()
+			GameState.explored.fill(1)
+			return "Visited %d towns and lifted the fog." % w.towns.size()
+		"fog":
+			if a.size() > 1 and a[1] == "clear":
+				Fog.reset()
+				Fog.reveal(main.player.global_position, Content.cfg_f("fog.sight_tiles", 40.0))
+				return "The map is hidden again, all but here."
+			return "%d%% of the land explored (%d chunks)." % [roundi(Fog.explored_fraction() * 100.0), Fog.explored_count()]
+		"toll":
+			var nt: Dictionary = w.nearest_town(main.player.global_position).town
+			return "Bridges charge you %d gold now. %s: %s. Contraband carried: %d." % [Tolls.bridge_due(), nt.name,
+				("gate toll %d" % Tolls.gate_due(nt.id)) if Tolls.gated(nt.id) else "no gate", Tolls.contraband_units()]
+		"smuggler":
+			var pt := w.tile_of(main.player.global_position) + Vector2i(2, 0)
+			var fire := Vector2i.MAX
+			for ft in GameState.fire_tiles():
+				if Vector2(ft).distance_to(Vector2(pt)) < 6.0:
+					fire = ft
+			if fire == Vector2i.MAX:
+				for g in Content.get_entry("structures", "campfire").get("cost", {}):
+					GameState.add_cargo(g, int(Content.get_entry("structures", "campfire").cost[g]))
+				var why := ""
+				for off in [Vector2i(0, 0), Vector2i(-4, 0), Vector2i(0, 2), Vector2i(0, -2), Vector2i(1, 3), Vector2i(-3, 3), Vector2i(2, 4), Vector2i(-2, -4)]:
+					why = GameState.build("campfire", pt + off)
+					if why == "":
+						fire = pt + off
+						break
+				if why != "":
+					return "Couldn't light a fire here: " + why
+			GameState.structures[fire].lit_until = GameClock.total_hours + 24.0
+			if Smugglers.night_of(GameClock.total_hours) < 0:
+				GameClock.set_time((GameClock.day() - 1) * 24.0 + 22.0)
+			Smugglers.forced = true
+			main._update_smuggler()
+			return "%s sits by your fire. E to deal." % Smugglers.name_of(fire, Smugglers.night_of(GameClock.total_hours))
+		"age":
+			if a.size() < 3 or not Perish.is_perishable(a[1]):
+				return "age <good> <days>. Perishable: " + ", ".join(Content.ids("goods").filter(func(g): return Perish.is_perishable(g)))
+			if GameState.cargo_qty(a[1]) < 1:
+				return "You carry no %s." % a[1]
+			Perish.pack()[a[1]] = Perish.made_of(Perish.pack(), a[1]) - float(a[2]) * 24.0
+			Events.inventory_changed.emit()
+			return Perish.status(a[1])
 		"seed":
 			return "Seed %d." % w.world_seed
 	return "Unknown command '%s'. Type help." % cmd
@@ -374,6 +546,17 @@ static func find_biome(w: WorldModel, from: Vector2i, bi: int) -> Vector2i:
 						ok = ok and w.macro_biome(c + Vector2i(ox, oy)) == bi
 				if ok:
 					return c
+	return Vector2i.MAX
+
+
+## Nearest object tile (herbs, glowcaps, crystal...) of type `ti` within 250 tiles, or MAX.
+static func find_object(w: WorldModel, from: Vector2i, ti: int) -> Vector2i:
+	for r in range(1, 251):
+		for dy in range(-r, r + 1):
+			for dx in [-r, r] if absi(dy) != r else range(-r, r + 1):
+				var t: Vector2i = from + Vector2i(dx, dy)
+				if w.in_bounds(t.x, t.y) and not w.is_override(t) and w.base_object_at(t.x, t.y) == ti:
+					return t
 	return Vector2i.MAX
 
 

@@ -28,6 +28,10 @@ var _invuln := 0.0
 var _goal := Vector2.INF          ## where the current click path ends
 var _attack_id := 0               ## instance id of a clicked mob we're walking up to (0 = none)
 var _mine_rect := Rect2()         ## a clicked rock we're walking up to (empty = none)
+## Set by main: world pos -> {} or {"goal", "reached", "use"} (Main.use_at). Clicking a
+## townsperson or a town building walks up to it and opens its window.
+var use_at: Callable
+var _use := {}                    ## the clicked thing we're walking up to use ({} = none)
 var _repath_t := 0.0
 var _stuck_t := 0.0
 var _repaths := 0
@@ -166,8 +170,10 @@ func _physics_process(delta: float) -> void:
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if input != Vector2.ZERO:
 		cancel_path()
-	var on_paved := GameState.world.is_paved(GameState.world.tile_of(global_position))
+	var on_paved := GameState.world.is_paved_near(global_position, Content.cfg_f("player.road_margin_px", 12.0))
 	var speed := Content.cfg_f("player.speed", 64.0) * GameState.speed_mult(on_paved)
+	# Wading a ford is slow, and slower with a cart.
+	speed *= GameState.world.ground_speed(GameState.world.tile_of(global_position), bool(GameState.transport().get("wheels", false)))
 	var smax := Content.cfg_f("player.stamina_max", 100.0)
 	var want := input
 	if input == Vector2.ZERO:
@@ -255,6 +261,22 @@ func _follow_path(delta: float) -> Vector2:
 			_set_path(target_mob.global_position, false)
 	elif _attack_id != 0:
 		cancel_path()  # it died or despawned
+	elif not _use.is_empty():
+		var u := _use
+		if (u.reached as Callable).call():
+			cancel_path()
+			(u.use as Callable).call()
+			return Vector2.ZERO
+		_repath_t -= delta
+		if _repath_t <= 0.0:  # townsfolk wander: follow them
+			_repath_t = REPATH_SECONDS
+			var goal: Vector2 = (u.goal as Callable).call()
+			if not path.is_empty() and goal.distance_to(_goal) > 6.0 and not _set_path(goal, false):
+				cancel_path()
+				return Vector2.ZERO
+		if path.is_empty():  # got as close as we could and still not there
+			cancel_path()
+			return Vector2.ZERO
 	elif _mine_rect.has_area():
 		var r := _mine_rect
 		var near := Vector2(clampf(global_position.x, r.position.x, r.end.x), clampf(global_position.y, r.position.y, r.end.y))
@@ -311,6 +333,7 @@ func _set_path(pos: Vector2, announce: bool) -> bool:
 
 func cancel_path() -> void:
 	_mine_rect = Rect2()
+	_use = {}
 	path = PackedVector2Array()
 	_goal = Vector2.INF
 	_attack_id = 0
@@ -345,6 +368,16 @@ func click_at(pos: Vector2) -> void:
 		_attack_id = mob.get_instance_id()
 		_repath_t = REPATH_SECONDS
 		_set_path(mob.global_position, true)
+		return
+	var it: Dictionary = use_at.call(pos) if use_at.is_valid() else {}
+	if not it.is_empty():
+		if (it.reached as Callable).call():
+			(it.use as Callable).call()
+			return
+		_use = it
+		_repath_t = REPATH_SECONDS
+		if not _set_path((it.goal as Callable).call(), true):
+			_use = {}
 		return
 	_repath_t = REPATH_SECONDS
 	_set_path(pos, true)
@@ -388,7 +421,7 @@ func attack() -> void:
 		return
 	_attack_cd = Content.cfg_f("player.attack_cooldown", 0.4)
 	var reach := Content.cfg_f("player.attack_range", 22.0)
-	var dmg := Content.cfg_f("player.attack_damage", 10.0)
+	var dmg := Content.cfg_f("player.attack_damage", 10.0) + Gear.weapon_bonus()
 	_swing_fx(reach)
 	Sfx.play("swing", -3.0)
 	var hit_mob := false
@@ -397,6 +430,10 @@ func attack() -> void:
 		if to.length() <= reach and (to.length() < 8.0 or facing.dot(to.normalized()) > 0.3):
 			m.take_hit(dmg, to.normalized())
 			hit_mob = true
+	if hit_mob:
+		var worn := Gear.use("weapon")
+		if worn != "":
+			Events.message.emit(worn)
 	if not hit_mob:
 		var rock := Mining.target(global_position, facing)
 		if not rock.is_empty():

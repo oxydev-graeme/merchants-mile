@@ -25,7 +25,7 @@ func _process(delta: float) -> void:
 			var n := Node2D.new()
 			n.name = "Trader%d" % id
 			var anim := SpriteAnimator.new()
-			anim.setup("pedlar")
+			anim.setup("hired_trader" if Visuals.sprite_or_null("hired_trader") else "pedlar")
 			n.add_child(anim)
 			n.position = pos
 			entities.add_child(n)

@@ -203,6 +203,46 @@ func _ready() -> void:
 	Input.action_release("move_up")
 	check(planned and player.path.is_empty(), "a movement key cancels a click path")
 
+	# Clicking a town building or a townsperson walks up to them and opens their window.
+	player.god_mode = true
+	for m in get_tree().get_nodes_in_group("mobs"):
+		m.queue_free()
+	var town: Dictionary = w.town_by_id[GameState.player.last_town]
+	var stall := {}
+	for s in TownNode.services(town):
+		if s.tab == "Market":
+			stall = s
+	check(not stall.is_empty(), "the town has a market stall")
+	if not stall.is_empty():
+		var sr: Rect2 = stall.rect
+		main.teleport(Vector2(sr.get_center().x, sr.end.y + 4.0) + Vector2(0, 40))
+		await _frames(2)
+		check(not main.use_at(sr.get_center()).is_empty(), "the stall is clickable")
+		player.click_at(sr.get_center())
+		for i in 60:
+			await _seconds(0.1)
+			if main.trade.visible:
+				break
+		check(main.trade.visible, "clicking the market stall walks you there and opens the market")
+		main.trade.close()
+		await _frames(2)
+	var vil: Villager = null
+	for v in get_tree().get_nodes_in_group("villagers"):
+		if (v as Villager).town_id == town.id and (v as Villager).available() and vil == null:
+			vil = v
+	if vil:
+		main.teleport(vil.global_position + Vector2(30, 0))
+		await _frames(2)
+		player.click_at(vil.global_position + Vector2(0, -10))
+		for i in 60:
+			await _seconds(0.1)
+			if main.talk_window.visible:
+				break
+		check(main.talk_window.visible, "clicking a townsperson walks up and talks to them")
+		main.talk_window.close()
+		await _frames(2)
+	player.god_mode = false
+
 	# Torch: only with one in your pack; lights up and makes creatures see you from further.
 	GameState.player.torch_lit = false
 	player.toggle_torch()
@@ -274,6 +314,83 @@ func _ready() -> void:
 	main.console.run("give salt 3")
 	check(GameState.cargo_qty("salt") >= 3, "console give")
 	check(main.console.run("nonsense").begins_with("Unknown"), "unknown commands say so")
+	# A place in the wild: walk up, search it with E.
+	out = main.console.run("find abandoned_camp")
+	check(out.begins_with("Teleported"), "find a site: " + out)
+	var site: Dictionary = {}
+	for s in w2.sites:
+		if site.is_empty() or Sites.base_of(s).distance_to(player.global_position) < Sites.base_of(site).distance_to(player.global_position):
+			site = s
+	main.console.close()
+	main.teleport(Sites.base_of(site) + Vector2(0, 8))
+	await _frames(3)
+	check(main.entities.has_node("Site_" + str(site.id)), "the site is in the world")
+	check(main.hud.context_prompt.begins_with("[E] Search"), "standing at it offers a search: " + main.hud.context_prompt)
+	var ev := InputEventAction.new()
+	ev.action = "interact"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await _frames(3)
+	check(Sites.is_spent(site), "E searched it")
+	main.console.open()
+	main.console.run("weather storm")
+	main.console.close()
+	await _frames(3)
+	check(main.hud._time.text.ends_with("Storm"), "the HUD shows the weather: " + main.hud._time.text)
+	Weather.forced = ""
+	# A smuggler comes to your fire after dark.
+	main.console.open()
+	out = main.console.run("smuggler")
+	main.console.close()
+	check(out.contains("sits by your fire"), "summoned a smuggler: " + out)
+	await _frames(3)
+	check(main._smuggler_node != null and main.entities.has_node("Smuggler"), "the smuggler is in the world")
+	if main._smuggler_node:
+		main.teleport(main._smuggler_node.global_position + Vector2(12, 0))
+		await _frames(3)
+		check(main.hud.priority_prompt.begins_with("[E] Deal with"), "standing by them offers a deal: " + main.hud.priority_prompt)
+		Input.parse_input_event(ev)
+		await _frames(3)
+		check(main.pedlar_window.visible and not main.pedlar_window._sm.is_empty(), "E opens the smuggler's goods")
+		main.pedlar_window.close()
+	Smugglers.forced = false
+	# A toll bridge: stepping onto the deck with a load costs gold; broke, you're turned back.
+	main.console.open()
+	out = main.console.run("find toll")
+	main.console.close()
+	check(out.contains("toll bridge"), "find toll: " + out)
+	var tb: Dictionary = {}
+	for b in w2.bridges:
+		if tb.is_empty() or w2.tile_center(b.from).distance_to(player.global_position) < w2.tile_center(tb.from).distance_to(player.global_position):
+			tb = b
+	var step: Vector2i = (Vector2i(tb.mid) - Vector2i(tb.from)).sign()
+	var dk: Vector2i = tb.mid
+	while w2.bridge_at(dk - step) >= 0:
+		dk -= step
+	var ap := dk - step
+	GameState.add_cargo("stone", 10)
+	GameState.player.gold = 500
+	main.teleport(w2.tile_center(ap))
+	await _frames(2)
+	player.global_position = w2.tile_center(dk)
+	await _frames(2)
+	check(GameState.gold() < 500, "stepping onto the bridge with a load pays the toll (%d left)" % GameState.gold())
+	main.teleport(w2.tile_center(ap) - Vector2(step) * 40.0 * w2.tile_size)
+	await _frames(2)
+	main.teleport(w2.tile_center(ap))
+	await _frames(2)
+	GameState.player.gold = 0
+	player.global_position = w2.tile_center(dk)
+	await _frames(2)
+	check(w2.bridge_at(w2.tile_of(player.global_position)) < 0, "with no gold the keeper turns you back")
+	GameState.remove_cargo("stone", 10)
+	GameState.player.gold = 500
+	# The map is fogged where you haven't been.
+	main.map_window.open(player.global_position)
+	await _frames(2)
+	check(main.map_window._canvas._fog != null and Fog.explored_fraction() < 1.0, "the map opens with fog over unexplored land")
+	main.map_window.close()
+	main.console.open()
 	main.console.run("tp 0")
 	main.console.close()
 	check(not get_tree().paused, "closing the console unpauses")
