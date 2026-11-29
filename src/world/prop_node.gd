@@ -1,0 +1,59 @@
+class_name PropNode
+extends Node2D
+## One big prop (large tree, boulder, crag) in the y-sorted Entities layer, so the player walks
+## behind canopies and in front of trunks. Placement comes from WorldModel.prop_in_block (pure
+## data); ChunkManager makes and frees these as chunks stream. The base (footprint, or the
+## smaller "collider" from props.json) is solid on physics layer 1.
+
+var info: Dictionary   ## from WorldModel: prop, anchor, size, variant, nudge
+var entry: Dictionary  ## the props.json entry
+var fades := false     ## canopy turns see-through when the player is behind it
+var _sprite: Sprite2D
+var _height := 0.0
+var _half_w := 0.0
+
+
+func setup(p: Dictionary, w: WorldModel) -> void:
+	info = p
+	entry = Content.entry_at("props", int(p.prop))
+	fades = bool(entry.get("fade", false))
+	var ts := float(w.tile_size)
+	var a: Vector2i = p.anchor
+	var fp: Vector2i = p.size
+	var nudge: Vector2i = p.nudge
+	position = Vector2((a.x + fp.x / 2.0) * ts + nudge.x, (a.y + fp.y) * ts - 3.0 + nudge.y)
+	_sprite = Sprite2D.new()
+	_sprite.texture = Visuals.prop(str(entry.id), int(p.variant))
+	_height = _sprite.texture.get_height()
+	_half_w = _sprite.texture.get_width() / 2.0
+	_sprite.offset = Vector2(0, -_height / 2.0)
+	add_child(_sprite)
+
+	var body := StaticBody2D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var shape := CollisionShape2D.new()
+	var rect := RectangleShape2D.new()
+	var col: Array = entry.get("collider", [])
+	var foot := Rect2(Vector2(a) * ts - position, Vector2(fp) * ts)  # the footprint, local
+	if col.size() == 2:
+		rect.size = Vector2(float(col[0]), float(col[1]))
+		shape.position = Vector2(0, -rect.size.y / 2.0 + 2.0)
+	else:
+		rect.size = foot.size - Vector2(2, 2)
+		shape.position = foot.get_center()
+	shape.shape = rect
+	body.add_child(shape)
+	add_child(body)
+
+
+## True if `pos` (the player's feet) is hidden behind this prop's upper part.
+func hides(pos: Vector2) -> bool:
+	var d := pos - global_position
+	return d.y < -4.0 and d.y > -_height + 4.0 and absf(d.x) < _half_w - 2.0
+
+
+func set_faded(on: bool) -> void:
+	var want := 0.45 if on else 1.0
+	if not is_equal_approx(_sprite.modulate.a, want):
+		_sprite.modulate.a = move_toward(_sprite.modulate.a, want, 0.12)

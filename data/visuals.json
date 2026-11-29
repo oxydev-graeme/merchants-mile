@@ -6,6 +6,18 @@
     { "id": "inn",          "color": "#a0522d", "size": [48, 40] },
     { "id": "lamp_post",    "color": "#e8d27a", "size": [6, 18] },
     { "id": "notice_board", "color": "#9a7040", "size": [16, 20] },
-    { "id": "well",         "color": "#8f8f9a", "size": [16, 16] }
+    { "id": "well",         "color": "#8f8f9a", "size": [16, 16] },
+    { "id": "tavern",       "color": "#9a4a2a", "size": [56, 44] },
+    { "id": "house_b",      "color": "#7a7a80", "size": [32, 32] },
+    { "id": "house_c",      "color": "#8a6a4c", "size": [40, 40] },
+    { "id": "barrel",       "color": "#8a5a30", "size": [10, 12] },
+    { "id": "crates",       "color": "#a07a48", "size": [16, 14] },
+    { "id": "bench",        "color": "#7a5a3a", "size": [18, 10] },
+    { "id": "planter",      "color": "#6a8a3a", "size": [16, 10] },
+    { "id": "haybale",      "color": "#d8b860", "size": [14, 10] },
+    { "id": "villager_a",   "color": "#c06a6a", "size": [12, 16] },
+    { "id": "villager_b",   "color": "#6a7ac0", "size": [12, 16] },
+    { "id": "villager_c",   "color": "#8ab06a", "size": [12, 16] },
+    { "id": "pedlar",       "color": "#c0a060", "size": [12, 16] }
   ]
 }

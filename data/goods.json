@@ -15,6 +15,7 @@
     { "id": "pelts",    "name": "Pelts",    "base_price": 28, "weight": 1,   "color": "#7a5a3a", "desc": "Cured hides with the fur on. Trappers sell them; cities buy them for coats." },
     { "id": "torch",    "name": "Torch",    "base_price": 4,  "weight": 0.5, "color": "#e0883a", "desc": "A stick of pitch-soaked rag. Hold one up with T to see at night, and be seen." },
     { "id": "medicine", "name": "Medicine", "base_price": 65, "weight": 0.5, "color": "#5fbf8f", "desc": "Tinctures and salves from the monasteries. Worth a fortune in a sick town." },
+    { "id": "pickaxe",  "name": "Pickaxe",  "base_price": 30, "weight": 3,   "color": "#8c8f94", "target_stock": 8, "desc": "An iron pick on an ash haft. Carry one and strike a rock or boulder (Space or click) to break it for stone, sometimes ore." },
     { "id": "parcel",   "name": "Parcel",   "base_price": 0,  "weight": 2,   "color": "#c4a46a", "tradeable": false, "quest_item": true, "desc": "A sealed parcel for a courier job. Not yours to sell." }
   ]
 }

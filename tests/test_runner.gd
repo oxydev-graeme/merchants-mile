@@ -23,6 +23,12 @@ const TESTS := [
 	"test_market_events_save",
 	"test_pathfinding",
 	"test_torch_good",
+	"test_terrain_blend",
+	"test_props",
+	"test_mining",
+	"test_towns",
+	"test_tavern",
+	"test_pedlars",
 ]
 
 var _failures := 0
@@ -574,3 +580,224 @@ func test_torch_good() -> void:
 	GameState.new_game(1)
 	GameState.from_save(saved)
 	check(bool(GameState.player.get("torch_lit", false)), "holding a torch survives a save")
+
+
+func test_terrain_blend() -> void:
+	check(TerrainBlend.shape_count() == 47, "47 distinct edge/corner shapes (%d)" % TerrainBlend.shape_count())
+	var seen := {}
+	var unique := true
+	for i in Content.ids("tiles").size():
+		var p := TerrainBlend.priority(i)
+		if p >= 0:
+			unique = unique and not seen.has(p)
+			seen[p] = true
+	check(unique, "blend priorities are unique")
+	check(TerrainBlend.priority(Content.index_of("tiles", "bridge")) < 0, "bridges don't blend")
+	check(TerrainBlend.priority(Content.index_of("tiles", "tree")) < 0, "object tiles don't blend")
+	# Shapes: an empty mask draws nothing, an edge covers its border row, corners stay round.
+	var ts := 16
+	var empty := TerrainBlend.mask_image(0, 0, ts)
+	check(empty.get_pixel(0, 0).a == 0.0 and empty.get_pixel(8, 8).a == 0.0, "empty mask is clear")
+	var top := TerrainBlend.mask_image(TerrainBlend.N, 0, ts)
+	var row_full := true
+	for x in ts:
+		row_full = row_full and top.get_pixel(x, 0).a > 0.0
+	check(row_full, "north edge covers the top row")
+	check(top.get_pixel(8, ts - 1).a == 0.0, "north edge leaves the bottom clear")
+	var corner := TerrainBlend.mask_image(TerrainBlend.NW, 0, ts)
+	check(corner.get_pixel(0, 0).a > 0.0 and corner.get_pixel(ts - 1, 0).a == 0.0, "outer corner is a small blob")
+	# Placement: deterministic, inside the chunk, only lower ground under a higher overlay.
+	var w := WorldGen.generate(777)
+	var t0: Dictionary = w.towns[0]
+	var c := w.chunk_of_tile(t0.tile)
+	var t := Time.get_ticks_usec()
+	var a := TerrainBlend.chunk_overlays(w, c, 3)
+	var us := Time.get_ticks_usec() - t
+	print("  chunk_overlays: %d overlays in %.1f ms" % [a.size() / 5, us / 1000.0])
+	check(a == TerrainBlend.chunk_overlays(w, c, 3), "overlays are deterministic")
+	check(a.size() > 0, "a town chunk has some edges")
+	var ok := true
+	var cs := w.chunk_size
+	var bridge := Content.index_of("tiles", "bridge")
+	for j in range(0, a.size(), 5):
+		var x := a[j]
+		var y := a[j + 1]
+		ok = ok and x >= c.x * cs and x < (c.x + 1) * cs and y >= c.y * cs and y < (c.y + 1) * cs
+		ok = ok and a[j + 2] >= 0 and a[j + 2] < 3 and a[j + 3] < 47 * 4
+		ok = ok and w.ground_at(x, y) != bridge
+	check(ok, "overlays sit in their chunk on valid layers and shapes, never on bridges")
+
+
+func test_props() -> void:
+	var w := WorldGen.generate(777)
+	var forest := Content.index_of("biomes", "forest")
+	var c := Console.find_biome(w, Vector2i(w.size_chunks / 2, w.size_chunks / 2), forest)
+	check(c != Vector2i.MAX, "a forest exists")
+	var props := 0
+	var trunks := 0
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			for p in w.chunk_props(c + Vector2i(dx, dy)):
+				props += 1
+				var t: Vector2i = p.anchor
+				check(not w.is_walkable(t), "a prop's footprint blocks walking")
+				# Every trunk keeps a free ring wide enough to walk round (no prop on its 8 neighbours).
+				for oy in range(-1, 2):
+					for ox in range(-1, 2):
+						if (ox != 0 or oy != 0) and not w.prop_covering(t + Vector2i(ox, oy)).is_empty():
+							trunks += 1
+	print("  forest props in 3x3 chunks: ", props)
+	check(props > 120, "forests are thick with big trees (%d in 9 chunks)" % props)
+	check(trunks == 0, "no two props touch (%d touching)" % trunks)
+	check(w.chunk_props(c) == WorldGen.generate(777).chunk_props(c), "props are deterministic")
+	# Mining a prop away: it's gone and its tiles are walkable again.
+	var p0: Dictionary = w.chunk_props(c)[0]
+	w.removed[p0.anchor] = true
+	w.invalidate_props(p0.anchor)
+	check(w.prop_covering(p0.anchor).is_empty(), "a removed prop is gone")
+	# Clumps: rock density in hills varies a lot from place to place.
+	var hills := Content.index_of("biomes", "hills")
+	var hc := Console.find_biome(w, c, hills)
+	var counts: Array[int] = []
+	for i in 6:
+		var n := 0
+		var o := hc * w.chunk_size + Vector2i(i * 5 - 15, i * 3 - 9)
+		for y in 8:
+			for x in 8:
+				if w.base_object_at(o.x + x, o.y + y) >= 0:
+					n += 1
+		counts.append(n)
+	check(counts.max() >= counts.min() * 3 + 3, "rocks come in clumps, not evenly (%s)" % [counts])
+
+
+func test_mining() -> void:
+	GameState.new_game(777)
+	var w := GameState.world
+	var hc := Console.find_biome(w, Vector2i(w.size_chunks / 2, w.size_chunks / 2), Content.index_of("biomes", "hills"))
+	var boulder: Dictionary = {}
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			for p in w.chunk_props(hc + Vector2i(dx, dy)):
+				if boulder.is_empty() and str(Content.entry_at("props", int(p.prop)).id) == "boulder":
+					boulder = p
+	check(not boulder.is_empty(), "hills have boulders")
+	var a: Vector2i = boulder.anchor
+	var stand := w.tile_center(a + Vector2i(0, 1)) + Vector2(0, 2)  # just south of it, facing up
+	var m := Mining.target(stand, Vector2.UP)
+	check(not m.is_empty() and m.key == a, "standing below a boulder targets it")
+	check(Mining.strike(m).begins_with("You need a pickaxe"), "no pickaxe: can't mine")
+	GameState.add_cargo("pickaxe", 1)
+	var hits := int(Content.get_entry("props", "boulder").mine.hits)
+	var msg := ""
+	for i in hits:
+		msg = Mining.strike(Mining.target(stand, Vector2.UP))
+	check(msg.begins_with("You break the boulder"), "boulder breaks after %d hits: %s" % [hits, msg])
+	check(GameState.cargo_qty("stone") >= 3, "breaking a boulder gives stone")
+	check(w.prop_covering(a).is_empty() and w.is_walkable(a), "the boulder is gone and its tiles are walkable")
+	var data := GameState.to_save()
+	check(data.mined.size() == 1, "mined tiles are saved")
+	GameState.from_save(JSON.parse_string(JSON.stringify(data)))
+	check(GameState.world.prop_covering(a).is_empty(), "a mined boulder stays gone after loading")
+	# A small rock (object tile) too.
+	var rock := Vector2i.MAX
+	var rock_ti := Content.index_of("tiles", "rock")
+	for y in range(hc.y * 16 - 40, hc.y * 16 + 40):
+		for x in range(hc.x * 16 - 40, hc.x * 16 + 40):
+			if rock == Vector2i.MAX and GameState.world.base_object_at(x, y) == rock_ti and not GameState.world.is_override(Vector2i(x, y)):
+				rock = Vector2i(x, y)
+	check(rock != Vector2i.MAX, "hills have small rocks")
+	var rm := Mining.at_tile(rock)
+	for i in int(rm.def.hits):
+		msg = Mining.strike(rm)
+	check(msg.begins_with("You break the rock"), "a rock breaks: " + msg)
+	check(GameState.world.is_walkable(rock) and GameState.world.base_object_at(rock.x, rock.y) == -1, "the rock is gone")
+
+
+func test_towns() -> void:
+	var w := WorldGen.generate(777)
+	var street := Content.index_of("tiles", "street")
+	var total := 0
+	for t in w.towns:
+		var lay: Dictionary = t.layout
+		total += lay.buildings.size()
+		var ids: Array = lay.buildings.map(func(b): return str(b[0]))
+		check(ids.has("market_stall") and ids.has("notice_board"), "%s has a market and notice board" % t.name)
+		check(lay.buildings.size() >= 8, "%s has a proper number of buildings (%d)" % [t.name, lay.buildings.size()])
+		check(not lay.arms.is_empty(), "%s has at least one street" % t.name)
+		var arm: Dictionary = lay.arms[0]
+		var mid := w.tile_of(w.tile_center(t.tile) + (arm.from as Vector2).lerp(arm.to, 0.5))
+		check(w.tile_at(mid.x, mid.y) == street, "%s's street is paved" % t.name)
+		# Lamps are spread out: no two closer than half the spacing.
+		var lamps: Array = lay.lamps
+		var close := 0
+		for i in lamps.size():
+			for j in range(i + 1, lamps.size()):
+				if (lamps[i] as Vector2).distance_to(lamps[j]) < Content.cfg_f("towns.lamp_spacing_tiles", 8.0) * w.tile_size * 0.5:
+					close += 1
+		check(close == 0, "%s's lamps are spaced out" % t.name)
+		# No building stands on a road, street or water.
+		var bad := 0
+		for b in lay.buildings:
+			var foot := w.tile_of(w.tile_center(t.tile) + (b[1] as Vector2) + Vector2(0, -2))
+			var id := str(Content.entry_at("tiles", w.tile_at(foot.x, foot.y)).id)
+			if ["road", "street", "town_floor", "water", "bridge"].has(id) and not ["market_stall", "notice_board", "well"].has(str(b[0])):
+				bad += 1
+		check(bad == 0, "%s's buildings stand on clear ground (%d don't)" % [t.name, bad])
+		check(w.town_radius_px(t) > 10 * w.tile_size, "%s's safe zone covers its streets" % t.name)
+	print("  buildings in all towns: ", total)
+	check(WorldGen.generate(777).towns[0].layout.buildings == w.towns[0].layout.buildings, "layouts are deterministic")
+
+
+func test_tavern() -> void:
+	GameState.new_game(777)
+	var tid: String = GameState.world.towns[0].id
+	GameState.player.gold = 100
+	var heard_before := GameState.market_events.heard.size()
+	var known_before := GameState.known_prices.size()
+	var lines: Array[String] = []
+	for i in 3:
+		lines.append(Tavern.drink(tid))
+	check(GameState.gold() == 100 - 3 * Content.cfg_i("tavern.drink_cost", 3), "drinks cost gold")
+	check(GameState.market_events.heard.size() > heard_before or GameState.known_prices.size() > known_before, "rumours tell you something: %s" % [lines])
+	check(Tavern.rumours_left() == 0, "three rumours a day")
+	check(Tavern.drink(tid).begins_with("You nurse"), "then nobody has anything new")
+	GameState.player.gold = 0
+	check(Tavern.drink(tid).begins_with("You can't afford"), "no gold, no drink")
+
+
+func test_pedlars() -> void:
+	GameState.new_game(777)
+	Pedlars.reset()
+	check(Pedlars.count() > 0, "the world has pedlars")
+	var w := GameState.world
+	var a := Pedlars.state(0, 100.0)
+	check(a == Pedlars.state(0, 100.0), "a pedlar's whereabouts depend only on the clock")
+	Pedlars.reset()
+	check(a.pos == Pedlars.state(0, 100.0).pos, "...even without the resume cache")
+	# Over a few days each pedlar walks somewhere and stays on land.
+	var moved := 0
+	var wet := 0
+	for i in Pedlars.count():
+		var p0: Vector2 = Pedlars.state(i, 10.0).pos
+		var p1: Vector2 = Pedlars.state(i, 80.0).pos
+		if p0.distance_to(p1) > 100.0:
+			moved += 1
+		for h in range(0, 200, 7):
+			var st := Pedlars.state(i, float(h))
+			if not st.resting and not w.is_paved(w.tile_of(st.pos)) and not w.is_walkable(w.tile_of(st.pos)):
+				wet += 1
+	check(moved >= Pedlars.count() / 2, "pedlars travel (%d of %d moved)" % [moved, Pedlars.count()])
+	check(wet == 0, "pedlars keep to walkable ground (%d samples off it)" % wet)
+	# Trading.
+	var st := Pedlars.state(1, 50.0)
+	var stock := Pedlars.stock(1, int(st.leg), str(st.from))
+	check(not stock.is_empty(), "pedlars carry goods")
+	var g: String = stock.keys()[0]
+	GameState.player.gold = 1000
+	GameState.player.cargo = {}
+	check(Pedlars.buy_from(1, st, g) == "", "buy from a pedlar")
+	check(GameState.cargo_qty(g) == 1 and GameState.gold() == 1000 - int(stock[g].price), "...it costs their price")
+	check(int(Pedlars.stock(1, int(st.leg), str(st.from)).get(g, {"qty": 0}).qty) == int(stock[g].qty) - 1, "...and they have one fewer")
+	var gold := GameState.gold()
+	check(Pedlars.sell_to(1, st, g) == "", "sell to a pedlar")
+	check(GameState.gold() == gold + Pedlars.offer(g, str(st.to)), "...for their offer")

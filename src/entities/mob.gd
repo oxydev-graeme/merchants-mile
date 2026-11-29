@@ -91,7 +91,7 @@ func _physics_process(delta: float) -> void:
 	# Keep out of town safe zones.
 	var near := GameState.world.nearest_town(global_position)
 	if not near.is_empty():
-		var safe_r := Content.cfg_f("world.town_safe_radius", 9.0) * GameState.world.tile_size
+		var safe_r := GameState.world.town_radius_px(near.town)
 		var tpos := GameState.world.tile_center(near.town.tile)
 		if near.distance < safe_r * 1.1:
 			velocity = (global_position - tpos).normalized() * speed

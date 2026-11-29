@@ -50,7 +50,7 @@ func try_spawn(min_tiles: float = -1.0, max_tiles: float = -1.0) -> Mob:
 	if not GameState.camp_at(pos, 2.0).is_empty():
 		return null
 	var near := w.nearest_town(pos)
-	if not near.is_empty() and near.distance < Content.cfg_f("world.town_safe_radius", 9) * w.tile_size * 2.0:
+	if not near.is_empty() and near.distance < w.town_radius_px(near.town) + Content.cfg_f("world.town_safe_radius", 9.0) * w.tile_size:
 		return null
 	if _near_road(t, 3) and rng.randf() > Content.cfg_f("mobs.road_spawn_factor", 0.35):
 		return null

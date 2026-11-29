@@ -21,6 +21,7 @@ const BINDINGS := {
 	"save": [KEY_F5],
 	"load": [KEY_F9],
 	"mute": [KEY_F8],
+	"console": [KEY_QUOTELEFT, KEY_F1],
 }
 
 

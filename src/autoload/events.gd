@@ -17,6 +17,7 @@ signal player_damaged(amount: float)
 signal player_died()
 signal inventory_changed()
 signal transport_changed(transport_id: String)  # "" = on foot
+signal tavern_drink(town_id: String)  # bought a drink: the player gets their breath back
 
 # Economy
 signal trade_done(town_id: String, good_id: String, qty: int, total_price: int, is_buy: bool)
@@ -36,6 +37,10 @@ signal structure_built(tile: Vector2i)
 signal structure_removed(tile: Vector2i)
 signal fire_fed(tile: Vector2i)
 signal storage_changed(tile: Vector2i)
+
+# World (tile = the mined rock's tile, or a prop's anchor tile)
+signal rock_struck(tile: Vector2i, broke: bool)
+signal world_changed(tile: Vector2i)  # the world model changed here: chunk views re-read it
 
 # Quests (quest is the quest Dictionary, see src/quests/quest_system.gd)
 signal quest_added(quest: Dictionary)

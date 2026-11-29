@@ -100,3 +100,30 @@ Newest at the bottom. Design rationale and game pillars are in the Obsidian note
   relabelling the button rather than opening a dialog: one less window to manage.
 - Codex round 6 moved from gpt-6.2-astra to **gpt-6.2-sol** at Graeme's request (cheaper).
 
+
+## 2026-11-28 (session 8): towns and wilds, from Graeme's "new features" note (by Claude, revisit freely)
+- **Big props on a 3x3 lattice.** Large trees, boulders and crags are y-sorted sprites, at most
+  one per 3x3 block, placed anywhere in the block except its last row/column. That guarantees a
+  one-tile gap between any two props (forests always walkable) without neighbour checks, and the
+  jitter hides the grid (a 2x2 lattice read as an orchard). Clumping is a low-frequency noise
+  multiplier on density (`"clump"` per scatter/prop rule), so rocks and trees group.
+- **Mining needs a pickaxe in the pack**, not a held/equipped tool: there's no equipment system
+  yet. Space or a click strikes; rocks take 3 hits, boulders 6. Mined tiles live in
+  `WorldModel.removed` and are saved (save v5). Mountains are not mineable (no tunnelling).
+- **Rivers are overrides** (water tiles) written before roads; roads pay extra for river chunks
+  so they cross rather than run alongside, and a crossing is one straight 3-wide deck
+  (`bridge`, or `bridge_ew` = the same art rotated). Only river water is bridged: roads clipping
+  the sea or bog pools are paved over as causeways. Towns keep a chunk clear of rivers.
+- **Town layouts are generated data** (`TownLayout`, stored in `town.layout`, never saved):
+  a square, 2 to 4 streets along the arriving roads, lots round the square (inn and tavern
+  first) then down the streets. Roads inside a town are taken up and rejoined at a street end.
+  The safe zone is now per town (`town.radius`, covers the streets).
+- **Lamps 8 tiles apart, radius 64** (was three lamps within 3 tiles, radius 80): pools of
+  light no longer merge into a wash.
+- **Pedlars are stateless**: where each one is comes from the seed and the clock, and what you
+  trade with one is remembered for that leg only (not saved). Pedlars may be anyone, so their
+  window avoids he/she.
+- **Tavern rumours** reveal unheard market news or a nearby town's full price list (as if you'd
+  visited); three a day, so drinking isn't a free price scanner.
+- **Debug console** (` or F1) reuses one `Console.run()` for typed commands, the `--cmd=` flag
+  and tests.

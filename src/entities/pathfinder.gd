@@ -34,11 +34,11 @@ static func blocked(t: Vector2i) -> bool:
 static func _gather_towns(lo: Vector2i, hi: Vector2i) -> void:
 	_rects.clear()
 	var w := GameState.world
-	var box := Rect2(Vector2(lo) * w.tile_size, Vector2(hi - lo + Vector2i.ONE) * w.tile_size).grow(120.0)
+	var box := Rect2(Vector2(lo) * w.tile_size, Vector2(hi - lo + Vector2i.ONE) * w.tile_size)
 	for town in w.towns:
 		var c := w.tile_center(town.tile)
-		if box.has_point(c):
-			_rects.append_array(TownNode.footprints(c))
+		if box.grow(w.town_radius_px(town) + 64.0).has_point(c):
+			_rects.append_array(TownNode.footprints(town))
 
 
 ## The nearest open tile to `t` within `radius` tiles (for clicks on a tree or a wall), or

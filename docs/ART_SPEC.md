@@ -27,6 +27,8 @@ doesn't look repetitive). A single 16x16 is also accepted.
 
 There are two layers:
 - **Ground tiles** are fully opaque and must **tile seamlessly** with themselves and the other variants.
+  Don't draw edge or corner transition tiles: the engine cuts soft biome edges out of the ground
+  textures themselves (`TerrainBlend`), so a new ground tile blends with every other one for free.
 - **Object tiles** (`tall_grass`, `flowers`, `tree`, `rock`, `cactus`) are drawn **on top of
   whatever ground is there** (a tree can stand on grass, forest floor or swamp). They must have a
   **transparent background**: draw only the object, plus at most a small soft shadow in a dark
@@ -114,3 +116,46 @@ leaving a pixel or two of margin. Missing files fall back to the icon drawn at 2
 - `art/contact_sheet.png`: every asset laid out with labels, scaled 4x, for review.
 - `art/PALETTE.md` and `art/palette.png`.
 - `art/ART_LOG.md`: method used, problems hit, anything not done.
+
+## Big props (round 7): `art/sprites/<id>.png` as a variant strip
+Things larger than a tile that stand in the world and are y-sorted with the player (you can walk
+behind a tree's canopy). Each file is a **horizontal strip of N variants**, each variant the
+listed size, transparent background, bottom-centre anchored: the base (trunk foot, boulder
+bottom) sits on the bottom row, centred. The game picks a variant per prop and may nudge it a few
+pixels, so variants must differ in silhouette, not just colour. A small soft shadow in a dark
+palette colour under the base is fine. Only the base blocks movement (one or two tiles), so
+canopies and overhangs can be wide.
+
+| id | Variant size | Variants (strip size) | Description |
+|---|---|---|---|
+| tree_large | 32x40 | 3 (96x40) | Broadleaf oak/beech: full rounded canopy ~30 px wide, short visible trunk (~6 px wide) at the bottom centre. Grown in clumps, so canopies overlap neighbours |
+| pine | 24x40 | 3 (72x40) | Tall conifer, layered dark-green tiers, narrow trunk foot |
+| boulder | 32x22 | 3 (96x22) | Big grey boulder (two tiles wide at the base), moss or lichen on top, cracks. Mineable |
+| crag | 40x48 | 2 (80x48) | Mountain rock spire / outcrop, lit face top-left, dark face right. Stands on the impassable mountain ground |
+
+## Town additions (round 7): `art/sprites/<id>.png`
+| id | Size | Description |
+|---|---|---|
+| tavern | 56x44 | Two-storey tavern, timber and plaster, hanging tankard sign, door facing camera, a bench by the door |
+| house_b | 32x32 | Stone cottage, slate roof, door facing camera (variety next to `house`) |
+| house_c | 40x40 | Narrow two-storey townhouse, tall gabled roof, door facing camera |
+| barrel | 10x12 | Wooden barrel with iron hoops |
+| crates | 16x14 | Two stacked wooden crates |
+| bench | 18x10 | Wooden street bench, seen from the front |
+| planter | 16x10 | Wooden planter box with flowers |
+| haybale | 14x10 | Round-ish bound hay bale |
+| villager_a | 12x16 | Townswoman: long dress, apron, headscarf |
+| villager_b | 12x16 | Older townsman: tunic, cap, walking stick |
+| villager_c | 12x16 | Labourer: rolled sleeves, sack over the shoulder |
+| pedlar | 12x16 | Travelling pedlar: wide-brimmed hat, enormous framed backpack hung with pots and bundles |
+
+Villagers and the pedlar also get `_walk` sheets (3 columns x 4 rows, 36x64), like the mobs.
+
+## Tiles (round 7)
+| tile_id | Description |
+|---|---|
+| street | GROUND: town street paving, small cobbles in loose rows, a touch darker and warmer than `town_floor` so streets read as paths leading off the square. Same low contrast (it's floor) |
+| rock | OBJECT (redraw): four clearly different variants: a single small stone, a pebble cluster, a medium rock, a split rock. They now come in clumps around boulders |
+
+## Item (round 7)
+`pickaxe`: icon `art/icons/pickaxe.png` (16x16) and item sprite `art/items/pickaxe.png` (32x32). An iron pick head on a wooden haft.

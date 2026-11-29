@@ -1,22 +1,25 @@
 {
   "tiles": [
-    { "id": "deep_water",   "name": "Deep water",    "color": "#1d3d6b", "walkable": false, "pattern": "waves" },
-    { "id": "water",        "name": "Shallow water", "color": "#2f6496", "walkable": false, "pattern": "waves" },
-    { "id": "sand",         "name": "Sand",          "color": "#d8c48a", "pattern": "speckle" },
-    { "id": "grass",        "name": "Grass",         "color": "#5a9a3e", "pattern": "speckle" },
+    { "id": "deep_water",   "name": "Deep water",    "color": "#1d3d6b", "blend": 0, "walkable": false, "pattern": "waves" },
+    { "id": "water",        "name": "Shallow water", "color": "#2f6496", "blend": 10, "walkable": false, "pattern": "waves" },
+    { "id": "sand",         "name": "Sand",          "color": "#d8c48a", "blend": 60, "pattern": "speckle" },
+    { "id": "grass",        "name": "Grass",         "color": "#5a9a3e", "blend": 100, "pattern": "speckle" },
     { "id": "tall_grass",   "layer": "object", "name": "Tall grass",    "color": "#4c8634", "pattern": "blades" },
     { "id": "flowers",      "layer": "object", "name": "Flowers",       "color": "#5a9a3e", "pattern": "flowers" },
-    { "id": "forest_floor", "name": "Forest floor",  "color": "#3f6e2f", "pattern": "speckle" },
+    { "id": "forest_floor", "name": "Forest floor",  "color": "#3f6e2f", "blend": 90, "pattern": "speckle" },
     { "id": "tree",         "layer": "object", "name": "Tree",          "color": "#24492a", "walkable": false, "pattern": "tree" },
-    { "id": "hills",        "name": "Hills",         "color": "#7d7654", "pattern": "speckle" },
-    { "id": "rock",         "layer": "object", "name": "Rock",          "color": "#6d6a66", "walkable": false, "pattern": "rock" },
-    { "id": "mountain",     "name": "Mountain",      "color": "#8f8c88", "walkable": false, "pattern": "rock" },
-    { "id": "desert_sand",  "name": "Desert sand",   "color": "#e0b96a", "pattern": "speckle" },
+    { "id": "hills",        "name": "Hills",         "color": "#7d7654", "blend": 80, "pattern": "speckle" },
+    { "id": "rock",         "layer": "object", "name": "Rock",          "color": "#6d6a66", "walkable": false, "pattern": "rock",
+      "mine": { "tool": "pickaxe", "hits": 3, "yield": { "stone": [1, 2] }, "chance": { "iron_ore": [0.15, 1, 1] } } },
+    { "id": "mountain",     "name": "Mountain",      "color": "#8f8c88", "blend": 20, "walkable": false, "pattern": "rock" },
+    { "id": "desert_sand",  "name": "Desert sand",   "color": "#e0b96a", "blend": 70, "pattern": "speckle" },
     { "id": "cactus",       "layer": "object", "name": "Cactus",        "color": "#4e7d3a", "walkable": false, "pattern": "tree" },
-    { "id": "swamp",        "name": "Swamp",         "color": "#4b5a37", "pattern": "speckle" },
-    { "id": "bog_water",    "name": "Bog water",     "color": "#38473a", "walkable": false, "pattern": "waves" },
-    { "id": "road",         "name": "Road",          "color": "#a58a5f", "pattern": "speckle" },
+    { "id": "swamp",        "name": "Swamp",         "color": "#4b5a37", "blend": 40, "pattern": "speckle" },
+    { "id": "bog_water",    "name": "Bog water",     "color": "#38473a", "blend": 50, "walkable": false, "pattern": "waves", "road_fills": true },
+    { "id": "road",         "name": "Road",          "color": "#a58a5f", "blend": 110, "pattern": "speckle" },
     { "id": "bridge",       "name": "Bridge",        "color": "#7a5532", "pattern": "planks" },
-    { "id": "town_floor",   "name": "Town square",   "color": "#b9ad97", "pattern": "cobble" }
+    { "id": "bridge_ew",    "name": "Bridge",        "color": "#7a5532", "pattern": "planks_v", "art_rotated": "bridge" },
+    { "id": "street",       "name": "Street",        "color": "#a89a80", "blend": 35, "pattern": "cobble" },
+    { "id": "town_floor",   "name": "Town square",   "color": "#b9ad97", "blend": 30, "pattern": "cobble" }
   ]
 }

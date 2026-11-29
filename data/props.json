@@ -1,0 +1,9 @@
+{
+  "props": [
+    { "id": "tree_large", "name": "Oak", "size": [32, 40], "variants": 3, "footprint": [1, 1], "color": "#2f5a2c", "shape": "tree", "fade": true, "collider": [10, 7] },
+    { "id": "pine", "name": "Pine", "size": [24, 40], "variants": 3, "footprint": [1, 1], "color": "#22432c", "shape": "pine", "fade": true, "collider": [8, 7] },
+    { "id": "boulder", "name": "Boulder", "size": [32, 22], "variants": 3, "footprint": [2, 1], "color": "#77736c", "shape": "boulder",
+      "mine": { "tool": "pickaxe", "hits": 6, "yield": { "stone": [3, 5] }, "chance": { "iron_ore": [0.35, 1, 2] } } },
+    { "id": "crag", "name": "Crag", "size": [40, 48], "variants": 2, "footprint": [2, 2], "color": "#8a8682", "shape": "crag", "any_ground": true }
+  ]
+}

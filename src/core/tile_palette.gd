@@ -1,6 +1,7 @@
 class_name TilePalette
 extends RefCounted
-## Builds the TileSet at runtime from data/tiles.json (shared by the ground and object layers). Row = tile index, column = variant.
+## Builds the TileSet at runtime from data/tiles.json (shared by the ground, blend and object layers).
+## Source 0: row = tile index, column = variant. Source 1: terrain edge overlays (TerrainBlend).
 ## Uses art/tiles/<id>.png when present, otherwise paints a patterned placeholder.
 ## Non-walkable tiles get a full-square collision polygon on physics layer 1 ("world").
 
@@ -12,17 +13,7 @@ static func build() -> TileSet:
 	var ids := Content.ids("tiles")
 	var atlas := Image.create_empty(ts * VARIANTS, ts * ids.size(), false, Image.FORMAT_RGBA8)
 	for row in ids.size():
-		var tile := Content.get_entry("tiles", ids[row])
-		var art := Visuals.tile_image(ids[row])
-		if art:
-			art.convert(Image.FORMAT_RGBA8)
-			var variants := maxi(1, art.get_width() / ts)
-			for v in VARIANTS:
-				atlas.blit_rect(art, Rect2i((v % variants) * ts, 0, ts, ts), Vector2i(v * ts, row * ts))
-		else:
-			var is_object := str(tile.get("layer", "ground")) == "object"
-			for v in VARIANTS:
-				_paint(atlas, Vector2i(v * ts, row * ts), ts, Color.html(str(tile.get("color", "#ff00ff"))), str(tile.get("pattern", "")), row * 13 + v, is_object)
+		atlas.blit_rect(strip(row), Rect2i(0, 0, ts * VARIANTS, ts), Vector2i(0, row * ts))
 
 	var tileset := TileSet.new()
 	tileset.tile_size = Vector2i(ts, ts)
@@ -33,6 +24,7 @@ static func build() -> TileSet:
 	src.texture = ImageTexture.create_from_image(atlas)
 	src.texture_region_size = Vector2i(ts, ts)
 	tileset.add_source(src, 0)
+	TerrainBlend.add_source(tileset)
 	var h := ts / 2.0
 	var square := PackedVector2Array([Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h)])
 	for row in ids.size():
@@ -45,6 +37,35 @@ static func build() -> TileSet:
 				data.add_collision_polygon(0)
 				data.set_collision_polygon_points(0, 0, square)
 	return tileset
+
+
+## One tile's VARIANTS variants side by side (ts*VARIANTS x ts, RGBA8): its art, or a placeholder.
+static func strip(row: int) -> Image:
+	var ts := Content.cfg_i("world.tile_size", 16)
+	var id := str(Content.ids("tiles")[row])
+	var out := Image.create_empty(ts * VARIANTS, ts, false, Image.FORMAT_RGBA8)
+	var art := Visuals.tile_image(id)
+	var tile_e := Content.get_entry("tiles", id)
+	if art == null and tile_e.has("art_rotated"):  # e.g. bridge_ew = bridge turned 90 degrees
+		var src := Visuals.tile_image(str(tile_e.art_rotated))
+		if src:
+			src.convert(Image.FORMAT_RGBA8)
+			art = Image.create_empty(src.get_width(), src.get_height(), false, Image.FORMAT_RGBA8)
+			for v in maxi(1, src.get_width() / ts):
+				var cell := src.get_region(Rect2i(v * ts, 0, ts, ts))
+				cell.rotate_90(CLOCKWISE)
+				art.blit_rect(cell, Rect2i(0, 0, ts, ts), Vector2i(v * ts, 0))
+	if art:
+		art.convert(Image.FORMAT_RGBA8)
+		var variants := maxi(1, art.get_width() / ts)
+		for v in VARIANTS:
+			out.blit_rect(art, Rect2i((v % variants) * ts, 0, ts, ts), Vector2i(v * ts, 0))
+	else:
+		var tile := Content.get_entry("tiles", id)
+		var is_object := str(tile.get("layer", "ground")) == "object"
+		for v in VARIANTS:
+			_paint(out, Vector2i(v * ts, 0), ts, Color.html(str(tile.get("color", "#ff00ff"))), str(tile.get("pattern", "")), row * 13 + v, is_object)
+	return out
 
 
 ## Greybox tile: base colour, light per-pixel noise, and a simple pattern hint.
@@ -98,6 +119,10 @@ static func _paint(img: Image, o: Vector2i, ts: int, base: Color, pattern: Strin
 		"planks":
 			for y in range(0, ts, 4):
 				for x in ts:
+					img.set_pixel(o.x + x, o.y + y, base.darkened(0.3))
+		"planks_v":
+			for x in range(0, ts, 4):
+				for y in ts:
 					img.set_pixel(o.x + x, o.y + y, base.darkened(0.3))
 		"cobble":
 			for y in range(0, ts, 5):

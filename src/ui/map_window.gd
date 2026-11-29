@@ -79,7 +79,7 @@ func _show(town_id: String) -> void:
 	var tiles_per_hour := Content.cfg_f("player.speed", 64.0) / w.tile_size * Content.cfg_f("time.day_length_seconds", 600.0) / 24.0
 	var lines: Array = []
 	lines.append("%s\n%s" % [t.name, GameState.town_type_name(town_id)])
-	if dist < Content.cfg_f("world.town_safe_radius", 9.0):
+	if dist * w.tile_size < w.town_radius_px(t):
 		lines.append("You are here.")
 	else:
 		lines.append("%d tiles away (about %.1f hours on foot, more by road)" % [int(dist), dist / tiles_per_hour])

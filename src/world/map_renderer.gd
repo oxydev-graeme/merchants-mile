@@ -24,6 +24,13 @@ static func render(w: WorldModel, scale: int = 1, with_overlay: bool = true) -> 
 	if with_overlay:
 		var road_col := Color("#d9c08a")
 		var k := float(scale) / w.chunk_size
+		var river_col := Color.html(str(Content.get_entry("tiles", "water").get("color", "#2f6496")))
+		for r in w.rivers:
+			var rp: Array = r.get("points", [])
+			for i in rp.size() - 1:
+				_line(img, rp[i] * k, rp[i + 1] * k, river_col)
+				if scale >= 3:
+					_line(img, rp[i] * k + Vector2(1, 0), rp[i + 1] * k + Vector2(1, 0), river_col)
 		for r in w.roads:
 			var pts: Array = r.get("points", [])
 			for i in pts.size() - 1:

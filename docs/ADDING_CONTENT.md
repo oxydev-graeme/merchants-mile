@@ -102,6 +102,30 @@ Order matters: the first entry whose `rule` matches wins, and the last entry is 
 - `scatter`: tiles placed at random; object-layer tiles go on top of the ground.
 - Preview the result: `godot --headless --path . res://tools/world_preview.tscn -- --seed=777 --out=/abs/path.png`.
 
+## A big prop (large tree, boulder, crag): `data/props.json`
+```json
+{ "id": "willow", "name": "Willow", "size": [32, 40], "variants": 3, "footprint": [1, 1],
+  "color": "#3f6a3a", "shape": "tree", "fade": true, "collider": [10, 7] }
+```
+`size` is one variant; art is `art/sprites/<id>.png`, a strip of `variants` frames (else a
+greybox silhouette from `shape`: tree, pine, boulder, crag). `footprint` (tiles, at most 2x2)
+blocks walking; `collider` (px) is a smaller physics box at the base, else the footprint. `fade`
+makes it see-through when you walk behind it. `any_ground` lets it stand on unwalkable ground
+(crags on mountains). Add a `"mine"` block (below) to make it mineable. Then place it from a
+biome: `"props": [ { "id": "willow", "density": 0.3, "clump": 0.8 } ]` (density is per 3x3 block;
+`clump` 0..1 groups it into thickets with bare ground between).
+
+## Something mineable
+Any object tile (`tiles.json`) or prop can take a `"mine"` block:
+`{ "tool": "pickaxe", "hits": 3, "yield": { "stone": [1, 2] }, "chance": { "iron_ore": [0.15, 1, 1] } }`
+(`yield` = [min, max] always; `chance` = [probability, min, max]). The tool is a good id the
+player must carry.
+
+## Town look: `town_types.json` "size" and "clutter", config "towns"
+`size` 1..3 sets the square, street length and building count; `clutter` lists the small
+sprites dropped by doors (barrel, crates, bench, planter, haybale). New house sprites go in
+config `towns.houses`. Building art sizes come from the PNGs, so a bigger house just works.
+
 ## A tile: `data/tiles.json`
 ```json
 { "id": "snow", "name": "Snow", "color": "#e6ecf0", "walkable": true, "pattern": "speckle" }
@@ -110,6 +134,11 @@ Order matters: the first entry whose `rule` matches wins, and the last entry is 
 - `pattern` (placeholder only): `speckle`, `waves`, `blades`, `flowers`, `tree`, `rock`,
   `planks`, `cobble`.
 - `road`, `bridge` and `town_floor` are required by the generator.
+- `"blend": N` (ground only) gives it soft edges: where it touches ground with a lower `blend`,
+  it spills over the border. Priorities must be unique; leave `blend` out to keep hard edges
+  (bridges do). Current order, low to high: deep water, water, mountain, town square, swamp,
+  bog water, sand, desert sand, hills, forest floor, grass, road. Depth, wobble, inner-corner
+  fillet and the dithered rim are tuned in `config.json` "blend".
 
 ## A quest type (code + data)
 1. `src/quests/templates/bounty_quest.gd`:

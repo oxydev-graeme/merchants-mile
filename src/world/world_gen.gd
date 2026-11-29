@@ -5,7 +5,9 @@ extends RefCounted
 ##   2. towns: spaced out on land, type chosen from data/town_types.json by biome
 ##   3. roads: A* over the macro grid; Kruskal-style so every kept town is connected,
 ##      plus a few extra links for loops; towns that can't be reached are dropped
-##   4. rasterise: roads, bridges and town plazas written into WorldModel.overrides
+##   0. rivers: from high ground, downhill on the macro grid to the sea (or a lake)
+##   4. rasterise: rivers, then roads (bridges where they cross water), then town plazas,
+##      all written into WorldModel.overrides
 ## If a seed gives too few towns, the next seed is tried (the model records the seed used).
 ## New world features (dungeons, ruins, landmarks) belong here as another stage.
 
@@ -20,12 +22,14 @@ static func generate(seed_value: int) -> WorldModel:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = w.world_seed
 		_build_macro(w)
+		_build_rivers(w, rng)
 		_place_towns(w, rng)
 		_build_roads(w, rng)
 		if w.towns.size() >= min_towns:
 			break
 		push_warning("WorldGen: seed %d gave only %d towns, retrying" % [w.world_seed, w.towns.size()])
 	_rasterize(w)
+	w.clear_prop_cache()  # props rolled before roads and plazas existed may sit on them
 	return w
 
 
@@ -54,7 +58,7 @@ static func _place_towns(w: WorldModel, rng: RandomNumberGenerator) -> void:
 			break
 		var c := Vector2i(rng.randi_range(margin, n - 1 - margin), rng.randi_range(margin, n - 1 - margin))
 		var b := w.macro_biome(c)
-		if not w.biome_walkable(b):
+		if not w.biome_walkable(b) or _near_river(w, c, 1):
 			continue
 		var too_close := false
 		for t in w.towns:
@@ -126,6 +130,139 @@ static func _make_name(rng: RandomNumberGenerator, used: Dictionary) -> String:
 	return "Town %d" % used.size()
 
 
+# --- Rivers ------------------------------------------------------------------
+
+## Rivers run on the macro grid: from a high chunk, always to the lowest unvisited neighbour,
+## until they reach the sea (or join another river). A river that gets stuck in a hollow for
+## too long ends in a lake. Kept rivers are recorded in w.rivers as {cells, lake}.
+static func _build_rivers(w: WorldModel, rng: RandomNumberGenerator) -> void:
+	var n := w.size_chunks
+	var want := Content.cfg_i("world.river_count", 12)
+	var min_len := Content.cfg_i("world.river_min_chunks", 8)
+	var half := w.chunk_size / 2
+	var elev := PackedFloat32Array()
+	elev.resize(n * n)
+	for cy in n:
+		for cx in n:
+			elev[cy * n + cx] = w.elevation(cx * w.chunk_size + half, cy * w.chunk_size + half)
+	var taken := {}  # chunk -> true for chunks with a river
+	var sources: Array[Vector2i] = []
+	for i in want * 60:
+		if w.rivers.size() >= want:
+			break
+		var c := Vector2i(rng.randi_range(4, n - 5), rng.randi_range(4, n - 5))
+		var e := elev[c.y * n + c.x]
+		if e < 0.3 or e > 0.6 or taken.has(c):
+			continue
+		var far := true
+		for s in sources:
+			far = far and Vector2(s).distance_to(Vector2(c)) > 14.0
+		if not far:
+			continue
+		var cells: Array[Vector2i] = [c]
+		var seen := {c: true}
+		var uphill := 0
+		var ends := ""
+		while cells.size() < 400:
+			var cur: Vector2i = cells[-1]
+			var best := Vector2i.MAX
+			var best_e := INF
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var q: Vector2i = cur + d
+				if q.x < 0 or q.y < 0 or q.x >= n or q.y >= n or seen.has(q):
+					continue
+				var qe := elev[q.y * n + q.x] + rng.randf() * 0.01
+				if qe < best_e:
+					best_e = qe
+					best = q
+			if best == Vector2i.MAX:
+				ends = "lake"
+				break
+			if best_e > elev[cur.y * n + cur.x]:
+				uphill += 1
+				if uphill > 3:
+					ends = "lake"
+					break
+			cells.append(best)
+			seen[best] = true
+			if not w.biome_walkable(w.macro_biome(best)) and w.biome_id(w.macro_biome(best)).contains("ocean"):
+				ends = "sea"
+				break
+			if taken.has(best):
+				ends = "join"
+				break
+		if cells.size() < min_len or ends == "":
+			continue
+		for q in cells:
+			taken[q] = true
+		sources.append(c)
+		w.rivers.append({"cells": cells, "lake": ends == "lake"})
+	w.river_chunks = taken
+
+
+static func _near_river(w: WorldModel, c: Vector2i, r: int) -> bool:
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			if w.river_chunks.has(c + Vector2i(dx, dy)):
+				return true
+	return false
+
+
+## Water tiles for each river: a smoothed, wiggling line through jittered chunk centres,
+## 2 tiles wide at the source widening to 4 near the mouth, plus a lake if it ended in one.
+static func _rasterize_rivers(w: WorldModel) -> void:
+	var water := Content.index_of("tiles", "water")
+	var cs := w.chunk_size
+	for r in w.rivers:
+		var cells: Array = r.cells
+		var pts: Array[Vector2] = []
+		for c in cells:
+			var jx := (WorldModel.hash2(c.x, c.y, w.world_seed + 91) - 0.5) * cs * 0.6
+			var jy := (WorldModel.hash2(c.x, c.y, w.world_seed + 92) - 0.5) * cs * 0.6
+			pts.append(Vector2(c.x * cs + cs / 2.0 + jx, c.y * cs + cs / 2.0 + jy))
+		var tiles: Array = []
+		var total := pts.size() - 1
+		for i in total:
+			var p0: Vector2 = pts[maxi(i - 1, 0)]
+			var p1: Vector2 = pts[i]
+			var p2: Vector2 = pts[i + 1]
+			var p3: Vector2 = pts[mini(i + 2, total)]
+			var steps := int(p1.distance_to(p2) * 1.5) + 1
+			for s in steps:
+				var t := float(s) / steps
+				var p := _catmull(p0, p1, p2, p3, t)
+				var along := (i + t) / maxf(1.0, total)
+				var rad := lerpf(1.0, 2.1, along)
+				_stamp(w, p, rad, water)
+		if r.lake:
+			var end: Vector2 = pts[-1]
+			var lr := 3.0 + WorldModel.hash2(int(end.x), int(end.y), w.world_seed + 93) * 4.0
+			for k in 6:  # a lumpy lake: overlapping discs
+				var o := Vector2.from_angle(k * 1.1 + w.world_seed) * lr * 0.6
+				_stamp(w, end + o, lr * (0.6 + 0.1 * k), water)
+		r["points"] = pts
+
+
+static func _catmull(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: float) -> Vector2:
+	var t2 := t * t
+	var t3 := t2 * t
+	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
+
+
+## Water in a disc of radius `rad` tiles round `p` (tiles), except over the sea itself.
+static func _stamp(w: WorldModel, p: Vector2, rad: float, water: int) -> void:
+	var r := int(ceil(rad))
+	var c := Vector2i(floori(p.x), floori(p.y))
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			var t := c + Vector2i(dx, dy)
+			if Vector2(t) .distance_to(p - Vector2(0.5, 0.5)) > rad or not w.in_bounds(t.x, t.y):
+				continue
+			if w.is_override(t) or not w.tile_walkable(w.base_tile_at(t.x, t.y)) and w.biome_id(w.biome_at(t.x, t.y)).contains("ocean"):
+				continue
+			w.set_override(t, water)
+
+
 # --- Roads -------------------------------------------------------------------
 
 static func _build_roads(w: WorldModel, rng: RandomNumberGenerator) -> void:
@@ -139,7 +276,9 @@ static func _build_roads(w: WorldModel, rng: RandomNumberGenerator) -> void:
 			var b := w.macro[cy * n + cx]
 			var c := Vector2i(cx, cy)
 			if w.biome_walkable(b):
-				astar.set_point_weight_scale(c, w.biome_road_cost(b))
+				# Rivers cost extra, so roads cross them instead of running alongside.
+				var river := Content.cfg_f("world.road_river_cost", 4.0) if w.river_chunks.has(c) else 0.0
+				astar.set_point_weight_scale(c, w.biome_road_cost(b) + river)
 			else:
 				astar.set_point_solid(c, true)
 
@@ -206,13 +345,72 @@ static func _build_roads(w: WorldModel, rng: RandomNumberGenerator) -> void:
 	w.roads = w.roads.filter(func(r): return kept_ids.has(r.a) and kept_ids.has(r.b))
 
 
+## A straight deck from bank tile `from` to bank tile `to`, 3 tiles wide, along the main axis.
+## East-west decks use the rotated plank tile (bridge_ew) so planks always cross the way you walk.
+static func _bridge(w: WorldModel, from: Vector2i, to: Vector2i, road: int, bridge: int) -> void:
+	var vertical := absi(to.y - from.y) >= absi(to.x - from.x)
+	var deck := bridge if vertical else Content.index_of("tiles", "bridge_ew")
+	if deck < 0:
+		deck = bridge
+	var mid := (from + to) / 2
+	var lo := mini(from.y, to.y) if vertical else mini(from.x, to.x)
+	var hi := maxi(from.y, to.y) if vertical else maxi(from.x, to.x)
+	# Another road already bridged this crossing (roads often share a stretch): use that one.
+	for s in range(lo - 1, hi + 2):
+		for k in range(-3, 4):
+			var q := Vector2i(mid.x + k, s) if vertical else Vector2i(s, mid.y + k)
+			if _is_bridge(w, q):
+				return
+	for s in range(lo - 1, hi + 2):
+		for k in range(-1, 2):
+			var q := Vector2i(mid.x + k, s) if vertical else Vector2i(s, mid.y + k)
+			if not w.in_bounds(q.x, q.y):
+				continue
+			if (s >= lo and s <= hi) or _needs_bridge(w, q) or _is_bridge(w, q):
+				w.set_override(q, deck)  # a rectangle bank to bank, plus any water it overhangs
+			elif not w.is_override(q) or w.tile_at(q.x, q.y) == road:
+				w.set_override(q, road)
+	# Join the deck's ends to where the road meets each bank.
+	for end in [from, to]:
+		var tip := Vector2i(mid.x, end.y + (-1 if end.y < mid.y else 1)) if vertical else Vector2i(end.x + (-1 if end.x < mid.x else 1), mid.y)
+		_line_plain(w, end, tip, road)
+
+
+## Water a road must bridge. Ground marked "road_fills" (bog pools) is just paved over, so
+## swamp roads become causeways instead of a scatter of plank rafts.
+## Only rivers and their lakes (water overrides) get bridges: roads only ever clip the sea at
+## the coast (the macro route avoids sea chunks), so there they're built out as a causeway.
+static func _needs_bridge(w: WorldModel, q: Vector2i) -> bool:
+	var g := w.ground_at(q.x, q.y)
+	if w.tile_walkable(g) or not w.is_override(q):
+		return false
+	return not bool(Content.entry_at("tiles", g).get("road_fills", false))
+
+
+static func _is_bridge(w: WorldModel, q: Vector2i) -> bool:
+	if not w.is_override(q):
+		return false
+	var id := str(Content.entry_at("tiles", w.tile_at(q.x, q.y)).get("id", ""))
+	return id == "bridge" or id == "bridge_ew"
+
+
+static func _line_plain(w: WorldModel, a: Vector2i, b: Vector2i, road: int) -> void:
+	var n := maxi(absi(b.x - a.x), absi(b.y - a.y))
+	for i in n + 1:
+		var p := Vector2i(Vector2(a).lerp(Vector2(b), float(i) / maxf(1.0, n)).round())
+		for o in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(0, 1)]:
+			var q: Vector2i = p + o
+			if not _needs_bridge(w, q) and not _is_bridge(w, q):
+				w.set_override(q, road)
+
+
 # --- Rasterise roads and plazas into tile overrides ----------------------------
 
 static func _rasterize(w: WorldModel) -> void:
+	_rasterize_rivers(w)
 	var cs := w.chunk_size
 	var road := Content.index_of("tiles", "road")
 	var bridge := Content.index_of("tiles", "bridge")
-	var plaza := Content.index_of("tiles", "town_floor")
 	for r in w.roads:
 		var cells: Array = r.cells
 		var pts: Array = [w.town_by_id[r.a].tile]
@@ -223,18 +421,45 @@ static func _rasterize(w: WorldModel) -> void:
 			pts.append(Vector2i(c.x * cs + cs / 2 + jx, c.y * cs + cs / 2 + jy))
 		pts.append(w.town_by_id[r.b].tile)
 		r["points"] = pts
-		for i in pts.size() - 1:
-			_line(w, pts[i], pts[i + 1], road, bridge)
-	var radius := Content.cfg_i("world.plaza_radius", 5)
+		_lay_road(w, pts, road, bridge)
 	for t in w.towns:
-		var center: Vector2i = t.tile
-		for dy in range(-radius, radius + 1):
-			for dx in range(-radius, radius + 1):
-				if dx * dx + dy * dy <= radius * radius + 1:
-					w.set_override(center + Vector2i(dx, dy), plaza)
+		var trng := RandomNumberGenerator.new()
+		trng.seed = w.world_seed * 31 + hash(str(t.id))
+		t["layout"] = TownLayout.build(w, t, trng)
+		t["radius"] = float(t.layout.radius)
 
 
-static func _line(w: WorldModel, a: Vector2i, b: Vector2i, road: int, bridge: int) -> void:
+## A road along `pts` (tiles), 2 tiles wide, walked as one continuous line so a crossing that
+## spans two segments is still one bridge. Where it meets river water it lays a straight 3-wide
+## deck across (along the road's main axis) instead of a staircase of planks.
+static func _lay_road(w: WorldModel, pts: Array, road: int, bridge: int) -> void:
+	var tiles: Array[Vector2i] = []
+	for i in pts.size() - 1:
+		var seg := _bresenham(pts[i], pts[i + 1])
+		if i > 0:
+			seg.remove_at(0)
+		tiles.append_array(seg)
+	var wet_from := Vector2i.MAX  # last dry tile before the current water crossing
+	var last_dry: Vector2i = tiles[0]
+	for p in tiles:
+		var wet := _needs_bridge(w, p)  # rivers are already overrides
+		if wet and wet_from == Vector2i.MAX:
+			wet_from = last_dry
+		elif not wet:
+			if wet_from != Vector2i.MAX:
+				_bridge(w, wet_from, p, road, bridge)
+				wet_from = Vector2i.MAX
+			for o in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(0, 1)]:
+				var q: Vector2i = p + o
+				if not _needs_bridge(w, q) and not _is_bridge(w, q):
+					w.set_override(q, road)
+			last_dry = p
+	if wet_from != Vector2i.MAX:
+		_bridge(w, wet_from, tiles[-1], road, bridge)
+
+
+static func _bresenham(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
 	var dx := absi(b.x - a.x)
 	var dy := -absi(b.y - a.y)
 	var sx := 1 if a.x < b.x else -1
@@ -242,12 +467,9 @@ static func _line(w: WorldModel, a: Vector2i, b: Vector2i, road: int, bridge: in
 	var err := dx + dy
 	var p := a
 	while true:
-		for o in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(0, 1)]:
-			var q: Vector2i = p + o
-			var under := w.base_tile_at(q.x, q.y)
-			w.set_override(q, road if w.tile_walkable(under) else bridge)
+		out.append(p)
 		if p == b:
-			break
+			return out
 		var e2 := 2 * err
 		if e2 >= dy:
 			err += dy
@@ -255,3 +477,6 @@ static func _line(w: WorldModel, a: Vector2i, b: Vector2i, road: int, bridge: in
 		if e2 <= dx:
 			err += dx
 			p.y += sy
+	return out
+
+

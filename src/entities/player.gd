@@ -19,6 +19,7 @@ var facing := Vector2.DOWN
 var stamina: float
 var exhausted := false
 var knockback := Vector2.ZERO
+var god_mode := false  ## console "god": take no damage
 var can_attack := true  ## false while placing structures (Space/click builds instead)
 var path := PackedVector2Array()  ## remaining click-to-walk waypoints (feet anchors)
 var _move := Vector2.ZERO         ## eased walking velocity (without knockback)
@@ -26,6 +27,7 @@ var _attack_cd := 0.0
 var _invuln := 0.0
 var _goal := Vector2.INF          ## where the current click path ends
 var _attack_id := 0               ## instance id of a clicked mob we're walking up to (0 = none)
+var _mine_rect := Rect2()         ## a clicked rock we're walking up to (empty = none)
 var _repath_t := 0.0
 var _stuck_t := 0.0
 var _repaths := 0
@@ -48,6 +50,7 @@ func _ready() -> void:
 	_sprite.setup("player")
 	add_child(_sprite)
 	_sprite.stepped.connect(_on_step)
+	Events.tavern_drink.connect(func(_t): stamina = Content.cfg_f("player.stamina_max", 100.0))
 	var shape := CollisionShape2D.new()
 	var rect := RectangleShape2D.new()
 	rect.size = Vector2(8, 6)
@@ -252,6 +255,14 @@ func _follow_path(delta: float) -> Vector2:
 			_set_path(target_mob.global_position, false)
 	elif _attack_id != 0:
 		cancel_path()  # it died or despawned
+	elif _mine_rect.has_area():
+		var r := _mine_rect
+		var near := Vector2(clampf(global_position.x, r.position.x, r.end.x), clampf(global_position.y, r.position.y, r.end.y))
+		if near.distance_to(global_position) <= Mining.REACH * 0.9:
+			facing = (r.get_center() - global_position).normalized()
+			cancel_path()
+			attack()
+			return Vector2.ZERO
 	elif Input.is_action_pressed("click") and _goal != Vector2.INF:
 		# Holding the button down steers: the goal follows the cursor.
 		_repath_t -= delta
@@ -299,6 +310,7 @@ func _set_path(pos: Vector2, announce: bool) -> bool:
 
 
 func cancel_path() -> void:
+	_mine_rect = Rect2()
 	path = PackedVector2Array()
 	_goal = Vector2.INF
 	_attack_id = 0
@@ -308,9 +320,21 @@ func cancel_path() -> void:
 
 
 ## Left click in the world: strike a creature under the cursor (walking up to it if needed),
-## otherwise walk to the spot.
+## swing at a rock or boulder (with a pickaxe), otherwise walk to the spot.
 func click_at(pos: Vector2) -> void:
 	cancel_path()
+	var rock := Mining.at_tile(GameState.world.tile_of(pos)) if can_attack else {}
+	if not rock.is_empty() and Mining.has_tool(rock.def):
+		var r: Rect2 = rock.rect
+		var near := Vector2(clampf(global_position.x, r.position.x, r.end.x), clampf(global_position.y, r.position.y, r.end.y))
+		if near.distance_to(global_position) <= Mining.REACH:
+			facing = (r.get_center() - global_position).normalized()
+			attack()
+			return
+		_mine_rect = r
+		_repath_t = REPATH_SECONDS
+		_set_path(r.get_center(), true)
+		return
 	var mob := _mob_at(pos)
 	if mob and can_attack:
 		var to := mob.global_position - global_position
@@ -367,14 +391,22 @@ func attack() -> void:
 	var dmg := Content.cfg_f("player.attack_damage", 10.0)
 	_swing_fx(reach)
 	Sfx.play("swing", -3.0)
+	var hit_mob := false
 	for m in get_tree().get_nodes_in_group("mobs"):
 		var to: Vector2 = m.global_position - global_position
 		if to.length() <= reach and (to.length() < 8.0 or facing.dot(to.normalized()) > 0.3):
 			m.take_hit(dmg, to.normalized())
+			hit_mob = true
+	if not hit_mob:
+		var rock := Mining.target(global_position, facing)
+		if not rock.is_empty():
+			var msg := Mining.strike(rock)
+			if msg != "":
+				Events.message.emit(msg)
 
 
 func take_damage(amount: float, from_dir: Vector2) -> void:
-	if _invuln > 0.0 or GameState.current_town_id != "":
+	if _invuln > 0.0 or god_mode or GameState.current_town_id != "":
 		return
 	_invuln = 0.6
 	knockback = from_dir * 160.0

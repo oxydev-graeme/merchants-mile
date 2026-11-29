@@ -1,0 +1,307 @@
+class_name TownLayout
+extends RefCounted
+## Lays out a town: a cobbled square, 2 to 4 streets running out from it (along the roads
+## that arrive where possible), buildings on lots down both sides, clutter by the doors, lamps
+## spaced along the streets, and the walk points villagers wander between. Pure data and
+## deterministic from the seed: WorldGen stores it as town.layout and writes the ground into
+## WorldModel.overrides; TownNode turns it into sprites. All positions are local px from the
+## town centre (the middle of the square); building positions are bottom-centre anchors.
+##
+## Size comes from town_types.json "size" (1 hamlet .. 3 city). Tuning lives in config "towns".
+
+const DIRS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+const STREET_HALF := 1  ## street is 2 * STREET_HALF + 1 tiles wide
+
+
+static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var ts := w.tile_size
+	var size := int(Content.get_entry("town_types", str(town.type)).get("size", 2))
+	var center: Vector2i = town.tile
+	var plaza_r := Content.cfg_i("towns.plaza_radius_base", 4) + size
+	var arm_len := Content.cfg_i("towns.street_base", 8) + Content.cfg_i("towns.street_per_size", 5) * size
+	var out := {"size": size, "plaza_radius": plaza_r, "buildings": [], "lamps": [], "arms": [], "radius": 0.0}
+	var occupied: Array[Rect2] = []  # local px rects already used (buildings, streets, square)
+
+	# The square.
+	var plaza := Content.index_of("tiles", "town_floor")
+	var street := Content.index_of("tiles", "street")
+	var clear_r := plaza_r + arm_len + 3
+	_clear_area(w, center, clear_r, town)
+	w.clear_prop_cache()  # props rolled before the clearing would still block lots
+	for dy in range(-plaza_r, plaza_r + 1):
+		for dx in range(-plaza_r, plaza_r + 1):
+			if dx * dx + dy * dy <= plaza_r * plaza_r + 1:
+				_pave(w, center + Vector2i(dx, dy), plaza, true)
+	# (The square itself needs no rect: lots refuse town_floor tiles.)
+
+	# Streets: where the roads come in first, then random others, up to 1 + size arms.
+	var dirs: Array[Vector2i] = []
+	for d in _road_dirs(w, town):
+		if not dirs.has(d):
+			dirs.append(d)
+	var spare := DIRS.duplicate()
+	_shuffle(spare, rng)
+	for d in spare:
+		if dirs.size() >= mini(4, 1 + size):
+			break
+		if not dirs.has(d):
+			dirs.append(d)
+	for d in dirs:
+		var length := 0
+		for k in range(plaza_r, plaza_r + arm_len + 1):
+			var p := center + d * k
+			if not _buildable(w, p, true):
+				break
+			length = k
+			var side := Vector2i(d.y, d.x)  # perpendicular
+			for o in range(-STREET_HALF, STREET_HALF + 1):
+				_pave(w, p + side * o, street)
+		if length <= plaza_r + 2:
+			continue
+		var a0 := Vector2(d) * (plaza_r + 1) * ts
+		var a1 := Vector2(d) * length * ts
+		out.arms.append({"dir": d, "from": a0, "to": a1})
+		var half := (STREET_HALF + 0.5) * ts
+		var r := Rect2(a0, Vector2.ZERO).expand(a1).grow(half)
+		occupied.append(r)
+
+	# Roads were cleared inside the town; join each one back on at the end of the nearest
+	# street (or the edge of the square) so they lead into the streets, not alongside them.
+	_rejoin_roads(w, town, out.arms, plaza_r, clear_r)
+
+	# Square furniture (fixed spots, as before), then lots round the square and along the streets.
+	var stall_at := Vector2(0, -14)
+	_place(out, occupied, "market_stall", stall_at, w, center, true)
+	_place(out, occupied, "notice_board", Vector2(30, -10), w, center, true)
+	_place(out, occupied, "well", Vector2(0, plaza_r * ts * 0.55), w, center, true)
+	var queue: Array[String] = ["inn", "tavern"]
+	var homes: Array = Content.cfg("towns.houses", ["house", "house_b", "house_c"])
+	var wanted := Content.cfg_i("towns.buildings_base", 4) + Content.cfg_i("towns.buildings_per_size", 4) * size
+	for i in wanted:
+		queue.append(str(homes[rng.randi() % homes.size()]))
+	var clutter: Array = Content.get_entry("town_types", str(town.type)).get("clutter", ["barrel", "crates", "planter", "bench"])
+	var lots := _ring_lots(plaza_r, ts) + _lots(out.arms, ts)
+	for lot in lots:
+		if queue.is_empty():
+			break
+		var id: String = queue[0]
+		var at := _ring_anchor(lot, id, ts) if lot.has("ring") else _lot_anchor(lot, id, ts)
+		if _place(out, occupied, id, at, w, center, false):
+			queue.pop_front()
+			if rng.randf() < Content.cfg_f("towns.clutter_chance", 0.6) and not clutter.is_empty():
+				var cid := str(clutter[rng.randi() % clutter.size()])
+				var bw := float(Visuals.sprite(id).get_width())
+				var sgn := -1.0 if rng.randf() < 0.5 else 1.0
+				_place(out, occupied, cid, at + Vector2(sgn * (bw / 2.0 + 7.0), -1.0), w, center, false)
+
+	# Lamps: two on the square, then along each street, spaced well apart so pools of light
+	# don't merge and wash the screen out.
+	var gap := Content.cfg_f("towns.lamp_spacing_tiles", 8.0) * ts
+	out.lamps.append(Vector2(-(plaza_r - 1) * ts, 6))
+	out.lamps.append(Vector2((plaza_r - 1) * ts, 6))
+	var flip := 1.0
+	for arm in out.arms:
+		var a0: Vector2 = arm.from
+		var a1: Vector2 = arm.to
+		var d := Vector2(arm.dir)
+		var side := Vector2(d.y, d.x)
+		var along := gap * 0.75
+		while along < a0.distance_to(a1):
+			out.lamps.append(a0 + d * along + side * flip * (STREET_HALF + 0.9) * ts + Vector2(0, 4))
+			flip = -flip
+			along += gap
+
+	# Walk points for villagers: the square's middle plus points down each street.
+	var walk: Array = [Vector2.ZERO, Vector2(-plaza_r * 0.5, plaza_r * 0.3) * ts, Vector2(plaza_r * 0.5, plaza_r * 0.3) * ts]
+	for arm in out.arms:
+		var a0: Vector2 = arm.from
+		var a1: Vector2 = arm.to
+		for f in [0.0, 0.5, 1.0]:
+			walk.append(a0.lerp(a1, f))
+	out["walk"] = walk
+	var reach := float(plaza_r)
+	for arm in out.arms:
+		reach = maxf(reach, (arm.to as Vector2).length() / ts)
+	out.radius = reach + 2.0
+	return out
+
+
+## Where each road arriving at this town leaves it, as cardinal directions.
+static func _road_dirs(w: WorldModel, town: Dictionary) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for r in w.roads:
+		var pts: Array = r.get("points", [])
+		if pts.size() < 2:
+			continue
+		var next: Vector2i
+		if r.a == town.id:
+			next = pts[1]
+		elif r.b == town.id:
+			next = pts[pts.size() - 2]
+		else:
+			continue
+		var v := Vector2(next - (town.tile as Vector2i))
+		out.append(Vector2i(int(signf(v.x)), 0) if absf(v.x) > absf(v.y) else Vector2i(0, int(signf(v.y))))
+	return out
+
+
+## Lots facing the square, round its edge (the inn and tavern go here first).
+static func _ring_lots(plaza_r: int, ts: int) -> Array:
+	var lots: Array = []
+	for i in 16:
+		var a := TAU * i / 16.0 - PI / 2.0
+		lots.append({"ring": Vector2.from_angle(a) * (plaza_r + 0.8) * ts, "t": -1.0})
+	# North side first: those buildings face the square with their doors.
+	lots.sort_custom(func(x, y): return x.ring.y < y.ring.y)
+	return lots
+
+
+## Bottom-centre anchor for building `id` on a lot at the square's edge, standing outside it.
+static func _ring_anchor(lot: Dictionary, id: String, ts: int) -> Vector2:
+	var tex := Visuals.sprite(id)
+	var p: Vector2 = lot.ring
+	var bw := float(tex.get_width())
+	var bh := float(tex.get_height())
+	var out := p + Vector2(signf(p.x) * bw * 0.35 * absf(p.normalized().x), 0)
+	if p.y < -ts:
+		return out + Vector2(0, 2)            # north: base on the square's edge, door onto it
+	if p.y > ts:
+		return out + Vector2(0, bh + 2)       # south: stands just outside, back to the square
+	return out + Vector2(signf(p.x) * bw * 0.2, bh * 0.5)
+
+
+static func _rejoin_roads(w: WorldModel, town: Dictionary, arms: Array, plaza_r: int, clear_r: int) -> void:
+	var road := Content.index_of("tiles", "road")
+	var center: Vector2i = town.tile
+	for r in w.roads:
+		var pts: Array = r.get("points", [])
+		if pts.size() < 2 or (r.a != town.id and r.b != town.id):
+			continue
+		var seq := pts.duplicate()
+		if r.b == town.id:
+			seq.reverse()
+		var out_pt := Vector2i.MAX  # first tile of the road outside the cleared circle
+		for i in seq.size() - 1:
+			for p in WorldGen._bresenham(seq[i], seq[i + 1]):
+				if Vector2(p - center).length() > clear_r - 1 and out_pt == Vector2i.MAX:
+					out_pt = p
+			if out_pt != Vector2i.MAX:
+				break
+		if out_pt == Vector2i.MAX:
+			continue
+		var dir := Vector2(out_pt - center).normalized()
+		var target := center + Vector2i((dir * plaza_r).round())
+		var best := 0.6
+		for arm in arms:
+			var d := Vector2(arm.dir)
+			if d.dot(dir) > best:
+				best = d.dot(dir)
+				target = center + Vector2i(((arm.to as Vector2) / w.tile_size).round())
+		for p in WorldGen._bresenham(target, out_pt):
+			for o in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(0, 1)]:
+				var q: Vector2i = p + o
+				var id := str(Content.entry_at("tiles", w.tile_at(q.x, q.y)).get("id", ""))
+				if w.tile_walkable(w.ground_at(q.x, q.y)) and not ["street", "town_floor", "bridge", "bridge_ew"].has(id):
+					w.set_override(q, road)
+
+
+## Lots down both sides of each street: {"arm", "t" (px along), "side" (-1/1)}, nearest the
+## square first so the inn and tavern get the best spots.
+static func _lots(arms: Array, ts: int) -> Array:
+	var lots: Array = []
+	for arm in arms:
+		var a0: Vector2 = arm.from
+		var a1: Vector2 = arm.to
+		var t := ts * 0.5
+		while t < a0.distance_to(a1) - ts:
+			for side in [-1, 1]:
+				lots.append({"arm": arm, "t": t, "side": side})
+			t += ts * 1.5
+	lots.sort_custom(func(x, y): return x.t < y.t)
+	return lots
+
+
+## Bottom-centre anchor for building `id` on a lot.
+static func _lot_anchor(lot: Dictionary, id: String, ts: int) -> Vector2:
+	var tex := Visuals.sprite(id)
+	var bw := float(tex.get_width())
+	var bh := float(tex.get_height())
+	var arm: Dictionary = lot.arm
+	var d := Vector2(arm.dir)
+	var p: Vector2 = (arm.from as Vector2) + d * float(lot.t)
+	var edge := (STREET_HALF + 0.5) * ts + 3.0
+	if d.x == 0.0:  # north-south street: buildings stand left and right of it
+		return p + Vector2(float(lot.side) * (edge + bw / 2.0), bh * 0.5)
+	# East-west street: north side backs onto it with the door facing the street; south side
+	# stands a step back from the kerb.
+	if lot.side < 0:
+		return p + Vector2(bw / 2.0, -edge + 2.0)
+	return p + Vector2(bw / 2.0, edge + bh)
+
+
+## Places `id` at `at` if its whole sprite fits on clear ground without overlapping anything.
+static func _place(out: Dictionary, occupied: Array[Rect2], id: String, at: Vector2, w: WorldModel, center: Vector2i, force: bool) -> bool:
+	var tex := Visuals.sprite(id)
+	var rect := Rect2(at - Vector2(tex.get_width() / 2.0, tex.get_height()), tex.get_size())
+	if not force:
+		for o in occupied:
+			if o.grow(-1.0).intersects(rect):
+				return false
+		var ts := float(w.tile_size)
+		# Local px are measured from the centre tile's middle, so shift by half a tile.
+		var lo := Vector2i(((rect.position + Vector2(ts, ts) * 0.5) / ts).floor())
+		var hi := Vector2i(((rect.end + Vector2(ts, ts) * 0.5 - Vector2.ONE) / ts).floor())
+		for y in range(lo.y, hi.y + 1):
+			for x in range(lo.x, hi.x + 1):
+				if not _buildable(w, center + Vector2i(x, y), false):
+					return false
+	occupied.append(rect.grow(2.0))
+	out.buildings.append([id, at])
+	return true
+
+
+## Can a street (or a building) go on this tile? Not on water, mountains, roads or bridges.
+static func _buildable(w: WorldModel, t: Vector2i, street: bool) -> bool:
+	if not w.in_bounds(t.x, t.y) or not w.is_walkable(t):
+		return false
+	if not w.is_override(t):
+		return true
+	var id := str(Content.entry_at("tiles", w.tile_at(t.x, t.y)).get("id", ""))
+	if street:
+		return id != "bridge" and id != "bridge_ew"
+	return not ["road", "bridge", "bridge_ew", "street", "town_floor"].has(id)
+
+
+static func _pave(w: WorldModel, t: Vector2i, tile: int, over_water: bool = false) -> void:
+	var id := str(Content.entry_at("tiles", w.tile_at(t.x, t.y)).get("id", ""))
+	if id == "bridge" or id == "bridge_ew" or (not over_water and not w.tile_walkable(w.ground_at(t.x, t.y))):
+		return
+	w.set_override(t, tile)
+
+
+## Clears trees, rocks and props from the town's ground (they'd stand in the streets) by
+## writing each tile's own ground back as an override. Bog pools are filled in.
+static func _clear_area(w: WorldModel, center: Vector2i, r: int, town: Dictionary) -> void:
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			if dx * dx + dy * dy > r * r:
+				continue
+			var t := center + Vector2i(dx, dy)
+			if not w.in_bounds(t.x, t.y):
+				continue
+			if w.is_override(t):
+				# Roads inside the town are taken up (_rejoin_roads lays them back to the streets).
+				if str(Content.entry_at("tiles", w.tile_at(t.x, t.y)).get("id", "")) != "road":
+					continue
+			var b := w.biome_at(t.x, t.y)
+			if not w.biome_walkable(b):
+				continue
+			w.set_override(t, Content.index_of("tiles", str(Content.entry_at("biomes", b).tile)))
+
+
+static func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
+	for i in range(a.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = a[i]
+		a[i] = a[j]
+		a[j] = tmp

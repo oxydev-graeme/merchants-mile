@@ -16,7 +16,33 @@
     "plaza_radius": 5,
     "town_safe_radius": 9,
     "road_link_distance_chunks": 40,
-    "extra_road_chance": 0.3
+    "extra_road_chance": 0.3,
+    "river_count": 18,
+    "river_min_chunks": 10,
+    "road_river_cost": 1.5,
+    "clump_frequency": 0.06
+  },
+  "towns": {
+    "plaza_radius_base": 4,
+    "street_base": 6,
+    "street_per_size": 4,
+    "buildings_base": 6,
+    "buildings_per_size": 7,
+    "houses": ["house", "house_b", "house_c"],
+    "clutter_chance": 0.6,
+    "lamp_spacing_tiles": 8,
+    "lamp_radius": 64,
+    "lamp_energy": 0.9,
+    "villagers_base": 2,
+    "villagers_per_size": 2
+  },
+  "blend": {
+    "enabled": true,
+    "depth": 5,
+    "wobble": 1.6,
+    "fillet": 12,
+    "dither": true,
+    "layers": 3
   },
   "time": {
     "day_length_seconds": 600,
@@ -70,6 +96,8 @@
     "road_spawn_factor": 0.35
   },
   "audio": { "enabled": true, "sfx_db": -6, "ambience_db": -16, "step_interval": 0.32 },
+  "pedlars": { "count": 8, "speed_tiles_per_hour": 40, "rest_hours": 4, "goods": 3, "markup": 1.25, "buy_cut": 0.8, "buy_limit": 20, "show_within_tiles": 40 },
+  "tavern": { "drink_cost": 3, "heal": 10, "rumours_per_day": 3, "rumour_radius_tiles": 900 },
   "transport": { "resale_fraction": 0.5 },
   "quests": { "offers_per_town": 2 },
   "market_events": { "daily_chances": [0.8, 0.4], "max_active": 6, "start_events": 3,

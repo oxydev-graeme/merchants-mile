@@ -54,8 +54,65 @@ tools/           test.sh, shot.sh, world_preview, sound_preview, codex/ (art pro
   unreachable towns are dropped). Roads are then rasterised to tiles, with bridges over water.
 - `ChunkManager` loads chunks within `view_radius_chunks`, a few per frame, nearest first.
   `WorldModel.chunk_tiles()` is pure, so threading it later is easy.
+- Soft biome edges (`TerrainBlend`): ground tiles with a `"blend"` priority spill a few pixels
+  over lower-priority neighbours. Per cell, the 8-neighbour pattern for each higher terrain is
+  reduced to one of 47 shapes (edges, rounded outer corners, filleted inner corners) x 4 cell
+  parities (edge wobble spans two tiles; parity also picks the texture variant). The masks are
+  generated at startup and cut from each terrain's own texture into atlas source 1, drawn on
+  `blend.layers` TileMapLayers between ground and objects. `TerrainBlend.chunk_overlays()` is
+  pure like `chunk_tiles()`. Visual only: collision and pathing stay per tile.
 - Collision: non-walkable tiles get a full-square polygon on physics layer 1. Player = layer 2,
   mobs = layer 3; both collide only with layer 1.
+
+## Props, clumps and mining
+- `data/props.json`: big y-sorted things (large trees, pines, boulders, crags). `WorldModel`
+  rolls at most one per `PROP_CELL` (3x3) block from the biome's `"props"` rules; the footprint
+  sits anywhere in the block but never in its last row/column, so props never touch (forests
+  stay walkable). `prop_in_block` is pure plus a cache (cleared after world gen and town layout);
+  `prop_covering(t)` makes footprint tiles unwalkable (`is_walkable`) and clears scatter objects
+  under them. `chunk_props(c)` lists props anchored in a chunk.
+- `ChunkManager` makes a `PropNode` (sprite + small static body) per prop in the Entities node
+  as chunks stream, and fades canopies the player stands behind (`fade`).
+- Scatter and props have a `"clump"` strength: density times a low-frequency noise factor
+  (`WorldModel.clump_factor`), so rocks and trees come in groups with bare ground between.
+- `Mining` (static): anything with a `"mine"` block (object tiles, props). `Player.attack()`
+  strikes `Mining.target()` when no mob is hit; clicking a rock walks up and swings. The last
+  hit puts the tile (or prop anchor) in `WorldModel.removed` (saved, v5), adds the yield and
+  emits `Events.world_changed`, which makes ChunkManager re-read that chunk.
+
+## Rivers, roads and bridges (src/world/world_gen.gd)
+Rivers are traced on the macro grid before towns (downhill from high chunks to the sea, or a
+lake if stuck), then rasterised as smoothed water overrides 2 to 4 tiles wide. Towns avoid river
+chunks; road A* pays `world.road_river_cost` extra per river chunk. `_lay_road` walks a whole road
+as one tile line: a run over river water becomes one straight 3-wide deck (`bridge` north-south,
+`bridge_ew` east-west, which is the bridge art rotated by TilePalette), reusing a deck another
+road already laid. Sea and bog under a road are paved over.
+
+## Towns (src/world/town_layout.gd, town_node.gd)
+`TownLayout.build` runs per town at the end of world gen: clears the town's ground (no trees or
+rocks; roads inside are taken up), paves a square and 2 to 4 streets (along arriving roads first),
+rejoins each road to a street end, then fills lots round the square and down both streets with
+the inn, tavern and houses (`towns.houses`), clutter by doors, and lamps spaced
+`towns.lamp_spacing_tiles` apart. The result is plain data in `town.layout` (`buildings`,
+`lamps`, `arms`, `walk`, `radius`), never saved. `town.radius` is the safe zone
+(`WorldModel.town_radius_px`). `TownNode` builds sprites and colliders from it and runs
+`Villager`s (no collision) between the `walk` points; most go indoors after dark.
+`TownNode.footprints(town)` feeds the pathfinder.
+
+## Tavern and pedlars
+- `Tavern.drink(town)`: costs gold, refills stamina (`Events.tavern_drink`) and a little health,
+  and gives a rumour: unheard market news, or a nearby town's prices (recorded via
+  `record_prices`). `tavern.rumours_per_day` per player (`player.drinks`). The Tavern tab is the
+  fifth tab of TradeWindow.
+- `Pedlars` (static): N travelling traders whose position is a pure function of seed and
+  `GameClock.total_hours` (rest in a town, walk a road to the next, repeat; a resume cache skips
+  walked legs). Stock: the cheapest goods where they set out, at a markup; they buy at a cut of
+  the next town's price. Trades are remembered per leg in memory only. `PedlarLayer` shows the
+  ones near the player; E opens `PedlarWindow`.
+
+## Debug console (src/ui/console.gd)
+` or F1. `Console.run(line)` returns text; `--cmd="a;b"` runs commands at start (shots) and tests
+call it directly. `teleport()` lives in main.gd.
 
 ## Economy (src/economy/market.gd)
 Per good per town: stock, production/day, consumption/day, target. Hourly:
@@ -176,7 +233,9 @@ project in the editor once so PNGs are imported.
 | New structure | data only (`structures.json`); a new behaviour = GameState Structures section + `main._interact_structure` |
 | Gear and affixes | new `data/items.json` + `affixes.json`, inventory in GameState.player, hooks in Player.attack/take_damage |
 | Town services (smith, stable) | another tab in TradeWindow |
-| NPCs walking around towns | child nodes of TownNode |
+| NPCs walking around towns | `Villager` children of TownNode (walk points in `town.layout.walk`) |
+| New town building or clutter | a sprite + `visuals.json` fallback; `towns.houses` or a town type's `clutter` |
+| New big prop / mineable thing | data only (`props.json`, a `"mine"` block) |
 | World features (ruins, dungeons) | a new stage in `WorldGen.generate` + overrides/objects |
 | Market events (shortages, festivals) | data only (`market_events.json`); a new kind of effect = `MarketEvents.apply_modifiers` + `Market.add_modifier` |
 | Controller support | `Controls.BINDINGS` (add joypad events) |

@@ -2,9 +2,28 @@
 
 Update this at the end of every session: what changed, what's next, known issues.
 
-## Current version: v0.6 "pack" (2026-11-28)
+## Current version: v0.7 "towns and wilds" (2026-11-28)
 
 ### What works
+- **Towns** (v0.7): generated layouts (`TownLayout`): a cobbled square, 2 to 4 streets along the
+  roads, 10 to 30 buildings (inn, tavern, three kinds of house) round the square and down the
+  streets, barrels/crates/benches/planters/haybales by the doors, lamps spaced 8 tiles apart
+  (no more wash-out), villagers walking between the square and the streets (most go in at
+  night). Size by town type (hamlet to city). Safe zone covers the streets.
+- **Tavern** tab: a drink (3 gold) refills stamina and tells you a rumour: unheard market news
+  or a nearby town's prices. Three rumours a day.
+- **Pedlars**: 8 lone traders walk the roads town to town, resting in squares. E to trade:
+  they sell what was cheap where they set out and buy at a cut of the next town's price.
+- **Big trees, boulders, crags** (`props.json`): y-sorted, canopies fade when you walk behind;
+  forests are dense clumps of oaks and pines but always walkable; hills have boulder fields;
+  mountains have crags. Rocks, trees and grass come in clumps instead of evenly.
+- **Mining**: carry a pickaxe (new good: forge towns make them, mining towns want them) and strike
+  a rock (3 hits) or boulder (6) with Space or a click: stone, sometimes iron ore. Mined rocks
+  stay gone (save v5).
+- **Rivers**: ~18 per world from the hills to the sea (or a lake), impassable except by the
+  bridges where roads cross: straight plank decks, rotated for east-west crossings.
+- **Debug console** (` or F1): tp to a town or tile, find a biome/bridge/pedlar, give, gold,
+  time, god, mobs, reveal. `--cmd=` and `--zoom=` for screenshots.
 - **World**: seeded procedural continent (192x192 chunks, 3,072 tiles square), 9 biomes,
   ocean edges, ~30 towns of 9 types, a road network connecting every town (with bridges),
   chunk streaming, ground + object tile layers.
@@ -20,6 +39,10 @@ Update this at the end of every session: what changed, what's next, known issues
 - **Day/night**: 10-minute days, dusk/night tint, town lamps. A screen vignette (`Vignette`)
   is gentle by day and closes in hard at night; a torch, a lamplit town or a lit campfire eases
   it back (`config.json` "vignette"). Without a torch you have only a faint glow at your feet.
+- **Soft biome edges**: higher-priority ground (`"blend"` in tiles.json) spills ~5 px over its
+  neighbours with wobbly edges, round outer corners, filleted inner corners and a 1 px dithered
+  rim, cut from the terrain's own texture (no extra art). Coasts, forest edges, ponds and
+  diagonal roads no longer stair-step. Tuning in `config.json` "blend".
 - **Movement**: eased (exponential accel/decel, `player.accel`/`decel`); 8-frame player walk
   cycle that advances with distance walked, so feet don't skate; footsteps fire on the footfall
   frames; dust puffs when sprinting off-road.
@@ -61,10 +84,13 @@ Update this at the end of every session: what changed, what's next, known issues
   volume, mute, fullscreen, key hints; kept in `user://settings.cfg`), controls list, new world,
   save and quit, quit without saving. Load, new world and quit-without-saving ask twice.
 - **Art**: Codex rounds 1 to 5 are live: all terrain, buildings, player (8-frame walk), 5 mobs with walk cycles, held torch, 16 icons (see ART_PIPELINE.md).
-- **Tests**: 223 unit checks + 43 smoke checks, all passing (`tools/test.sh`). A test that
+- **Tests**: 693 unit checks + ~52 smoke checks, all passing (`tools/test.sh`). A test that
   crashes before its first check now counts as a failure.
 
 ### Next steps (suggested order)
+0. **Playtest v0.7** (Graeme): walk a town at dusk, drink in a tavern, find a pedlar
+   (console: find pedlar), mine a boulder field (give pickaxe 1), cross a river. Tune
+   config "towns", "pedlars", "tavern" and biome densities by feel.
 1. **Playtest the loop** (Graeme): is hauling goods through danger fun? Do carts make the
    road/off-road choice interesting? Do the placeholder sounds help or grate? Tune
    `config.json` and `transports.json` by feel.
@@ -82,6 +108,13 @@ Update this at the end of every session: what changed, what's next, known issues
 9. Scale the world to ~1,000 chunks, then thread chunk generation if it stutters.
 
 ### Known issues / rough edges
+- (v0.7) Pedlar trades aren't saved (they're per leg, in memory), and pedlars ignore danger.
+- (v0.7) Villagers walk through each other and through clutter (no collision, by design).
+- (v0.7) Town buildings all face the camera, so south-side houses on east-west streets show
+  their front away from the street.
+- (v0.7) A town's cleared ground is a visible disc in forests (no trees inside the town radius).
+- (v0.7) Mountains are flat impassable ground with crags on top; no cliff edges yet.
+- (v0.7) World generation takes ~1.3 s (was ~0.7 s) with rivers and town layouts.
 - The market and stable lists still use the 16x16 icons; the 32x32 item sprites are only in
   the Pack.
 - Only one save slot. The menu's Load loads it; there's no slot picker yet.
@@ -106,9 +139,17 @@ Update this at the end of every session: what changed, what's next, known issues
 - Market events ignore quests: a shortage doesn't post a supply notice of its own (supply quests
   already pick wanted goods from the market, so they often line up by accident).
 - News only arrives in towns. Camping in the wild, you hear nothing until you next arrive.
+- Soft edges are visual only: collision is still per tile, so a coast's sand lip overhangs water
+  you can't walk on (up to ~5 px), and a 1-tile gap can look narrower than it is.
+- Bridges don't blend, so on roads over bog the plank tiles sit inside the soft road like rafts.
+  A road-edged bridge art piece (or letting bridges blend under roads) would fix it.
 - The exported build won't include unimported PNGs: open the project in the editor once before exporting.
 
 ## Session log
+- **2026-11-28 (session 8)**: v0.7 from Graeme's "new features" note: console, props + clumping,
+  mining + pickaxe (save v5), rivers and straight bridges, town layouts with streets, tavern,
+  villagers, pedlars, lamp spacing. Codex round 7 (props, town sprites, people, street, rock
+  redraw, pickaxe). Fixed a flaky smoke check (a leftover mob could kill the player mid-test).
 - **2026-11-28**: Project created. Godot 4.7.2 installed to `~/.local/bin/godot`. Built v0.1 as
   above. Codex art rounds 1 and 2 done and live.
 - **2026-11-28 (session 2)**: v0.2. Pack animals and carts (Stable tab, speed on/off road,
@@ -137,3 +178,7 @@ Update this at the end of every session: what changed, what's next, known issues
   `Settings` (user://settings.cfg), Sfx volume controls, goods `desc`, `Visuals.item()`,
   `inventory` action (I), `--open=pack|menu|settings|controls`, `tools/font_preview.gd`.
   Codex round 6 (16 item sprites at 32x32) on gpt-6.2-sol.
+- **2026-11-28 (session 7)**: Soft biome edges: `TerrainBlend` (47 shapes x 4 parities generated
+  from the ground textures, atlas source 1), blend TileMapLayers in `ChunkManager`,
+  `WorldModel.ground_at`, `TilePalette.strip`, `"blend"` priorities in tiles.json, config
+  "blend", `test_terrain_blend` (12 checks). ~2 ms per chunk.

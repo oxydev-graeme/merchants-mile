@@ -7,7 +7,7 @@ extends Node
 ## See docs/ADDING_CONTENT.md.
 
 const DATA_DIR := "res://data/"
-const COLLECTIONS: Array[String] = ["tiles", "biomes", "goods", "town_types", "mobs", "quests", "visuals", "transports", "structures", "market_events"]
+const COLLECTIONS: Array[String] = ["tiles", "biomes", "goods", "town_types", "mobs", "quests", "visuals", "transports", "structures", "market_events", "props"]
 const SINGLES: Array[String] = ["config", "names"]
 const REQUIRED_TILES: Array[String] = ["road", "bridge", "town_floor"]
 
@@ -145,6 +145,12 @@ func _validate() -> void:
 		_ref(owner, "tiles", str(b.get("tile", "")))
 		for s in b.get("scatter", []):
 			_ref(owner + " scatter", "tiles", str(s.get("tile", "")))
+		for s in b.get("props", []):
+			_ref(owner + " props", "props", str(s.get("id", "")))
+	for p in all("props"):
+		var fp: Array = p.get("footprint", [1, 1])
+		if int(fp[0]) >= WorldModel.PROP_CELL or int(fp[1]) >= WorldModel.PROP_CELL:
+			errors.append("prop '%s' footprint must be smaller than WorldModel.PROP_CELL" % p.id)
 	for t in all("town_types"):
 		var owner := "town type '%s'" % t.id
 		for g in t.get("produces", {}):

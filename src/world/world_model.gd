@@ -17,7 +17,16 @@ var macro := PackedByteArray()  ## biome index per chunk (row-major)
 var towns: Array = []           ## Array of town Dictionaries, see WorldGen._place_towns
 var town_by_id: Dictionary = {}
 var roads: Array = []           ## {a, b, cells: Array[Vector2i] (chunks), points: Array[Vector2i] (tiles)}
+var rivers: Array = []          ## {cells: Array[Vector2i] (chunks), lake: bool, points: Array[Vector2] (tiles)}
+var river_chunks: Dictionary = {}  ## chunk -> true where a river runs (towns keep clear)
 var overrides: Dictionary = {}  ## chunk Vector2i -> {tile Vector2i -> tile index} (roads, plazas)
+var removed: Dictionary = {}    ## tile Vector2i -> true: rocks and props the player has mined away (saved)
+
+## Props (data/props.json) are big y-sorted things: large trees, boulders, crags. At most one per
+## PROP_CELL x PROP_CELL block of tiles. The footprint is placed at a random spot in the block
+## but never touches the block's last row or column, so neighbouring props always have a
+## one-tile gap between them (forests stay walkable however dense they look).
+const PROP_CELL := 3
 
 var _elev := FastNoiseLite.new()
 var _moist := FastNoiseLite.new()
@@ -25,7 +34,12 @@ var _land_bias: float
 var _edge_start: float
 var _rules := PackedFloat32Array()   # 4 per biome: elev_min, elev_max, moist_min, moist_max
 var _biome_tile := PackedInt32Array()
-var _biome_scatter: Array = []       # per biome: Array of [tile_index, density, is_object]
+var _biome_scatter: Array = []       # per biome: Array of [tile_index, density, is_object, clump]
+var _biome_props: Array = []         # per biome: Array of [prop_index, density, clump]
+var _prop_fp: Array[Vector2i] = []   # footprint (tiles) per prop index
+var _prop_any_ground: Array[bool] = []
+var _clump := FastNoiseLite.new()    # low-frequency noise that groups scatter into clumps
+var _prop_cache: Dictionary = {}     # block Vector2i -> prop Dictionary ({} = none)
 var _tile_walkable: Array[bool] = []
 var _tile_is_object: Array[bool] = []
 
@@ -45,6 +59,14 @@ func _init(p_seed: int) -> void:
 	_elev.frequency = Content.cfg_f("world.elevation_frequency", 0.0035)
 	_moist.seed = p_seed + 1013
 	_moist.frequency = Content.cfg_f("world.moisture_frequency", 0.0028)
+	_clump.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_clump.fractal_octaves = 2
+	_clump.seed = p_seed + 2027
+	_clump.frequency = Content.cfg_f("world.clump_frequency", 0.06)
+	for p in Content.all("props"):
+		var fp: Array = p.get("footprint", [1, 1])
+		_prop_fp.append(Vector2i(int(fp[0]), int(fp[1])))
+		_prop_any_ground.append(bool(p.get("any_ground", false)))
 	for id in Content.ids("tiles"):
 		var te := Content.get_entry("tiles", id)
 		_tile_walkable.append(bool(te.get("walkable", true)))
@@ -59,8 +81,12 @@ func _init(p_seed: int) -> void:
 		var sc: Array = []
 		for s in b.get("scatter", []):
 			var ti := Content.index_of("tiles", str(s.tile))
-			sc.append([ti, float(s.density), _tile_is_object[ti]])
+			sc.append([ti, float(s.density), _tile_is_object[ti], float(s.get("clump", 0.0))])
 		_biome_scatter.append(sc)
+		var pr: Array = []
+		for s in b.get("props", []):
+			pr.append([Content.index_of("props", str(s.id)), float(s.density), float(s.get("clump", 0.0))])
+		_biome_props.append(pr)
 
 
 # --- Terrain -----------------------------------------------------------------
@@ -125,13 +151,114 @@ func base_object_at(x: int, y: int) -> int:
 
 
 ## [ground, object] for a tile from its biome and scatter rules (first scatter roll that hits wins).
+## Objects are cleared under props and where the player has mined them away.
 func _scatter(x: int, y: int) -> Array:
 	var b := biome_at(x, y)
 	var sc: Array = _biome_scatter[b]
 	for i in sc.size():
-		if hash2(x, y, world_seed + 31 * (i + 1)) < sc[i][1]:
-			return [_biome_tile[b], sc[i][0]] if sc[i][2] else [sc[i][0], -1]
+		if hash2(x, y, world_seed + 31 * (i + 1)) < sc[i][1] * clump_factor(x, y, sc[i][3], i):
+			if not sc[i][2]:
+				return [sc[i][0], -1]
+			if removed.has(Vector2i(x, y)) or not prop_covering(Vector2i(x, y)).is_empty():
+				return [_biome_tile[b], -1]
+			return [_biome_tile[b], sc[i][0]]
 	return [_biome_tile[b], -1]
+
+
+## Ground tile from biome and scatter only (ignores objects, so it never looks at props).
+func _scatter_ground(x: int, y: int) -> int:
+	var b := biome_at(x, y)
+	var sc: Array = _biome_scatter[b]
+	for i in sc.size():
+		if hash2(x, y, world_seed + 31 * (i + 1)) < sc[i][1] * clump_factor(x, y, sc[i][3], i):
+			return _biome_tile[b] if sc[i][2] else sc[i][0]
+	return _biome_tile[b]
+
+
+## Multiplier on a scatter density that groups things into clumps: 1 when `strength` is 0;
+## at strength 1 it ranges from 0 (bare ground between clumps) to ~2.4 (in the thick of one).
+## `salt` gives each scatter rule its own clumps, so rocks and trees don't share them.
+func clump_factor(x: int, y: int, strength: float, salt: int) -> float:
+	if strength <= 0.0:
+		return 1.0
+	var n := _clump.get_noise_2d(x + salt * 1733, y - salt * 977)
+	var f := smoothstep(-0.2, 0.45, n) * 2.4
+	return lerpf(1.0, f, strength)
+
+
+# --- Props (big trees, boulders, crags) -----------------------------------------
+
+## The prop whose block is `block` (tile // PROP_CELL), or {}: {"prop": index, "anchor": top-left
+## tile, "size": footprint, "variant": int, "nudge": px x offset}. Pure apart from a cache.
+func prop_in_block(block: Vector2i) -> Dictionary:
+	if _prop_cache.has(block):
+		return _prop_cache[block]
+	if _prop_cache.size() > 40000:
+		_prop_cache.clear()
+	var out := _roll_prop(block)
+	_prop_cache[block] = out
+	return out
+
+
+func _roll_prop(block: Vector2i) -> Dictionary:
+	var a := block * PROP_CELL
+	if not in_bounds(a.x, a.y):
+		return {}
+	var b := biome_at(a.x, a.y)
+	var pr: Array = _biome_props[b]
+	for i in pr.size():
+		if hash2(block.x, block.y, world_seed + 503 + 19 * i) >= pr[i][1] * clump_factor(a.x, a.y, pr[i][2], 40 + i):
+			continue
+		var pi: int = pr[i][0]
+		var fp := _prop_fp[pi]
+		a += Vector2i(int(hash2(block.x, block.y, world_seed + 613) * (PROP_CELL - fp.x)),
+			int(hash2(block.x, block.y, world_seed + 614) * (PROP_CELL - fp.y)))
+		if removed.has(a):
+			return {}
+		for dy in fp.y:
+			for dx in fp.x:
+				var t := a + Vector2i(dx, dy)
+				if not in_bounds(t.x, t.y) or is_override(t):
+					return {}
+				if not _prop_any_ground[pi] and (biome_at(t.x, t.y) != b or not _tile_walkable[_scatter_ground(t.x, t.y)]):
+					return {}
+		var h := hash2(block.x, block.y, world_seed + 611)
+		var variants := int(Content.entry_at("props", pi).get("variants", 1))
+		return {"prop": pi, "anchor": a, "size": fp, "variant": int(h * 997.0) % maxi(1, variants),
+			"nudge": Vector2i(int(hash2(block.x, block.y, world_seed + 612) * 7.0) - 3, int(hash2(block.x, block.y, world_seed + 615) * 4.0) - 2)}
+	return {}
+
+
+## The prop whose footprint covers tile `t`, or {}.
+func prop_covering(t: Vector2i) -> Dictionary:
+	var p := prop_in_block(Vector2i(floori(float(t.x) / PROP_CELL), floori(float(t.y) / PROP_CELL)))
+	if p.is_empty():
+		return p
+	var r := Rect2i(p.anchor, p.size)
+	return p if r.has_point(t) else {}
+
+
+## Every prop anchored inside chunk `c`.
+func chunk_props(c: Vector2i) -> Array:
+	var out: Array = []
+	var area := Rect2i(c * chunk_size, Vector2i(chunk_size, chunk_size))
+	var lo := Vector2i(floori(float(area.position.x) / PROP_CELL), floori(float(area.position.y) / PROP_CELL))
+	var hi := Vector2i(floori(float(area.end.x - 1) / PROP_CELL), floori(float(area.end.y - 1) / PROP_CELL))
+	for by in range(lo.y, hi.y + 1):
+		for bx in range(lo.x, hi.x + 1):
+			var p := prop_in_block(Vector2i(bx, by))
+			if not p.is_empty() and area.has_point(p.anchor):
+				out.append(p)
+	return out
+
+
+func clear_prop_cache() -> void:
+	_prop_cache.clear()
+
+
+## Forget mined things and cached props for a block (call after changing `removed` or overrides).
+func invalidate_props(t: Vector2i) -> void:
+	_prop_cache.erase(Vector2i(floori(float(t.x) / PROP_CELL), floori(float(t.y) / PROP_CELL)))
 
 
 ## The tile that decides walkability at a coordinate: an object if there is one, else ground.
@@ -150,7 +277,7 @@ func tile_walkable(tile_index: int) -> bool:
 
 
 func is_walkable(t: Vector2i) -> bool:
-	return in_bounds(t.x, t.y) and _tile_walkable[tile_at(t.x, t.y)]
+	return in_bounds(t.x, t.y) and _tile_walkable[tile_at(t.x, t.y)] and prop_covering(t).is_empty()
 
 
 ## True on roads, bridges and town plazas (carts are fast here, slow everywhere else).
@@ -158,11 +285,22 @@ func is_paved(t: Vector2i) -> bool:
 	if not is_override(t):
 		return false
 	var id := str(Content.entry_at("tiles", tile_at(t.x, t.y)).get("id", ""))
-	return id == "road" or id == "bridge" or id == "town_floor"
+	return id == "road" or id == "bridge" or id == "bridge_ew" or id == "town_floor" or id == "street"
 
 
 func is_override(t: Vector2i) -> bool:
 	return overrides.get(chunk_of_tile(t), {}).has(t)
+
+
+## Ground tile at a coordinate (roads and plazas included; deep water outside the world).
+func ground_at(x: int, y: int) -> int:
+	if not in_bounds(x, y):
+		return _biome_tile[0]
+	var p := Vector2i(x, y)
+	var ov: Dictionary = overrides.get(chunk_of_tile(p), {})
+	if ov.has(p):
+		return ov[p]
+	return _scatter(x, y)[0]
 
 
 ## Tiles for one chunk, row-major: [ground PackedInt32Array, objects PackedInt32Array (-1 = none)].
@@ -239,6 +377,11 @@ func nearest_town(world_pos: Vector2) -> Dictionary:
 	if best.is_empty():
 		return {}
 	return {"town": best, "distance": best_d}
+
+
+## How far (px) from its centre a town's streets reach: inside this it's a safe zone.
+func town_radius_px(town: Dictionary) -> float:
+	return float(town.get("radius", Content.cfg_f("world.town_safe_radius", 9.0))) * tile_size
 
 
 func town_distance_tiles(a_id: String, b_id: String) -> float:

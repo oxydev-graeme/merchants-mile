@@ -1,18 +1,16 @@
 class_name TownNode
 extends Node2D
-## Visual and physical presence of a town: market stall, inn, houses and lamps. (Its name tag
-## is drawn by the Hud in screen space.)
-## Town logic (market, quests) lives in GameState; this node is only what you see and bump into.
-## Placement is relative to the plaza centre; the plaza floor itself comes from WorldGen.
+## Visual and physical presence of a town, built from town.layout (see TownLayout): buildings
+## along the streets, clutter, lamps and villagers walking about. (Its name tag is drawn by the
+## Hud in screen space.) Town logic (market, quests) lives in GameState; this node is only what
+## you see and bump into. The ground (square, streets) is in WorldModel.overrides.
 
-## Buildings relative to the plaza centre (anchor = bottom-centre of the sprite).
-const BUILDINGS := [
-	["market_stall", Vector2(0, -14)], ["notice_board", Vector2(30, -10)], ["inn", Vector2(-46, -34)],
-	["house", Vector2(46, -38)], ["house", Vector2(-50, 62)], ["house", Vector2(50, 62)], ["well", Vector2(0, 58)],
-]
+## Things too small to bother walking round: no collision for these.
+const NO_COLLISION := ["bench", "planter"]
 
 var town: Dictionary
 var _lamps: Array[PointLight2D] = []
+var _villagers: Array[Villager] = []
 
 
 func setup(t: Dictionary, world: WorldModel) -> void:
@@ -23,18 +21,28 @@ func setup(t: Dictionary, world: WorldModel) -> void:
 
 
 func _ready() -> void:
-	for b in BUILDINGS:
+	var layout: Dictionary = town.get("layout", {})
+	for b in layout.get("buildings", []):
 		_add_building(str(b[0]), b[1])
-	for p in [Vector2(-30, 6), Vector2(30, 14), Vector2(-14, 40)]:
+	var radius := Content.cfg_f("towns.lamp_radius", 64.0)
+	for p in layout.get("lamps", []):
 		var post := Sprite2D.new()
 		post.texture = Visuals.sprite("lamp_post")
 		post.offset = Vector2(0, -post.texture.get_height() / 2.0)
 		post.position = p
 		add_child(post)
-		var l := Lights.make(80.0, Color("#ffcf7a"))
+		var l := Lights.make(radius, Color("#ffcf7a"))
 		l.position = p + Vector2(0, -10)
 		add_child(l)
 		_lamps.append(l)
+	var walk: Array = layout.get("walk", [])
+	var n := Content.cfg_i("towns.villagers_base", 2) + Content.cfg_i("towns.villagers_per_size", 2) * int(layout.get("size", 1))
+	if walk.size() >= 2:
+		for i in n:
+			var v := Villager.new()
+			v.setup(walk, ["villager_a", "villager_b", "villager_c"][i % 3], hash(str(town.id)) + i * 7919)
+			add_child(v)
+			_villagers.append(v)
 
 
 ## The solid base of building `id` standing at `at` (world or local), as a rect.
@@ -43,11 +51,13 @@ static func footprint(id: String, at: Vector2) -> Rect2:
 	return Rect2(at + Vector2(-w / 2.0, -6.0), Vector2(w, 6.0))
 
 
-## Solid building bases of a town whose plaza centre is `center` (world space).
-static func footprints(center: Vector2) -> Array[Rect2]:
+## Solid building bases of `t` in world space (for the pathfinder).
+static func footprints(t: Dictionary) -> Array[Rect2]:
 	var out: Array[Rect2] = []
-	for b in BUILDINGS:
-		out.append(footprint(str(b[0]), center + b[1]))
+	var center := GameState.world.tile_center(t.tile)
+	for b in t.get("layout", {}).get("buildings", []):
+		if not NO_COLLISION.has(str(b[0])):
+			out.append(footprint(str(b[0]), center + (b[1] as Vector2)))
 	return out
 
 
@@ -58,6 +68,8 @@ func _add_building(id: String, at: Vector2) -> void:
 	s.offset = Vector2(0, -tex.get_height() / 2.0)
 	s.position = at
 	add_child(s)
+	if NO_COLLISION.has(id):
+		return
 	var body := StaticBody2D.new()
 	body.collision_layer = 1
 	body.collision_mask = 0
@@ -73,6 +85,10 @@ func _add_building(id: String, at: Vector2) -> void:
 
 
 func _process(_delta: float) -> void:
-	var e := GameClock.darkness() * 1.1
+	var dark := GameClock.darkness()
+	var e := dark * 1.1 * Content.cfg_f("towns.lamp_energy", 0.9)
 	for l in _lamps:
 		l.energy = e
+	# Most townsfolk go indoors after dark; a couple stay out.
+	for i in _villagers.size():
+		_villagers[i].indoors = dark > 0.6 and i >= 1 + _villagers.size() / 4

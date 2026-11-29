@@ -106,6 +106,8 @@ def terrain(name,v):
         return im
     if name=='town_floor':
         return cobbles(v)
+    if name=='street':
+        return street(v)
     raise KeyError(name)
 
 def cobbles(v):
@@ -132,6 +134,33 @@ def cobbles(v):
                         wrap(im,'P',xx,yy+1)
             x+=width
     return im
+
+def street(variant):
+    im = blank(16, 16, 'h')
+    # Shallow courses drift across the edge. Keep the crossing stones
+    # the same while shifting interior joints and the worn highlights.
+    courses = (
+        (-1, (4, 9, 14), (0,0,0,0,1,1,1,0,0,0,0,1,1,0,0,0)),
+        (3,  (2, 7, 12), (0,0,0,1,1,1,0,0,0,0,0,0,-1,-1,0,0)),
+        (7,  (4, 9, 14), (0,0,0,0,0,1,1,1,0,0,0,1,1,0,0,0)),
+        (11, (2, 7, 12), (0,0,0,1,1,0,0,0,0,0,1,1,1,0,0,0)),
+    )
+    offsets = (0, 1, -1, 0)
+    for row, (height, joints, bend) in enumerate(courses):
+        for x in range(16):
+            if (x + 2*row) % 6 != 3:
+                wrap(im, 's', x, height + bend[x])
+        offset = offsets[(variant+row) % 4] if row else 0
+        for i, x in enumerate((joints[0], joints[1]+offset, joints[2])):
+            y = height + bend[x]
+            wrap(im, 's s', x, y+1)
+            wrap(im, 's', x+1, y+3)
+            if i != 2 and (i+row+variant) % 3 != 1:
+                wrap(im, 'I', x+2, y+2)
+                if row and (i+variant) % 2 == 0:
+                    wrap(im, 'I', x+3, y+2)
+    return im
+
 
 CROWNS=[
 """.....GGGG......
@@ -187,43 +216,49 @@ GLLLLMMMMLLLMG
 ..GLLMMMLMMG..
 .GMMMGGGMMMGJ.
 ...GGGJJGGJ..."""]
-ROCKS=[
-"""....SSSS....
-..SSTTTTS...
-.STITTSSAS..
-STTTTSSSAAS.
-STTTSSSSTAAS
-.SSSSSSTSSAA
-.ASSSASSSAAA
-..AAAAAAAAJ.
-....AJJJJ...""",
-""".....SSS....
-...SSTTTS...
-..STIITTTS..
-.STTTTSATS..
-STTSSSAATSS.
-STSSSSSATSSA
-.ASSSAAASAAA
-..AASSSAAAA.
-...AAAAAJJ.."""]
-ROCKS += [
-""".......SS....
-......STTS...
-....SSTIITS..
-..SSTTTTTASS.
-.STITTTSSASS.
-STTTTSSSSASSA
-STTSASSSASAAA
-.ASASASAAAAA.
-..AAAAAAAAA..""",
-"""....SSSS.....
-...STTTTS....
-..STTTSTSA...
-.STTTSSASSS..
-.STSSSAASTSA.
-.ASSSAASTTSSA
-..AAAASSSSSAA
-...AAAAAAAAA."""]
+ROCKS = (
+    (5, 9, """
+        ..TTS..
+        .TITSA.
+        TTTSASA
+        .SSSAA.
+        ..AAA..
+    """),
+    (2, 7, """
+        ........ST...
+        .......TSSA..
+        ......STTSAA.
+        ..TS...SAAA..
+        .TSSA........
+        .SAAS.....TS.
+        .....TS..TSAA
+        ....SSAA..AA.
+        .....AA......
+    """),
+    (2, 5, """
+        .....STT....
+        ...STITTSA..
+        ..STTITSSSA.
+        .STTTSSASSSA
+        TTSTSSATSSAA
+        TSSSSATSSAAA
+        .STSSSSSAAAS
+        ..ASSSAAAAA.
+        ...AAAAAAA..
+    """),
+    (1, 4, """
+        ...STSS.......
+        ..STITS..TTS..
+        .STTTSS.STTSA.
+        TTSTSA..TITSSA
+        TSSSSA.STTSSAA
+        .STSSSA.TSSASA
+        .ASSASA.TSAAAA
+        ..ASSSAA.SSAA.
+        ...ASSSAAAAA..
+        ....AAAAA.....
+    """),
+)
 CACTI=[
 """.....GG....
 ....MLMG...
@@ -285,9 +320,8 @@ def obstacle(name,v):
         return im
     if name=='rock':
         im=blank(16,16)
-        x=1+v//2
-        stamp(im,ROCKS[v],x,3+v//2)
-        return im
+        x, y, marks = ROCKS[v]
+        return stamp(im, marks, x, y)
     if name=='cactus':
         im=blank(16,16)
         stamp(im,CACTI[v],1+v//2,[1,1,4,2][v])
@@ -357,7 +391,7 @@ def obstacle(name,v):
     return im
 
 
-NAMES='deep_water water sand grass tall_grass flowers forest_floor tree hills rock mountain desert_sand cactus swamp bog_water road bridge town_floor'.split()
+NAMES='deep_water water sand grass tall_grass flowers forest_floor tree hills rock mountain desert_sand cactus swamp bog_water road bridge town_floor street'.split()
 
 def build():
     for name in NAMES:

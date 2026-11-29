@@ -13,6 +13,7 @@ const MESSAGE_SECONDS := 8.0
 
 var player: Player
 var context_prompt := ""  ## set by main each frame: build-mode help or a nearby structure's action
+var priority_prompt := ""  ## set by main each frame: shown even in town (a pedlar to trade with)
 var _time: Label
 var _where: Label
 var _hp: ProgressBar
@@ -133,7 +134,9 @@ func _process(_delta: float) -> void:
 	_cargo.text = "Cargo %s / %d" % [_fmt(GameState.cargo_weight()), int(GameState.capacity())]
 	_keys.visible = bool(Settings.get_value("show_hints"))
 	_update_tags()
-	_prompt.text = "[E] Visit %s (market, notices, stable, inn)" % GameState.town_name(tid) if tid != "" else context_prompt
+	_prompt.text = "[E] Visit %s (market, notices, stable, inn, tavern)" % GameState.town_name(tid) if tid != "" else context_prompt
+	if priority_prompt != "":
+		_prompt.text = priority_prompt
 	_prompt.visible = _prompt.text != ""
 
 

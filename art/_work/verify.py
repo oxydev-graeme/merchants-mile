@@ -10,25 +10,35 @@ spec = (ROOT.parent/'docs/ART_SPEC.md').read_text()
 tiles = spec.split('## Tiles:')[1].split('## Sprites:')[0]
 sprites = spec.split('## Sprites:')[1].split('## Walk cycles')[0]
 icons = spec.split('## Item icons:')[1].split('## Item sprites:')[0]
+prop_section = spec.split('## Big props (round 7)')[1].split('## Town additions')[0]
+town_section = spec.split('## Town additions (round 7)')[1].split('## Tiles (round 7)')[0]
+new_tiles = spec.split('## Tiles (round 7)')[1].split('## Item (round 7)')[0]
+new_item = re.search(r'^`(\w+)`:', spec.split('## Item (round 7)')[1], re.M)[1]
 sprite_sizes = {name:(int(w), int(h)) for name,w,h in
-                re.findall(r'^\| (\w+) \| (\d+)x(\d+) \|',sprites,re.M)}
+                re.findall(r'^\| (\w+) \| (\d+)x(\d+) \|',sprites+town_section,re.M)}
+prop_strips = {name:(int(w), int(h), int(n)) for name,w,h,n in
+               re.findall(r'^\| (\w+) \| (\d+)x(\d+) \| (\d+) \(', prop_section, re.M)}
 tile_names = re.findall(r'^\| (\w+) \|',tiles,re.M)[1:]
+tile_names += re.findall(r'^\| (\w+) \| GROUND:',new_tiles,re.M)
 object_names = set(re.findall(r'^\| (\w+) \| OBJECT:',tiles,re.M))
 icon_names = re.search(r'^([a-z_]+(?:, [a-z_]+)+)\.$',icons,re.M)[1].split(', ')
+icon_names.append(new_item)
 items = json.loads((ROOT.parent/'data/goods.json').read_text())['goods']
-item_names = [good['id'] for good in items]
+item_names = sorted({good['id'] for good in items} | {new_item})
 tile_size = tuple(map(int,re.search(r'Size \*\*(\d+)x(\d+)\*\*',tiles).groups()))
 transport_names = ['pack_mule', 'camel', 'hand_cart', 'ox_wagon']
-walk_names = 'player wolf ghoul night_hound bog_lurker sand_scorpion'.split() + transport_names
+people_names = ['villager_a', 'villager_b', 'villager_c', 'pedlar']
+walk_names = 'player wolf ghoul night_hound bog_lurker sand_scorpion'.split() + transport_names + people_names
 expected = {f'tiles/{n}.png':tile_size for n in tile_names}
 expected.update({f'sprites/{n}.png':s for n,s in sprite_sizes.items()})
+expected.update({f'sprites/{n}.png':(w*count,h) for n,(w,h,count) in prop_strips.items()})
 walk_columns = {name: 8 if name == 'player' else 3 for name in walk_names}
 expected.update({f'sprites/{n}_walk.png':(sprite_sizes[n][0]*walk_columns[n],sprite_sizes[n][1]*4)
                  for n in walk_names})
 expected.update({f'icons/{n}.png':(16,16) for n in icon_names})
 expected.update({f'items/{n}.png':(32,32) for n in item_names})
-numbers = (len(tile_names), len(sprite_sizes), len(walk_names), len(icon_names))
-assert numbers == (18,23,10,16), f'Unexpected inventory: {numbers}'
+numbers = (len(tile_names), len(sprite_sizes), len(prop_strips), len(walk_names), len(icon_names))
+assert numbers == (19,35,4,14,17), f'Unexpected inventory: {numbers}'
 assert len(object_names)==5, 'Expected five object tiles in contract'
 assert sorted(item_names) == sorted(icon_names), 'Pack and trade item IDs differ'
 palette_doc = (ROOT/'PALETTE.md').read_text()
@@ -97,6 +107,26 @@ def check_wall(sprite, path):
     check(body.getextrema() == (255,255), path+' leaves gaps in the tiled wall')
     check(on_board(block, board, board_bytes), path+' missing its 3×2 tiled sample')
 
+
+def check_prop_variants(sprite, path, layout):
+    width, height, count = layout
+    silhouettes = set()
+    for i in range(count):
+        alpha = sprite.getchannel('A').crop((i*width, 0, (i+1)*width, height))
+        check(alpha.getextrema() == (0,255), f'{path} variant {i+1} needs transparency and artwork')
+        center = width//2
+        base = alpha.crop((center-1, height-1, center+1, height))
+        check(base.getbbox(), f'{path} variant {i+1} needs a bottom-centre anchor')
+        silhouettes.add(alpha.tobytes())
+    check(len(silhouettes) == count, path+' repeats a silhouette')
+
+
+def perimeter(tile):
+    width, height = tile.size
+    return tuple(tile.getpixel((x,y)) for y in range(height) for x in range(width)
+                 if x in (0,width-1) or y in (0,height-1))
+
+
 print(f'{"File":<34} {"Required":>13} {"Actual":>12}  Result')
 print('-'*67)
 palette=Image.open(ROOT/'palette.png')
@@ -130,6 +160,9 @@ for path,size in expected.items():
                     check(frame_alpha=={0,255}, f'{path} variant {i+1} needs binary transparency')
             else:
                 check(alphas=={255},path+' ground must be opaque')
+            if path == 'tiles/street.png':
+                check(len({perimeter(frame) for frame in frames}) == 1,
+                      path+' variants must share the same edges')
             check(len({f.tobytes() for f in frames})==4,path+' contains repeated variants')
         else:
             check(alphas=={0,255},path+' needs binary transparency')
@@ -151,6 +184,9 @@ for path,size in expected.items():
                             standings.append(frame.tobytes())
                     check(len(set(poses))==cols,f'{path} row {r} repeats a pose')
                 check(len(set(standings))==4,f'{path} repeats a direction')
+                if name in people_names and (ROOT/'sprites'/f'{name}.png').is_file():
+                    with Image.open(ROOT/'sprites'/f'{name}.png') as idle:
+                        check(standings[0]==idle.tobytes(),path+' front idle differs from its static sprite')
             elif Path(path).stem == 'torch_held':
                 flames = []
                 handles = []
@@ -161,8 +197,11 @@ for path,size in expected.items():
                     handles.append(frame.crop((0,5,5,12)).tobytes())
                 check(len(set(flames))==3,path+' needs three distinct flames')
                 check(len(set(handles))==1,path+' handle shifts between frames')
+            elif Path(path).stem in prop_strips:
+                check_prop_variants(rgba,path,prop_strips[Path(path).stem])
             else:
-                check(im.getchannel('A').getbbox()[3]==im.height,path+' floats')
+                bounds = rgba.getchannel('A').getbbox()
+                check(bounds and bounds[3]==im.height,path+' floats')
             if Path(path).stem in ('palisade', 'stone_wall') and im.size == size:
                 check_wall(im, path)
         in_pack = path.startswith(('items/', 'icons/'))

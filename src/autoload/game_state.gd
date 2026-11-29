@@ -44,6 +44,8 @@ func new_game(seed_value: int = -1) -> void:
 	if seed_value <= 0:
 		seed_value = randi() % 1000000 + 1
 	world = WorldGen.generate(seed_value)
+	Mining.reset()
+	Pedlars.reset()
 	_build_markets()
 	var start: Dictionary = world.towns[0]
 	player = {
@@ -101,6 +103,11 @@ func hear_news(town_id: String) -> void:
 	else:
 		Events.message.emit("You hear %d pieces of news. The notice board has them." % fresh.size())
 	Events.news_heard.emit(fresh)
+
+
+## Running market events the player hasn't heard about yet.
+func events_unheard() -> Array:
+	return market_events.active.filter(func(e): return not market_events.heard.has(str(e.uid)))
 
 
 func _on_market_event_started(_ev: Dictionary) -> void:
@@ -301,7 +308,7 @@ func build_blocker(id: String, t: Vector2i) -> String:
 	if world.is_override(t) and not (def.get("allow_on_road", false) and world.is_paved(t)):
 		return "Don't block the road." if world.is_paved(t) else "You can't build there."
 	var near := world.nearest_town(world.tile_center(t))
-	if not near.is_empty() and near.distance < (Content.cfg_f("world.town_safe_radius", 9.0) + 2.0) * world.tile_size:
+	if not near.is_empty() and near.distance < world.town_radius_px(near.town) + 2.0 * world.tile_size:
 		return "The townsfolk won't let you build this close to town."
 	if not can_afford_structure(id):
 		return "You need %s." % cost_text(def.get("cost", {}))
@@ -586,11 +593,17 @@ func to_save() -> Dictionary:
 		"stats": stats.duplicate(),
 		"structures": structures.values().map(func(x): return x.duplicate(true)),
 		"market_events": market_events.to_save(),
+		"mined": world.removed.keys().map(func(t): return [t.x, t.y]),
 	}
 
 
 func from_save(d: Dictionary) -> void:
 	world = WorldGen.generate(int(d.seed))
+	for m in d.get("mined", []):
+		world.removed[Vector2i(int(m[0]), int(m[1]))] = true
+	world.clear_prop_cache()
+	Mining.reset()
+	Pedlars.reset()
 	_build_markets()
 	var mk: Dictionary = d.get("markets", {})
 	for tid in mk:

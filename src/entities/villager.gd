@@ -1,0 +1,63 @@
+class_name Villager
+extends Node2D
+## A townsperson ambling between the town's walk points (TownLayout "walk": the square and
+## points down each street). Purely for life: no collision, no saving. Going between two
+## streets they cut through the square, so they keep to paved ground. Fades out when
+## `indoors` is set (night) and back in when it clears.
+
+const SPEED := 22.0
+
+var indoors := false
+var _walk: Array = []
+var _route: Array[Vector2] = []
+var _wait := 0.0
+var _anim: SpriteAnimator
+var _rng := RandomNumberGenerator.new()
+
+
+func setup(walk_points: Array, sprite_id: String, seed_value: int) -> void:
+	_walk = walk_points
+	_rng.seed = seed_value
+	position = _walk[_rng.randi() % _walk.size()] + Vector2(_rng.randf_range(-10, 10), _rng.randf_range(-6, 6))
+	_anim = SpriteAnimator.new()
+	_anim.setup(sprite_id)
+	add_child(_anim)
+	_wait = _rng.randf_range(0.0, 3.0)
+
+
+func _process(delta: float) -> void:
+	var want := 0.0 if indoors else 1.0
+	modulate.a = move_toward(modulate.a, want, delta * 0.8)
+	visible = modulate.a > 0.01
+	if _wait > 0.0:
+		_wait -= delta
+		_anim.animate(Vector2.ZERO, Vector2.DOWN, delta)
+		return
+	if _route.is_empty():
+		_plan()
+		return
+	var to := _route[0] - position
+	if to.length() < 2.0:
+		_route.remove_at(0)
+		if _route.is_empty():
+			_wait = _rng.randf_range(1.5, 6.0)
+		return
+	var v := to.normalized() * SPEED
+	position += v * delta
+	_anim.animate(v, to.normalized(), delta)
+
+
+func _plan() -> void:
+	var goal: Vector2 = _walk[_rng.randi() % _walk.size()] + Vector2(_rng.randf_range(-12, 12), _rng.randf_range(-6, 6))
+	# Different streets: go by the square (the first walk point, its middle).
+	if not _same_street(position, goal):
+		_route.append((_walk[0] as Vector2) + Vector2(_rng.randf_range(-20, 20), _rng.randf_range(-10, 10)))
+	_route.append(goal)
+
+
+static func _same_street(a: Vector2, b: Vector2) -> bool:
+	# Streets run straight out along an axis from the centre, so two points share one if they
+	# lie the same way along the same axis.
+	var da := Vector2(signf(a.x), 0) if absf(a.x) > absf(a.y) else Vector2(0, signf(a.y))
+	var db := Vector2(signf(b.x), 0) if absf(b.x) > absf(b.y) else Vector2(0, signf(b.y))
+	return da == db or a.length() < 60.0 or b.length() < 60.0

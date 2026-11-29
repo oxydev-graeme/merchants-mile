@@ -1,7 +1,7 @@
 class_name TradeWindow
 extends Control
-## Town window with four tabs: Market (buy/sell), Notices (quests), Stable (pack animals and
-## carts), Inn (rest until morning).
+## Town window with five tabs: Market (buy/sell), Notices (quests), Stable (pack animals and
+## carts), Inn (rest until morning), Tavern (a drink and a rumour, see Tavern).
 ## Pauses the game while open. Market rows are built once per opening and updated in place,
 ## so keyboard focus survives a trade. Shift = 10 units, Ctrl = as many as possible.
 
@@ -16,6 +16,8 @@ var _grid: GridContainer
 var _notices: VBoxContainer
 var _inn: VBoxContainer
 var _stable: VBoxContainer
+var _tavern: VBoxContainer
+var _rumour := ""
 var _rows: Dictionary = {}
 
 
@@ -51,6 +53,10 @@ func _ready() -> void:
 	_inn = VBoxContainer.new()
 	_inn.add_theme_constant_override("separation", 10)
 	_tab("Inn").add_child(_inn)
+	_tavern = VBoxContainer.new()
+	_tavern.add_theme_constant_override("separation", 10)
+	_tavern.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab("Tavern").add_child(_tavern)
 	var foot := HBoxContainer.new()
 	v.add_child(foot)
 	var hint := UiKit.label("Click Buy/Sell for 1 · Shift 10 · Ctrl max · Ctrl+Tab switches tabs · Esc closes", 12, UiKit.MUTED)
@@ -78,6 +84,8 @@ func open(p_town_id: String) -> void:
 	_build_notices()
 	_build_stable()
 	_build_inn()
+	_rumour = ""
+	_build_tavern()
 	_refresh()
 	visible = true
 	get_tree().paused = true
@@ -299,6 +307,29 @@ func _stable_result(why: String, ok_text: String) -> void:
 	Events.message.emit(why if why != "" else ok_text)
 	_refresh()
 	_build_stable()
+
+
+# --- Tavern ----------------------------------------------------------------------
+
+func _build_tavern() -> void:
+	UiKit.clear(_tavern)
+	var cost := Content.cfg_i("tavern.drink_cost", 3)
+	_tavern.add_child(UiKit.label("The tavern", 18, UiKit.GOLD))
+	var d := UiKit.label("A drink gets your breath back, and travellers talk: news from the road, or what things fetch in towns nearby. (%d more rumours today.)" % Tavern.rumours_left(), 14, UiKit.MUTED)
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tavern.add_child(d)
+	var b := UiKit.button("Buy a drink (%d gold)" % cost, func():
+		_rumour = Tavern.drink(town_id)
+		_refresh()
+		_build_tavern()
+		(_tavern.get_child(2) as Control).grab_focus())
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_tavern.add_child(b)
+	if _rumour != "":
+		var r := UiKit.label(_rumour, 14)
+		r.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		r.custom_minimum_size = Vector2(820, 0)
+		_tavern.add_child(r)
 
 
 # --- Inn -----------------------------------------------------------------------

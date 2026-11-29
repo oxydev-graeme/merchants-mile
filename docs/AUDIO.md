@@ -23,6 +23,8 @@ Hear the placeholders (writes one .wav per id):
 | dismantle | a structure is taken down | knocks + scrape |
 | ignite | a campfire is built or fed | flame whump + crackle |
 | chest | goods moved into/out of a chest | lid knock |
+| chip | a pickaxe strikes rock without breaking it | bright clink, gritty tick |
+| rubble | a rock or boulder breaks | crack, then stones settling |
 | ambience_day | looped, fades with daylight | light wind + occasional birds |
 | ambience_night | looped, fades in at dusk | stronger wind + crickets |
 

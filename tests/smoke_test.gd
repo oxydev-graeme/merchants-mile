@@ -32,7 +32,9 @@ func _ready() -> void:
 
 	# Night on the open road: mobs should appear.
 	GameClock.set_time(23.0)
-	player.global_position += Vector2(0, 20 * w.tile_size)
+	# Well clear of the town's safe zone (its streets can reach 25+ tiles out).
+	var away := w.tile_of(player.global_position + Vector2(0, w.town_radius_px(w.town_by_id[GameState.current_town_id]) + 30 * w.tile_size))
+	main.teleport(w.tile_center(Console.nearest_walkable(w, away, 30)))
 	var spawned := 0
 	for i in 40:
 		if main.spawner.try_spawn(4.0, 8.0):
@@ -152,6 +154,13 @@ func _ready() -> void:
 	GameState.player.torch_lit = false
 	player.toggle_torch()
 	check(not player.torch_held(), "no torch without one in your pack")
+	# A leftover mob could kill us mid-check (death is handled deferred and empties the pack).
+	player.god_mode = true
+	GameState.heal(9999)
+	for m in get_tree().get_nodes_in_group("mobs"):
+		m.queue_free()
+	await _frames(2)
+	GameState.player.cargo = {}  # earlier steps can leave the pack too full for even a torch
 	GameState.add_cargo("torch", 1)
 	player.toggle_torch()
 	await _frames(2)
@@ -160,6 +169,8 @@ func _ready() -> void:
 	GameState.remove_cargo("torch", GameState.cargo_qty("torch"))
 	await _seconds(0.1)
 	check(not player.torch_held() and not player.get("_torch").visible, "selling your last torch puts it out (held %s, shown %s, have %d)" % [player.torch_held(), player.get("_torch").visible, GameState.cargo_qty("torch")])
+
+	player.god_mode = false
 
 	# Pack window: lists cargo, drops goods, closes on I.
 	GameState.add_cargo("grain", 3)
@@ -192,6 +203,27 @@ func _ready() -> void:
 	main.pause_menu.close()
 	check(not get_tree().paused, "resuming unpauses")
 	check(UiKit.font() is FontFile and (UiKit.font() as FontFile).fixed_size == UiKit.FONT_PX, "the pixel font loaded")
+
+	# Debug console.
+	main.console.open()
+	check(get_tree().paused and main.console.visible, "the console opens and pauses")
+	var w2: WorldModel = GameState.world
+	var far: Dictionary = w2.towns[w2.towns.size() - 1]
+	var out: String = main.console.run("tp " + str(far.name).to_lower())
+	check(out.begins_with("Teleported"), "tp by town name (any case): " + out)
+	check(player.global_position.distance_to(w2.town_position(far.id)) < 64.0, "tp lands at the town")
+	var tp_from := w2.tile_of(player.global_position)
+	main.console.run("tp +20 +0")
+	var moved := w2.tile_of(player.global_position)
+	check(moved.distance_to(Vector2(tp_from + Vector2i(20, 0))) < 10.0, "tp relative moves ~20 tiles (%s -> %s)" % [tp_from, moved])
+	main.console.run("tp 1 1")
+	check(w2.is_walkable(w2.tile_of(player.global_position)), "tp into the sea finds dry land or refuses")
+	main.console.run("give salt 3")
+	check(GameState.cargo_qty("salt") >= 3, "console give")
+	check(main.console.run("nonsense").begins_with("Unknown"), "unknown commands say so")
+	main.console.run("tp 0")
+	main.console.close()
+	check(not get_tree().paused, "closing the console unpauses")
 
 	# Save and load round trip through the real scene.
 	GameState.add_gold(123)

@@ -14,9 +14,10 @@ extends Node2D
 ##
 ## Command-line options (after `--`), used for screenshots and testing:
 ##   --new (ignore the save and start a new world)  --seed=N  --hour=H  --town=I (start at the I-th town)  --offset=X,Y (tiles from there)
-##   --mobs=N (spawn N mobs nearby)  --open=trade|map|journal|notices|stable|inn|build|storage|pack|menu|settings|controls
+##   --mobs=N (spawn N mobs nearby)  --open=trade|map|journal|notices|stable|inn|tavern|build|storage|pack|menu|settings|controls
 ##   --build=id@dx,dy+id@dx,dy (place structures, tiles from the player, materials free)  --place=id (enter build mode)
 ##   --event=id[@I] (start a market event in the start town, or the I-th town, and hear of it)
+##   --cmd="tp 100 200;give stone 5" (run console commands)  --zoom=Z (camera zoom; 3 is normal)
 ##   --torch (give a torch and hold it up)  --walk=left|right|up|down (walking when the shot is taken)  --give=good:qty,...  --transport=id  --gold=N  --shot=/abs/path.png  --frames=N (wait before shot)
 
 var world_node: ChunkManager
@@ -33,6 +34,9 @@ var build_window: BuildWindow
 var storage_window: StorageWindow
 var inventory: InventoryWindow
 var pause_menu: PauseMenu
+var console: Console
+var pedlars: PedlarLayer
+var pedlar_window: PedlarWindow
 var build_mode: BuildMode
 var structure_layer: StructureLayer
 var _args: Dictionary = {}
@@ -61,6 +65,7 @@ func _ready() -> void:
 	entities.name = "Entities"
 	entities.y_sort_enabled = true
 	add_child(entities)
+	world_node.prop_parent = entities
 	for t in w.towns:
 		var tn := TownNode.new()
 		tn.setup(t, w)
@@ -70,6 +75,7 @@ func _ready() -> void:
 	entities.add_child(player)
 	player.global_position = _start_position()
 	player.died.connect(_on_player_died, CONNECT_DEFERRED)
+	world_node.focus = player
 	pack = PackFollower.new()
 	pack.target = player
 	entities.add_child(pack)
@@ -79,6 +85,11 @@ func _ready() -> void:
 	cam.position_smoothing_enabled = true
 	cam.position_smoothing_speed = 8.0
 	player.add_child(cam)
+
+	pedlars = PedlarLayer.new()
+	pedlars.entities = entities
+	pedlars.player = player
+	add_child(pedlars)
 
 	structure_layer = StructureLayer.new()
 	add_child(structure_layer)
@@ -119,6 +130,11 @@ func _ready() -> void:
 	pause_menu.load_requested.connect(_load_game)
 	pause_menu.new_game_requested.connect(_new_world)
 	pause_menu.quit_requested.connect(_quit)
+	pedlar_window = PedlarWindow.new()
+	ui.add_child(pedlar_window)
+	console = Console.new()
+	console.main = self
+	ui.add_child(console)
 	hud.pack_pressed.connect(func(): if not get_tree().paused: inventory.open())
 	hud.menu_pressed.connect(func(): if not get_tree().paused: pause_menu.open())
 
@@ -150,6 +166,10 @@ func _process(_delta: float) -> void:
 	world_node.update_center(player.global_position)
 	_update_town_presence()
 	hud.context_prompt = build_mode.prompt() if build_mode.is_active() else _structure_prompt()
+	if hud.context_prompt == "" and GameState.current_town_id == "":
+		hud.context_prompt = Mining.prompt(player.global_position, player.facing)
+	var pi := pedlars.near(player.global_position, REACH_PX)
+	hud.priority_prompt = "[E] Trade with %s, a travelling pedlar" % Pedlars.name_of(pi) if pi >= 0 else ""
 
 
 const REACH_PX := 22.0
@@ -204,7 +224,7 @@ func _update_town_presence() -> void:
 	var w := GameState.world
 	var near := w.nearest_town(player.global_position)
 	var inside := ""
-	if not near.is_empty() and near.distance < Content.cfg_f("world.town_safe_radius", 9.0) * w.tile_size:
+	if not near.is_empty() and near.distance < w.town_radius_px(near.town):
 		inside = near.town.id
 	if inside == GameState.current_town_id:
 		return
@@ -223,7 +243,11 @@ func _update_town_presence() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("interact") and GameState.current_town_id != "":
+	if event.is_action_pressed("console") and not get_tree().paused:
+		console.open()
+	elif event.is_action_pressed("interact") and pedlars.near(player.global_position, REACH_PX) >= 0:
+		pedlar_window.open(pedlars.near(player.global_position, REACH_PX))
+	elif event.is_action_pressed("interact") and GameState.current_town_id != "":
 		trade.open(GameState.current_town_id)
 	elif event.is_action_pressed("interact") and not build_mode.is_active() and _interact_structure():
 		pass
@@ -246,6 +270,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		return
 	get_viewport().set_input_as_handled()
+
+
+## Move the player instantly (console tp): drops any click path, snaps camera, pack and terrain.
+func teleport(pos: Vector2) -> void:
+	player.global_position = pos
+	player.cancel_path()
+	cam.reset_smoothing()
+	pack.snap()
+	world_node.update_center(pos, true)
+	_update_town_presence()
 
 
 func _load_game() -> void:
@@ -302,6 +336,11 @@ func _run_debug_args() -> void:
 	if _args.has("offset"):
 		var o: PackedStringArray = str(_args.offset).split(",")
 		player.global_position += Vector2(float(o[0]), float(o[1])) * w.tile_size
+	if _args.has("cmd"):
+		for c in str(_args.cmd).split(";"):
+			print("cmd %s: %s" % [c, console.run(c)])
+	if _args.has("zoom"):
+		cam.zoom = Vector2.ONE * float(_args.zoom)
 	if _args.has("hour"):
 		GameClock.set_time((GameClock.day() - 1) * 24.0 + float(_args.hour))
 	if _args.has("gold"):
@@ -360,12 +399,12 @@ func _run_debug_args() -> void:
 	for i in int(_args.get("frames", "30")):
 		await get_tree().process_frame
 	match str(_args.get("open", "")):
-		"trade", "notices", "inn", "stable":
+		"trade", "notices", "inn", "stable", "tavern":
 			var tid := GameState.current_town_id
 			if tid == "":
 				tid = w.nearest_town(player.global_position).town.id
 			trade.open(tid)
-			trade._tabs.current_tab = {"trade": 0, "notices": 1, "stable": 2, "inn": 3}[str(_args.open)]
+			trade._tabs.current_tab = {"trade": 0, "notices": 1, "stable": 2, "inn": 3, "tavern": 4}[str(_args.open)]
 		"map":
 			map_window.open(player.global_position)
 		"journal":
@@ -380,12 +419,17 @@ func _run_debug_args() -> void:
 				pause_menu._show_settings()
 			elif str(_args.open) == "controls":
 				pause_menu._show_controls()
+		"pedlar":
+			var pi := pedlars.near(player.global_position, 80.0)
+			if pi >= 0:
+				pedlar_window.open(pi)
 		"storage":
 			var st := structure_layer.interactable_near(player.global_position, 64.0)
 			if st != Vector2i.MAX:
 				storage_window.open(st)
 	for i in 8:
 		await get_tree().process_frame
+	print("props shown: %d, chunks: %d, fps: %d" % [world_node.prop_count(), world_node.loaded_count(), Engine.get_frames_per_second()])
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(str(_args.shot))
 	print("screenshot saved: ", _args.shot)

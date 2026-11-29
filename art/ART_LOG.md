@@ -124,3 +124,11 @@ Finished all 16 Pack sprites at native 32×32 in Python and Pillow. They share t
 Reviewed each pair at 4× on the [contact sheet](contact_sheet.png) and the full set together at the Pack’s 2× scale on `#2a303c`. After that review I reworked the pitch and bands on the torch head, clarified the red wax on the wine and parcel, and added separation between the spices and the jar rim.
 
 The updated verifier passed all 83 game PNGs. It checks the Pack IDs against `data/goods.json`, the 32×32 RGBA format, shared palette, binary transparency and 4× placement on the slot colour. Visual review used the exported PNGs.
+
+## Round 7
+
+Drew 23 new PNGs at native resolution in Python and Pillow using the shared daylight palette. The four big-prop strips contain 11 distinct silhouettes. The town set adds a timber tavern with a tankard sign and bench, a slate-roofed stone cottage, a two-storey townhouse and five street furnishings. The three villagers and travelling pedlar each have a static pose and 12 walk cels. The set also adds warm street paving and two sizes of pickaxe, and redraws the transparent rock strip as a single small stone, a pebble cluster, a medium rock and a split rock.
+
+Reviewed the exported artwork at 4× on the [contact sheet](contact_sheet.png), including overlapping crowns on forest floor, mixed street variants beside square paving, and the new buildings beside the merchant, house and inn. After review I lightened the pine boughs where they blended into the forest floor, raised the townhouse eaves to clear the upper windows and made the pedlar’s bedroll and hanging cookware more visible.
+
+`python3 art/_work/catalogue.py` rebuilds the artwork and contact sheet. `python3 art/_work/verify.py` passed all 106 game PNGs. The verifier now checks each large prop’s bottom-centre anchor and distinct silhouette, the street’s shared edges, and the residents’ standing cels against their static sprites. Godot playback was outside this art pass.

@@ -39,6 +39,7 @@ func _ready() -> void:
 	Events.player_died.connect(func(): play("death"))
 	Events.mob_alerted.connect(func(_id): play("alert"))
 	Events.mob_hit.connect(func(_id): play("hit"))
+	Events.rock_struck.connect(func(_t, broke): play("rubble" if broke else "chip"))
 	Events.mob_killed.connect(func(_id, _p): play("mob_die"))
 	Events.quest_completed.connect(func(_q): play("quest_done"))
 	Events.quest_failed.connect(func(_q, _r): play("quest_failed"))
@@ -176,6 +177,10 @@ func synth(id: String) -> AudioStreamWAV:
 			buf = _mix(_mix(_noise(rng, 0.05, 0.3, 1500.0), _tones([[180.0, 0.08, 0.1]], 0.3)), _whoosh(rng, 0.22))
 		"ignite":  # a whump of flame, then crackle
 			buf = _mix(_whoosh(rng, 0.3), _noise(rng, 0.45, 0.18, 4000.0))
+		"chip":  # pick on stone: a bright clink over a gritty tick
+			buf = _mix(_tones([[1760.0, 0.0, 0.07], [2637.0, 0.0, 0.05]], 0.28, true), _noise(rng, 0.04, 0.3, 5000.0))
+		"rubble":  # a rock splitting: crack, then stones settling
+			buf = _mix(_mix(_noise(rng, 0.06, 0.45, 3500.0), _sweep(120.0, 50.0, 0.25, 0.4, false)), _noise(rng, 0.35, 0.15, 900.0))
 		"chest":  # a lid knock
 			buf = _mix(_tones([[220.0, 0.0, 0.08]], 0.25), _noise(rng, 0.04, 0.2, 1200.0))
 		"ambience_day":

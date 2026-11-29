@@ -5,8 +5,38 @@ sys.dont_write_bytecode = True
 from atelier import *
 from PIL import ImageFont
 import terrain, travellers, settlement, goods, transports, camp, items
+import round7_people, round7_props, round7_town
 
 PACK_SLOT = '#2a303c'
+
+
+def tile_patch(im, tile_strip, rows, origin=(0, 0)):
+    for row, variants in enumerate(rows):
+        for col, v in enumerate(variants):
+            tile = tile_strip.crop((16*v, 0, 16*(v+1), 16))
+            im.paste(tile, (origin[0] + 16*col, origin[1] + 16*row))
+
+
+def forest_sample():
+    im = blank(96, 104)
+    with Image.open(ROOT/'tiles/forest_floor.png') as forest_floor:
+        tile_patch(im, forest_floor, [
+            (0,2,1,3,2,1), (3,1,0,2,3,1), (2,0,3,1,0,2), (0,3,1,2,1,3),
+            (3,1,2,1,2,0), (1,2,3,0,3,1), (2,0,1,3,2,0),
+        ])
+    with (Image.open(ROOT/'sprites/tree_large.png') as oak,
+          Image.open(ROOT/'sprites/pine.png') as pine,
+          Image.open(ROOT/'sprites/player.png') as player):
+        for variants, index, x, base in (
+            (pine,1,66,40), (oak,1,3,43), (pine,2,52,50),
+            (oak,0,19,57), (oak,2,72,63), (oak,2,3,74),
+            (player,0,61,81), (pine,0,69,87), (oak,1,33,91),
+        ):
+            width = player.width if variants is player else variants.width//3
+            sprite = variants.crop((index*width, 0, (index+1)*width, variants.height))
+            im.alpha_composite(sprite, (x, base-sprite.height))
+    return im
+
 
 def palette():
     swatch=blank(len(PIGMENTS),1)
@@ -21,7 +51,9 @@ def sheet():
     W=1264
     walk_panel_height = 654
     pack_panel_height = 750
-    im=blank(W,2224+walk_panel_height+pack_panel_height,'W')
+    round7_panel_height = 1430
+    catalogue_height = 2224 + walk_panel_height + pack_panel_height
+    im=blank(W,catalogue_height+round7_panel_height,'W')
     pen=ImageDraw.Draw(im)
     pen.fontmode='1'
     def font(name,sz):
@@ -141,7 +173,8 @@ def sheet():
                 im.alpha_composite(frame.resize((96,128),Image.Resampling.NEAREST),(x,top))
                 line(im,[(x,top+128),(x+95,top+128)],'s')
 
-    pack = json.loads((ROOT.parent/'data/goods.json').read_text())['goods']
+    pack = [good for good in json.loads((ROOT.parent/'data/goods.json').read_text())['goods']
+            if good['id'] != 'pickaxe']
     im.paste(im.crop((0,101,W,2224+walk_panel_height)), (0,101+pack_panel_height))
     rect(im,(0,101,W,100+pack_panel_height),'W')
     section(120,'Pack','32 × 32 SPRITES BESIDE 16 × 16 TRADE ICONS   /   BOTH AT 4×')
@@ -151,6 +184,63 @@ def sheet():
         display('items',good['id'],x+36,y+6)
         display('icons',good['id'],x+190,y+38)
         txt(x+144,y+146,good['name'],mono,'D','mt')
+
+    im.paste(im.crop((0,101,W,catalogue_height)), (0,101+round7_panel_height))
+    rect(im,(0,101,W,100+round7_panel_height),'W')
+    section(119,'Woodland and outcrops','ROUND 7   /   PROP STRIPS AT 4×')
+    for name, x, y in (
+        ('tree_large', 28, 168), ('pine', 430, 168),
+        ('boulder', 28, 390), ('crag', 430, 390),
+    ):
+        rect(im, (x, y, x+387, y+193), 'h')
+        display('sprites', name, x+194, y+192, center=True, bottom=True)
+        txt(x+194, y+201, name, small, 'D', 'mt')
+    forest = forest_sample().resize((384,416),Image.Resampling.NEAREST)
+    im.alpha_composite(forest,(852,168))
+    txt(1044,591,'Overlapping crowns',small,'D','mt')
+
+    section(619,'Town buildings','MERCHANT, HOUSE AND INN SHOWN FOR SCALE')
+    xx = 28
+    for name, width in (
+        ('player',76), ('house',176), ('house_b',176),
+        ('house_c',204), ('inn',248), ('tavern',328),
+    ):
+        rect(im, (xx,667,xx+width-3,858), 'I')
+        center = xx + (width-2)//2
+        display('sprites',name,center,850,center=True,bottom=True)
+        txt(center,869,name,small,'D','mt')
+        xx += width
+
+    section(909,'Street details','PAVING, STREET FURNITURE AND MINING TOOL')
+    display('tiles','street',28,960)
+    txt(28,1036,'street · four variants',small,'D')
+    paving = blank(48,48)
+    with Image.open(ROOT/'tiles/town_floor.png') as floor, Image.open(ROOT/'tiles/street.png') as street:
+        tile_patch(paving, floor, ((0,2,1),))
+        tile_patch(paving, street, ((2,1,3),(0,3,2)), (0,16))
+    im.alpha_composite(paving.resize((192,192),Image.Resampling.NEAREST),(309,960))
+    txt(28,1081,'Square paving and street',small,'D')
+    line(im, [(211,1087),(296,1087)], 's')
+    for i, name in enumerate(('barrel','crates','bench','planter','haybale')):
+        x = 526 + i*91
+        rect(im,(x,960,x+86,1089),'I')
+        display('sprites',name,x+43,1049,center=True,bottom=True)
+        txt(x+43,1066,name,small,'D','mt')
+    pen.rectangle((982,960,1235,1089),fill=PACK_SLOT)
+    display('items','pickaxe',997,961)
+    display('icons','pickaxe',1153,993)
+    txt(1108,1100,'pickaxe',small,'D','mt')
+
+    section(1171,'Residents and travellers','DOWN · LEFT · RIGHT · UP   /   LEFT FOOT · STANDING · RIGHT FOOT')
+    for i, name in enumerate(round7_people.BODIES):
+        x = 28 + i*303
+        rect(im,(x,1221,x+294,1484),'I')
+        display('sprites',name,x+20,1225)
+        display('sprites',name+'_walk',x+93,1225)
+        for row, direction in enumerate(('Down','Left','Right','Up')):
+            txt(x+246,1252+64*row,direction,small,'D')
+        txt(x+42,1299,'Static',small,'R','mt')
+        txt(x+147,1494,name+' / '+name+'_walk',small,'D','mt')
     return im
 
 if __name__=='__main__':
@@ -161,5 +251,8 @@ if __name__=='__main__':
     camp.build()
     goods.build()
     items.build()
+    round7_props.build()
+    round7_town.build()
+    round7_people.build()
     palette()
     save(sheet(),'','contact_sheet')
