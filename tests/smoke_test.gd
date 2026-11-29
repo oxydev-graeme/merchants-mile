@@ -191,7 +191,9 @@ func _ready() -> void:
 	check(dest != Vector2.INF, "found somewhere to click")
 	player.click_at(dest)
 	check(not player.path.is_empty(), "a click plans a path")
-	for i in 40:
+	for i in 60:
+		for m in get_tree().get_nodes_in_group("mobs"):  # a stray daytime mob can knock us off course
+			m.queue_free()
 		await _seconds(0.1)
 		if player.path.is_empty():
 			break
@@ -220,6 +222,8 @@ func _ready() -> void:
 		check(not main.use_at(sr.get_center()).is_empty(), "the stall is clickable")
 		player.click_at(sr.get_center())
 		for i in 60:
+			for m in get_tree().get_nodes_in_group("mobs"):
+				m.queue_free()
 			await _seconds(0.1)
 			if main.trade.visible:
 				break
@@ -235,6 +239,8 @@ func _ready() -> void:
 		await _frames(2)
 		player.click_at(vil.global_position + Vector2(0, -10))
 		for i in 60:
+			for m in get_tree().get_nodes_in_group("mobs"):
+				m.queue_free()
 			await _seconds(0.1)
 			if main.talk_window.visible:
 				break
