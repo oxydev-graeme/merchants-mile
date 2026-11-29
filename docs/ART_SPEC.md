@@ -159,3 +159,28 @@ Villagers and the pedlar also get `_walk` sheets (3 columns x 4 rows, 36x64), li
 
 ## Item (round 7)
 `pickaxe`: icon `art/icons/pickaxe.png` (16x16) and item sprite `art/items/pickaxe.png` (32x32). An iron pick head on a wooden haft.
+
+`axe`: icon `art/icons/axe.png` (16x16) and item sprite `art/items/axe.png` (32x32). A felling
+axe: broad iron head on a long wooden haft. (Round 8.)
+
+## Round 9: foraging
+| tile_id | Description |
+|---|---|
+| berry_bush | OBJECT (64x16, four variants): a low, round bramble bush, waist-high on the player, dotted with dark purple-red berries so it reads as "pick me" at 3x. Transparent background, small soft shadow. Grows in meadows and forests |
+| berry_bush_bare | OBJECT (64x16, four variants matching berry_bush): the same bushes picked clean, no berries, leaves a little duller. Shown for a few days until it fruits again |
+
+`berries`: icon `art/icons/berries.png` (16x16) and item sprite `art/items/berries.png` (32x32).
+A small heap of dark purple-red brambleberries (a few loose ones, a leaf or two).
+
+Pickups on the ground use the 16x16 icons drawn at 0.75x, so icons must read small.
+
+## Round 10: workshops (v0.8; not drawn yet, greybox meanwhile)
+| id | Size | Description |
+|---|---|---|
+| forge | 20x18 | Player-built: a squat stone forge with a chimney, an anvil beside it, a red glow in the mouth |
+| loom | 18x16 | Player-built: a wooden floor loom under a little lean-to roof, a half-woven cloth on it |
+| brewery | 20x18 | Player-built: a timber shed with two barrels and a copper kettle on a fire |
+| smokehouse | 18x18 | Player-built: a small plank hut with a smoke-blackened roof and wisps of smoke |
+
+`smoked_fish`: icon `art/icons/smoked_fish.png` (16x16) and item sprite `art/items/smoked_fish.png`
+(32x32). Two or three golden-brown smoked fish tied by the tails with twine.

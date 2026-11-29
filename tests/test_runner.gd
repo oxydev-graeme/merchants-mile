@@ -29,6 +29,16 @@ const TESTS := [
 	"test_towns",
 	"test_tavern",
 	"test_pedlars",
+	"test_ground_items",
+	"test_foraging",
+	"test_buy_sell_all",
+	"test_price_staleness",
+	"test_event_quests",
+	"test_standing",
+	"test_growth_layout",
+	"test_prosperity",
+	"test_workshops",
+	"test_traders",
 ]
 
 var _failures := 0
@@ -385,7 +395,7 @@ func test_storage() -> void:
 
 
 func test_sfx_fallbacks() -> void:
-	for id in ["build", "dismantle", "ignite", "chest", "coin", "step", "swing", "hit", "hurt", "mob_die", "alert", "death", "quest_done", "quest_failed", "dawn"]:
+	for id in ["build", "dismantle", "ignite", "chest", "coin", "step", "swing", "hit", "hurt", "mob_die", "alert", "death", "quest_done", "quest_failed", "dawn", "chip", "rubble", "chop", "creak", "thud", "pickup"]:
 		var s := Sfx.stream_for(id)
 		check(s != null and s.get_length() > 0.02, "sound '%s' has a fallback" % id)
 	var amb: AudioStreamWAV = Sfx.synth("ambience_night")
@@ -692,7 +702,9 @@ func test_mining() -> void:
 	for i in hits:
 		msg = Mining.strike(Mining.target(stand, Vector2.UP))
 	check(msg.begins_with("You break the boulder"), "boulder breaks after %d hits: %s" % [hits, msg])
-	check(GameState.cargo_qty("stone") >= 3, "breaking a boulder gives stone")
+	check(GameState.cargo_qty("stone") == 0 and _ground_qty("stone") >= 3, "a broken boulder leaves stone on the ground")
+	_collect_all()
+	check(GameState.cargo_qty("stone") >= 3, "the stone can be picked up")
 	check(w.prop_covering(a).is_empty() and w.is_walkable(a), "the boulder is gone and its tiles are walkable")
 	var data := GameState.to_save()
 	check(data.mined.size() == 1, "mined tiles are saved")
@@ -711,6 +723,127 @@ func test_mining() -> void:
 		msg = Mining.strike(rm)
 	check(msg.begins_with("You break the rock"), "a rock breaks: " + msg)
 	check(GameState.world.is_walkable(rock) and GameState.world.base_object_at(rock.x, rock.y) == -1, "the rock is gone")
+	# Felling a big tree with an axe: timber, and the pickaxe alone won't do.
+	var fc := Console.find_biome(GameState.world, hc, Content.index_of("biomes", "forest"))
+	var oak: Dictionary = {}
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			for p in GameState.world.chunk_props(fc + Vector2i(dx, dy)):
+				if oak.is_empty() and str(Content.entry_at("props", int(p.prop)).id) == "tree_large":
+					oak = p
+	check(not oak.is_empty(), "forests have oaks")
+	var oa: Vector2i = oak.anchor
+	var below := GameState.world.tile_center(oa + Vector2i(0, 1)) + Vector2(0, 2)
+	var om := Mining.target(below, Vector2.UP)
+	check(not om.is_empty() and om.key == oa, "standing below an oak targets it")
+	check(Mining.prompt(below, Vector2.UP) == "An oak. An axe would fell it for timber.", "no-axe hint: " + Mining.prompt(below, Vector2.UP))
+	check(Mining.strike(om).begins_with("You need an axe to fell the oak"), "a pickaxe can't fell a tree")
+	GameState.add_cargo("axe", 1)
+	check(Mining.prompt(below, Vector2.UP).begins_with("[Space] Chop the oak (6 more hits)"), "chop hint: " + Mining.prompt(below, Vector2.UP))
+	var mats: Array[String] = []
+	var on_strike := func(_t: Vector2i, _b: bool, mat: String) -> void: mats.append(mat)
+	Events.rock_struck.connect(on_strike)
+	var timber0 := GameState.cargo_qty("timber")
+	var fell_dir := [0.0]
+	var on_fell := func(_t: Vector2i, d: float) -> void: fell_dir[0] = d
+	Events.tree_felled.connect(on_fell)
+	var from_left := below + Vector2(-6, 0)  # the player stands a little left: it falls right
+	for i in int(Content.get_entry("props", "tree_large").mine.hits):
+		msg = Mining.strike(Mining.target(below, Vector2.UP), from_left)
+	Events.rock_struck.disconnect(on_strike)
+	Events.tree_felled.disconnect(on_fell)
+	check(msg.begins_with("You fell the oak"), "the oak falls: " + msg)
+	check(fell_dir[0] == 1.0, "it falls away from the player (dir %s)" % fell_dir[0])
+	var trunk_x := (oa.x + 0.5) * GameState.world.tile_size
+	var logs: Array = GameState.ground.values().filter(func(e): return str(e.good) == "timber")
+	check(logs.size() >= 2 and logs.all(func(e): return float(e.x) > trunk_x + 8.0), "its logs lie along the fallen trunk, on the far side (%d)" % logs.size())
+	_collect_all()
+	check(GameState.cargo_qty("timber") - timber0 >= 2, "felling an oak gives timber")
+	check(mats.size() == 6 and mats.all(func(x): return x == "wood"), "chopping makes wood sounds (%s)" % [mats])
+	check(GameState.world.prop_covering(oa).is_empty(), "the oak is gone")
+	check(str(Content.get_entry("tiles", "tree").mine.tool) == "axe" and str(Content.get_entry("props", "pine").mine.tool) == "axe", "small trees and pines can be felled too")
+
+
+func _ground_qty(g: String) -> int:
+	var n := 0
+	for e in GameState.ground.values():
+		if str(e.good) == g:
+			n += int(e.qty)
+	return n
+
+
+func _collect_all() -> void:
+	for id in GameState.ground.keys():
+		GameState.pick_up(id)
+
+
+func test_ground_items() -> void:
+	GameState.new_game(777)
+	var picked := []
+	var on_pick := func(g: String, n: int) -> void: picked.append([g, n])
+	Events.item_picked_up.connect(on_pick)
+	var id := GameState.drop_on_ground("grain", 5, Vector2(100, 100))
+	check(GameState.ground.has(id) and _ground_qty("grain") == 5, "goods can lie on the ground")
+	check(GameState.can_pick_up(id), "and fit in an empty pack")
+	var data := GameState.to_save()
+	GameState.from_save(JSON.parse_string(JSON.stringify(data)))
+	check(_ground_qty("grain") == 5, "ground items survive a save")
+	id = GameState.ground.keys()[0]
+	GameState.player.cargo = {"stone": 14}  # 56 of 60: room for 4 grain
+	var got := GameState.pick_up(id)
+	check(got == 4 and _ground_qty("grain") == 1, "a nearly full pack takes what fits (%d), the rest stays" % got)
+	check(not GameState.can_pick_up(id), "a full pack can't take more")
+	check(picked.size() == 1 and picked[0] == ["grain", 4], "picking up is announced (%s)" % [picked])
+	Events.item_picked_up.disconnect(on_pick)
+	# Litter rots away.
+	GameClock.set_time(GameClock.total_hours + Content.cfg_f("pickup.expire_hours", 48.0) + 2.0)
+	GameState._on_hour(0, 0)
+	check(GameState.ground.is_empty(), "old ground items rot away")
+	var src := FileAccess.get_file_as_string("res://src/entities/mob.gd")
+	check(src.contains("drop_on_ground") and not src.contains("add_cargo"), "mob drops go on the ground")
+
+
+func test_foraging() -> void:
+	GameState.new_game(777)
+	var w := GameState.world
+	var bush_ti := Content.index_of("tiles", "berry_bush")
+	var bare_ti := Content.index_of("tiles", "berry_bush_bare")
+	var c := Vector2i(w.size_chunks / 2, w.size_chunks / 2) * w.chunk_size
+	var bush := Vector2i.MAX
+	var count := 0
+	for y in range(c.y - 300, c.y + 300):
+		for x in range(c.x - 300, c.x + 300, 3):
+			if w.base_object_at(x, y) == bush_ti and not w.is_override(Vector2i(x, y)):
+				count += 1
+				if bush == Vector2i.MAX:
+					bush = Vector2i(x, y)
+	check(count > 20, "berry bushes grow in the wild (%d sampled)" % count)
+	var m := Mining.at_tile(bush)
+	check(not m.is_empty() and Mining.has_tool(m.def), "a bush needs no tool")
+	var msg := Mining.strike(m)
+	check(msg == "You pick the berry bush.", "one pick strips it: " + msg)
+	check(_ground_qty("berries") >= 2, "berries drop for the picking")
+	check(w.base_object_at(bush.x, bush.y) == bare_ti, "the bush shows bare while it regrows")
+	check(Mining.at_tile(bush).is_empty(), "a bare bush can't be picked again")
+	var data := GameState.to_save()
+	GameState.from_save(JSON.parse_string(JSON.stringify(data)))
+	w = GameState.world
+	check(w.base_object_at(bush.x, bush.y) == bare_ti, "still bare after loading")
+	GameClock.set_time(GameClock.total_hours + float(Content.get_entry("tiles", "berry_bush").mine.regrow_hours) + 1.0)
+	GameState._on_hour(0, 0)
+	check(w.base_object_at(bush.x, bush.y) == bush_ti and not Mining.at_tile(bush).is_empty(), "it fruits again after regrow_hours")
+
+
+func test_buy_sell_all() -> void:
+	GameState.new_game(777)
+	var tid: String = GameState.world.towns[0].id
+	GameState.player.gold = 100000
+	var n := GameState.buy(tid, "grain", 9999)
+	check(n > 1 and (GameState.free_capacity() < 1.0 or GameState.markets[tid].available("grain") == 0), "Max buys until the pack or the stall runs out (%d)" % n)
+	var sold := GameState.sell(tid, "grain", 9999)
+	check(sold == n and GameState.cargo_qty("grain") == 0, "All sells every one (%d)" % sold)
+	var src := FileAccess.get_file_as_string("res://src/ui/trade_window.gd")
+	check(src.contains('"Max"') and src.contains('"All"'), "the market has Max and All buttons")
 
 
 func test_towns() -> void:
@@ -801,3 +934,336 @@ func test_pedlars() -> void:
 	var gold := GameState.gold()
 	check(Pedlars.sell_to(1, st, g) == "", "sell to a pedlar")
 	check(GameState.gold() == gold + Pedlars.offer(g, str(st.to)), "...for their offer")
+
+
+# --- Deeper gameplay (v0.8) --------------------------------------------------------
+
+func test_price_staleness() -> void:
+	GameState.new_game(4242)
+	var tid: String = GameState.world.towns[1].id
+	GameState.record_prices(tid)
+	check(GameState.price_age(tid) < 0.01 and GameState.age_text(GameState.price_age(tid)) == "just now", "a price seen now is fresh")
+	check(GameState.price_age(GameState.world.towns[2].id) == INF, "an unseen town has no price age")
+	GameClock.advance(30.0)
+	check(absf(GameState.price_age(tid) - 30.0) < 0.01, "price age counts game hours (%.1f)" % GameState.price_age(tid))
+	check(GameState.age_text(30.0) == "1 d ago" and GameState.age_text(5.0) == "5 h ago", "age reads as hours or days")
+	check(GameState.price_text(30, 24.0) == "30", "a recent price is a figure")
+	check(GameState.price_text(30, 24.0 * 6) .begins_with("~"), "a stale price is a range (%s)" % GameState.price_text(30, 24.0 * 6))
+	check(GameState.staleness(0.0) == 0.0 and GameState.staleness(24.0 * 10) == 1.0, "staleness runs 0..1")
+	var g: String = GameState.markets[tid].goods()[0]
+	var best := GameState.best_known_sell(g, "")
+	check(best.has("age") and absf(float(best.age) - 30.0) < 0.01, "best known price carries its age")
+	var old := {"version": 6, "game": {"player": {}, "known_prices": {"town_0": {"day": 3, "hour": 10, "buy": {}, "sell": {}, "stock": {}}}}}
+	var mig: Dictionary = SaveSystem._migrate(old)
+	check(int(mig.version) == 7 and float(mig.game.known_prices.town_0.t) == 58.0, "v6 saves get the hour each price was seen")
+
+
+func test_event_quests() -> void:
+	GameState.new_game(4242)
+	var me := GameState.market_events
+	for e in me.active.duplicate():
+		me.end_event(e)
+	var ev := _event_for("shortage")
+	ev.end_day = GameClock.day() + 4
+	me.start_event(ev)
+	var qs := GameState.quests
+	var urgent: Array = qs.offers_for(ev.town_id).filter(func(q): return q.has("event_uid"))
+	check(urgent.size() == 1, "a shortage posts one urgent supply notice")
+	if urgent.is_empty():
+		return
+	var q: Dictionary = urgent[0]
+	check(q.data.good == ev.goods[0], "it asks for the scarce good")
+	var base := float(Content.get_entry("goods", q.data.good).base_price)
+	check(int(q.reward_gold) > int(q.data.qty) * base * 2.0, "it pays better than a normal supply run")
+	check(qs.has_event_offer(ev), "the news knows a notice is up")
+	check(qs.offers_for(ev.town_id).filter(func(x): return x.has("event_uid"))[0] == q, "the same notice stays up")
+	GameClock.advance(5.0)
+	check(qs.accept(q) == "", "accepted the urgent notice")
+	check(absf(qs.hours_left(q) - ((int(ev.end_day) - 1) * 24.0 - GameClock.total_hours)) < 0.01, "its deadline is the end of the event")
+	check(qs.offers_for(ev.town_id).filter(func(x): return x.has("event_uid")).is_empty(), "taken notices come down")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.from_save(saved)
+	check(GameState.quests.offers_for(ev.town_id).filter(func(x): return x.has("event_uid")).is_empty(), "and stay down after a load")
+	var glut := _event_for("bumper_harvest")
+	me.start_event(glut)
+	check(GameState.quests.offers_for(glut.town_id).filter(func(x): return x.has("event_uid")).is_empty(), "a glut posts no supply notice")
+
+
+func test_standing() -> void:
+	GameState.new_game(4242)
+	for e in GameState.market_events.active.duplicate():
+		GameState.market_events.end_event(e)
+	var tid: String = GameState.world.towns[0].id
+	var m: Market = GameState.markets[tid]
+	check(Standing.rank(tid) == 0 and Standing.rank_name(tid) == "Stranger", "you start a stranger everywhere")
+	Standing.on_trade(tid, "grain", 100000, true)
+	check(Standing.points(tid) <= Content.cfg_f("standing.trade_cap_per_day", 6.0) + 0.001, "one day's trade is capped (%.2f)" % Standing.points(tid))
+	var p1 := Standing.points(tid)
+	Standing.on_trade(tid, "grain", 100000, true)
+	check(Standing.points(tid) - p1 < 0.01, "more trade the same day adds almost nothing")
+	GameClock.advance(24.0)
+	Standing.on_trade(tid, "grain", 300, true)
+	check(Standing.points(tid) > p1 + 1.0, "a new day's trade counts again")
+	var g := ""
+	for x in m.goods():
+		if m.available(x) > 5:
+			g = x
+			break
+	var stranger_buy := m.buy_price(g)
+	Standing.add(tid, 20.0 - Standing.points(tid))
+	check(Standing.rank_name(tid) == "Known", "20 points makes you Known")
+	check(m.buy_price(g) <= stranger_buy and Standing.spread(tid) < Content.cfg_f("economy.spread", 0.12), "Known gets a slightly better spread")
+	check(Standing.credit_left(tid) == 0, "no credit until Trusted")
+	Standing.add(tid, 60.0 - Standing.points(tid))
+	check(Standing.rank_name(tid) == "Trusted" and Standing.credit_left(tid) == 150, "Trusted opens credit")
+	GameState.player.gold = 0
+	GameState.player.cargo = {}
+	var n := GameState.buy(tid, g, 3)
+	check(n >= 1 and Standing.debt(tid) > 0 and GameState.gold() == 0, "buy on credit with an empty purse (%d bought, owe %d)" % [n, Standing.debt(tid)])
+	var owed := Standing.debt(tid)
+	GameClock.advance(Content.cfg_f("standing.credit_days", 5.0) * 24.0 + 2.0)
+	check(Standing.is_late(tid) and Standing.credit_left(tid) == 0, "an unpaid debt goes overdue and stops credit")
+	check(Standing.points(tid) < 60.0, "paying late costs standing (%.1f)" % Standing.points(tid))
+	GameState.player.gold = 1000
+	check(Standing.repay(tid) == owed and Standing.debt(tid) == 0 and not Standing.is_late(tid), "repaying clears the account")
+	# First refusal: Trusted buyers get a few held-back units when the shelves are bare.
+	Standing.add(tid, 60.0 - Standing.points(tid))
+	var ev := {"uid": "fr", "id": "shortage", "town_id": tid, "goods": [g], "start_day": GameClock.day(), "end_day": GameClock.day() + 3}
+	GameState.market_events.start_event(ev)
+	m.stock[g] = 0.0
+	GameState.player.gold = 100000
+	GameState.player.cargo = {}
+	var held := GameState.buy(tid, g, 99)
+	check(held == Content.cfg_i("standing.reserve_units", 6), "first refusal: %d held-back units, then none" % held)
+	check(Standing.reserve_left(tid, g) == 0, "the reserve is used up")
+	# Quests.
+	Standing.add(tid, 200.0 - Standing.points(tid))
+	check(Standing.rank_name(tid) == "Honoured", "200 points is Honoured")
+	var q := {"town_id": tid, "reward_gold": 100}
+	check(GameState.quests.reward_for(q) == 125, "Honoured quests pay more (%d)" % GameState.quests.reward_for(q))
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.new_game(1)
+	GameState.from_save(saved)
+	check(Standing.rank_name(tid) == "Honoured", "standing survives a save")
+
+
+func test_growth_layout() -> void:
+	var w := WorldGen.generate(777)
+	var t: Dictionary = w.towns[0]
+	var start := TownLayout.start_band(t)
+	var top := TownLayout.max_band(t)
+	check(top > start and int(t.layout.size) == start, "a fresh town is at its starting band (%d, can reach %d)" % [start, top])
+	var small: Array = t.layout.buildings.duplicate()
+	var w2 := WorldGen.generate(777, {t.id: top})
+	var big: Array = w2.town_by_id[t.id].layout.buildings
+	check(big.size() > small.size(), "a grown town has more buildings (%d -> %d)" % [small.size(), big.size()])
+	var kept := 0
+	for b in small:
+		if big.has(b):
+			kept += 1
+	check(kept == small.size(), "growing never moves a building (%d of %d kept)" % [kept, small.size()])
+	check(float(w2.town_by_id[t.id].radius) >= float(t.radius), "and the town reaches further out")
+	check(float(t.layout.max_radius) >= float(w2.town_by_id[t.id].radius) - 0.01, "max_radius covers the largest band")
+	# Re-laying out in place matches a fresh world with that band.
+	var chunks := WorldGen.relayout_town(w, t, top)
+	check(not chunks.is_empty(), "relayout reports the chunks it touched")
+	check(t.layout.buildings == big, "relayout gives the same buildings as a fresh world")
+	var same := true
+	for c in chunks:
+		if w.overrides.get(c, {}) != w2.overrides.get(c, {}):
+			same = false
+	check(same, "relayout gives the same ground as a fresh world")
+	WorldGen.relayout_town(w, t, start)
+	check(t.layout.buildings == small, "shrinking back restores the small town")
+
+
+func test_prosperity() -> void:
+	GameState.new_game(777)
+	var w := GameState.world
+	var t: Dictionary = w.towns[2]
+	for x in w.towns:  # a village: room to grow two bands
+		if TownLayout.start_band(x) == 1 and x.id != w.towns[0].id:
+			t = x
+			break
+	var tid: String = t.id
+	GameState.current_town_id = ""
+	var start := Prosperity.band(tid)
+	var offers0 := Content.cfg_i("quests.offers_per_town", 2)
+	check(Prosperity.grown(tid) == 0 and is_equal_approx(GameState.markets[tid].scale, 1.0), "towns start at their own size")
+	var m: Market = GameState.markets[tid]
+	var g := ""
+	for x in m.goods():
+		if m.is_consumer(x):
+			g = x
+	check(g != "", "the town consumes something")
+	Prosperity.note_supply(tid, g, 1000)
+	Prosperity.on_day()
+	check(Prosperity.points(tid) > 0.0, "supplying what a town uses raises its prosperity (%.1f)" % Prosperity.points(tid))
+	check(Prosperity.points(tid) <= Content.cfg_f("growth.supply_gain", 10.0) * Content.cfg_f("growth.supply_cap", 2.0) + 0.01, "one day's supply is capped")
+	var made := ""
+	for x in m.goods():
+		if m.is_producer(x):
+			made = x
+	if made != "":
+		var p0 := Prosperity.points(tid)
+		Prosperity.note_supply(tid, made, 1000)
+		Prosperity.on_day()
+		check(Prosperity.points(tid) <= p0, "selling a town what it makes doesn't help it")
+	Prosperity._entry(tid).p = 1000.0
+	var changed := [0]
+	var cb := func(x): if x == tid: changed[0] += 1
+	Events.town_changed.connect(cb)
+	Prosperity.on_day()
+	check(Prosperity.band(tid) == start + 1, "a prosperous town grows one band a morning")
+	check(changed[0] == 1, "and tells the views")
+	check(GameState.markets[tid].scale > 1.0, "its market makes and uses more")
+	check(GameState.quests._generate_offers(tid, 99).size() >= offers0, "it posts at least as many notices")
+	GameState.current_town_id = tid
+	Prosperity.on_day()
+	if start + 1 < TownLayout.max_band(t):
+		check(Prosperity.band(tid) == start + 1 and GameState.growth[tid].has("pending"), "a town you're standing in waits")
+	Prosperity.on_left_town(tid)
+	GameState.current_town_id = ""
+	check(Prosperity.band(tid) == TownLayout.max_band(t) or Prosperity.band(tid) == start + 2, "and grows once you leave")
+	var top := Prosperity.band(tid)
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	var buildings: Array = w.town_by_id[tid].layout.buildings.duplicate()
+	GameState.new_game(1)
+	GameState.from_save(saved)
+	check(Prosperity.band(tid) == top and GameState.world.town_by_id[tid].layout.buildings == buildings, "a grown town is still grown after a load")
+	check(GameState.markets[tid].scale > 1.0, "and its market is still big")
+	Prosperity._entry(tid).p = 0.0
+	for i in 6:
+		Prosperity.on_day()
+	Events.town_changed.disconnect(cb)
+	check(Prosperity.band(tid) == start, "a neglected town shrinks back to its starting size, no further")
+	# Camps can't be built where a town could grow.
+	var lay: Dictionary = GameState.world.town_by_id[tid].layout
+	var probe := Vector2i(t.tile) + Vector2i(roundi(float(lay.radius)) + 3, 0)
+	if float(lay.max_radius) > float(lay.radius) + 4.0:
+		check(GameState.build_blocker("palisade", probe) != "", "no building where the town could grow (%s)" % GameState.build_blocker("palisade", probe))
+
+
+func test_workshops() -> void:
+	GameState.new_game(777)
+	check(Workshops.all_defs().size() >= 4, "four workshops in the data")
+	var r: Dictionary = Content.get_entry("structures", "forge").workshop
+	var ws := Workshops.new_state()
+	GameState.player.cargo = {}
+	GameState.add_cargo("iron_ore", 4)
+	GameState.add_cargo("timber", 2)
+	var now := GameClock.total_hours
+	check(Workshops.load_inputs(r, ws) == 2, "loads two batches from cargo")
+	check(GameState.cargo_qty("iron_ore") == 0 and GameState.cargo_qty("timber") == 0, "the inputs leave your pack")
+	check(Workshops.is_running(ws) and absf(float(ws.ready_at) - (now + 8.0)) < 0.01, "a batch starts at once")
+	check(Workshops.update(r, ws, now + 7.9) == 0, "nothing before the batch is done")
+	check(Workshops.update(r, ws, now + 8.0) == 1 and Workshops.is_running(ws), "one tool after 8 h, and the next batch starts")
+	check(Workshops.update(r, ws, now + 100.0) == 1 and not Workshops.is_running(ws), "the second batch ends 8 h later; then idle")
+	check(int(ws.output) == 2, "two tools waiting")
+	check(Workshops.collect(r, ws) == 2 and GameState.cargo_qty("tools") == 2, "collected into the pack")
+	# A full workshop stops.
+	var ws2 := Workshops.new_state()
+	ws2.inputs = {"iron_ore": 200, "timber": 100}
+	Workshops.update(r, ws2, now)
+	Workshops.update(r, ws2, now + 1000.0)
+	check(int(ws2.output) == int(r.cap) and not Workshops.is_running(ws2), "it stops when %d are waiting (%d)" % [int(r.cap), int(ws2.output)])
+	# A plot in town.
+	var tid: String = GameState.world.towns[0].id
+	GameState.player.gold = 5000
+	check(Workshops.buy_plot(tid) != "", "no plot unless Honoured")
+	Standing.add(tid, 200.0)
+	check(Workshops.buy_plot(tid) == "" and Workshops.has_plot(tid), "an Honoured trader buys a plot")
+	check(Workshops.build_on_plot(tid, "loom") != "", "building needs the materials")
+	GameState.player.cargo = {}
+	GameState.add_cargo("timber", 5)
+	GameState.add_cargo("tools", 1)
+	check(Workshops.build_on_plot(tid, "loom") == "", "a loom goes up on the plot")
+	GameState.add_cargo("wool", 6)
+	Workshops.load_inputs(Content.get_entry("structures", "loom").workshop, GameState.plots[tid].workshop)
+	GameClock.advance(13.0)
+	check(int(GameState.plots[tid].workshop.output) == 2, "it weaves while you're away (%d cloth)" % int(GameState.plots[tid].workshop.output))
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.new_game(1)
+	GameState.from_save(saved)
+	check(str(GameState.plots.get(tid, {}).get("id", "")) == "loom" and int(GameState.plots[tid].workshop.output) == 2, "the plot and its cloth survive a save")
+	# At a camp.
+	var t := _open_tile(GameState.world)
+	check(t != Vector2i.MAX, "found a camp spot")
+	if t == Vector2i.MAX:
+		return
+	GameState.player.cargo = {}
+	for g in {"timber": 4, "stone": 3}:
+		GameState.add_cargo(g, {"timber": 4, "stone": 3}[g])
+	var why := GameState.build("smokehouse", t)
+	check(why == "" and GameState.structure_at(t).has("workshop"), "a smokehouse at a camp (%s)" % why)
+	if why != "":
+		return
+	GameState.add_cargo("fish", 2)
+	GameState.add_cargo("salt", 1)
+	Workshops.load_inputs(Content.get_entry("structures", "smokehouse").workshop, GameState.structure_at(t).workshop)
+	check(GameState.dismantle(t) != "", "can't take down a loaded workshop")
+	GameClock.advance(7.0)
+	check(int(GameState.structure_at(t).workshop.output) == 2, "smoked fish after one batch")
+	check(Workshops.owned().size() == 2, "the journal lists both workshops")
+
+
+func test_traders() -> void:
+	GameState.new_game(777)
+	TradingHouse.reset()
+	var w := GameState.world
+	var r0: Dictionary = w.roads[0]
+	var a := str(r0.a)
+	var b := str(r0.b)
+	var p := TradingHouse.path(a, b)
+	check(not p.is_empty() and float(p.length) > 10.0, "a road path between neighbours (%.0f tiles)" % float(p.get("length", 0.0)))
+	check(Vector2i(p.points[0]) == Vector2i(w.town_by_id[a].tile) and Vector2i(p.points[-1]) == Vector2i(w.town_by_id[b].tile), "the path runs town to town")
+	var far := str(w.towns[-1].id)
+	check(not TradingHouse.path(a, far).is_empty() or a == far, "every town is reachable by road")
+	check(TradingHouse.loss_chance(0.0, false) == 0.0, "no risk by daylight")
+	check(TradingHouse.loss_chance(8.0, true) < TradingHouse.loss_chance(8.0, false), "a guard lowers the risk")
+	var ma: Market = GameState.markets[a]
+	var good := ""
+	for g in ma.goods():
+		if ma.is_producer(g) and Content.get_entry("goods", g).get("tradeable", true):
+			good = g
+			break
+	check(good != "", "the first town makes something")
+	var route := [{"town": a, "buy": good, "max": 999}, {"town": b, "buy": "", "max": 0}]
+	GameState.player.gold = 5000
+	check(TradingHouse.hire(a, route, 300, false) != "", "can't hire where you aren't Trusted")
+	Standing.add(a, 60.0)
+	check(TradingHouse.route_problem([{"town": a, "buy": "", "max": 0}]) != "", "a route needs two stops")
+	check(TradingHouse.route_problem([{"town": a, "buy": "", "max": 0}, {"town": b, "buy": "", "max": 0}]) != "", "a route must buy something")
+	check(TradingHouse.hire(a, route, 300, false) == "", "hired a trader")
+	check(GameState.gold() == 5000 - 300 - TradingHouse.hire_fee(), "paid the fee and the stake")
+	var tr: Dictionary = GameState.traders[0]
+	check(int(tr.cargo.get(good, 0)) > 0, "they buy at the first stop (%d %s)" % [int(tr.cargo.get(good, 0)), good])
+	var gold0 := GameState.gold()
+	var stock_b: float = GameState.markets[b].stock.get(good, 0.0)
+	GameClock.advance(TradingHouse.travel_hours(a, b) + 3.0)
+	check(int(tr.trips) >= 1, "they reach the next stop")
+	check(tr.cargo.get(good, 0) == 0 or int(tr.losses) > 0, "and sell there")
+	check(GameState.markets[b].stock.get(good, 0.0) > stock_b or int(tr.losses) > 0, "through the real market")
+	check(GameState.price_age(b) < 3.5, "their visit freshens your prices for that town")
+	GameClock.advance(24.0 * 4)
+	check(int(tr.trips) >= 3, "they keep working the route (%d legs)" % int(tr.trips))
+	check(GameState.gold() + int(tr.capital) != gold0 + 300 or int(tr.profit) > 0 or int(tr.losses) > 0, "money moves")
+	var pos := TradingHouse.position(tr)
+	check(pos.is_finite(), "a trader has a place in the world")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.new_game(1)
+	GameState.from_save(saved)
+	check(GameState.traders.size() == 1 and int(GameState.traders[0].trips) == int(tr.trips), "traders survive a save")
+	var tr2: Dictionary = GameState.traders[0]
+	var g1 := GameState.gold()
+	var back := TradingHouse.dismiss(tr2)
+	check(GameState.traders.is_empty() and GameState.gold() == g1 + back, "dismissing hands back the stake")
+	# Wages come out of the purse when the stake is gone; with nothing, they quit.
+	Standing.add(a, 60.0)
+	GameState.player.gold = 1000
+	TradingHouse.hire(a, route, 50, true)
+	var tr3: Dictionary = GameState.traders[-1]
+	tr3.capital = 0
+	GameState.player.gold = 0
+	TradingHouse.on_day()
+	check(not GameState.traders.has(tr3), "an unpaid trader quits")

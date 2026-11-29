@@ -111,6 +111,21 @@ static func _paint(img: Image, o: Vector2i, ts: int, base: Color, pattern: Strin
 					if d < ts * 0.42:
 						img.set_pixel(o.x + x, o.y + y, base.lightened(0.15) if d < ts * 0.2 and x < c.x else base)
 			img.fill_rect(Rect2i(o.x + ts / 2 - 1, o.y + ts - 4, 2, 3), Color("#4a3020"))
+		"bush", "bush_bare":  # a low round shrub; "bush" has berries on it
+			var c := Vector2(ts / 2.0, ts * 0.6)
+			for y in ts:
+				for x in ts:
+					var p := Vector2(x + 0.5, y + 0.5)
+					var d := Vector2((p.x - c.x) / 1.15, p.y - c.y).length()
+					if d < ts * 0.36:
+						var col := base.lightened(0.14) if p.y < c.y - 1 and p.x < c.x else base
+						img.set_pixel(o.x + x, o.y + y, col if pattern == "bush" else col.darkened(0.25).lerp(Color("#6b6a4a"), 0.25))
+			if pattern == "bush":
+				for i in 6:
+					var bx := rng.randi_range(4, ts - 5)
+					var by := rng.randi_range(int(ts * 0.38), ts - 4)
+					img.set_pixel(o.x + bx, o.y + by, Color("#b0386e"))
+					img.set_pixel(o.x + bx, o.y + by - 1, Color("#e0709e"))
 		"rock":
 			for y in range(3, ts - 2):
 				for x in range(2, ts - 2):

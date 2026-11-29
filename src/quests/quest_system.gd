@@ -6,6 +6,11 @@ extends RefCounted
 
 var active: Array = []        ## accepted quest Dictionaries
 var offers: Dictionary = {}   ## town_id -> {"day": int, "list": Array}
+## Urgent supply notices posted by market events (shortages, festivals...): event uid -> quest.
+## Rebuilt on demand from the running events (not saved); `event_taken` (saved) remembers which
+## ones the player has already accepted so they don't reappear.
+var _event_offers: Dictionary = {}
+var event_taken: Dictionary = {}  ## event uid -> true
 var _templates: Dictionary = {}
 var _next_uid: int = 1
 
@@ -41,13 +46,45 @@ func offers_for(town_id: String) -> Array:
 	if int(entry.get("day", -1)) != day:
 		entry = {"day": day, "list": _generate_offers(town_id, day)}
 		offers[town_id] = entry
-	return entry.list
+	return event_offers_for(town_id) + entry.list
+
+
+## Urgent notices from the market events running in this town (first on the board).
+func event_offers_for(town_id: String) -> Array:
+	var out: Array = []
+	var me := GameState.market_events
+	var t := template("supply")
+	if me == null or t == null:
+		return out
+	var effects: Array = Content.cfg("quests.event_effects", ["dear", "scarce"])
+	for e in me.events_in(town_id):
+		var uid := str(e.uid)
+		if event_taken.has(uid) or not effects.has(str(me.def_of(e).get("effect", ""))):
+			continue
+		if not _event_offers.has(uid):
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash([GameState.world.world_seed, "event_quest", uid])
+			var q: Dictionary = t.generate_for_event(e, rng)
+			if q.is_empty():
+				continue
+			q["template"] = "supply"
+			q["town_id"] = town_id
+			q["state"] = "offer"
+			q["offer_id"] = "event-%s" % uid
+			_event_offers[uid] = q
+		out.append(_event_offers[uid])
+	return out
+
+
+## True if a running event in this town has an urgent notice the player could still take.
+func has_event_offer(ev: Dictionary) -> bool:
+	return not event_offers_for(str(ev.town_id)).filter(func(q): return q.event_uid == str(ev.uid)).is_empty()
 
 
 func _generate_offers(town_id: String, day: int) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([GameState.world.world_seed, town_id, day])
-	var want := Content.cfg_i("quests.offers_per_town", 2)
+	var want := Content.cfg_i("quests.offers_per_town", 2) + Prosperity.grown(town_id)  # bigger towns post more
 	var ids: Array = _templates.keys()
 	var total := 0.0
 	for id in ids:
@@ -92,6 +129,10 @@ func accept(q: Dictionary) -> String:
 		return why
 	var list: Array = offers.get(q.town_id, {}).get("list", [])
 	list.erase(q)
+	if q.has("event_uid"):
+		event_taken[str(q.event_uid)] = true
+		_event_offers.erase(str(q.event_uid))
+		q.duration_hours = maxf(1.0, float(q.event_end_hour) - GameClock.total_hours)
 	q.uid = _next_uid
 	_next_uid += 1
 	q.state = "active"
@@ -113,11 +154,18 @@ func turn_in(q: Dictionary, town_id: String) -> bool:
 		return false
 	template(str(q.template)).complete(q)
 	active.erase(q)
-	GameState.add_gold(int(q.reward_gold))
+	var pay := reward_for(q)
+	GameState.add_gold(pay)
 	GameState.stats.quests_done = int(GameState.stats.get("quests_done", 0)) + 1
 	Events.quest_completed.emit(q)
-	Events.message.emit("Quest complete: %s (+%d gold)" % [q.title, int(q.reward_gold)])
+	Events.message.emit("Quest complete: %s (+%d gold)" % [q.title, pay])
+	Standing.add(str(q.town_id), Content.cfg_f("standing.quest_points", 8.0) * (1.5 if q.data.get("urgent", false) else 1.0))
 	return true
+
+
+## What handing this quest in pays: the posted reward, more where you are Trusted or Honoured.
+func reward_for(q: Dictionary) -> int:
+	return int(round(int(q.reward_gold) * Standing.reward_mult(str(q.town_id))))
 
 
 func fail(q: Dictionary, reason: String) -> void:
@@ -127,6 +175,7 @@ func fail(q: Dictionary, reason: String) -> void:
 	if t:
 		t.on_fail(q)
 	active.erase(q)
+	Standing.add(str(q.town_id), -Content.cfg_f("standing.fail_points", 10.0))
 	Events.quest_failed.emit(q, reason)
 	Events.message.emit("Quest failed: %s (%s)" % [q.title, reason])
 
@@ -145,7 +194,7 @@ func broadcast(event: String, args: Dictionary) -> void:
 
 
 func to_save() -> Dictionary:
-	return {"active": active.duplicate(true), "next_uid": _next_uid}
+	return {"active": active.duplicate(true), "next_uid": _next_uid, "event_taken": event_taken.keys()}
 
 
 func from_save(d: Dictionary) -> void:
@@ -155,3 +204,7 @@ func from_save(d: Dictionary) -> void:
 			active.append(q)
 	_next_uid = int(d.get("next_uid", 1))
 	offers = {}
+	_event_offers = {}
+	event_taken = {}
+	for u in d.get("event_taken", []):
+		event_taken[str(u)] = true

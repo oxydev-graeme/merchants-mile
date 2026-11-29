@@ -1,7 +1,9 @@
 class_name TradeWindow
 extends Control
-## Town window with five tabs: Market (buy/sell), Notices (quests), Stable (pack animals and
-## carts), Inn (rest until morning), Tavern (a drink and a rumour, see Tavern).
+## Town window with seven tabs: Market (buy/sell), Notices (quests), Stable (pack animals and
+## carts), Inn (rest until morning), Tavern (a drink and a rumour, see Tavern), Workshop (a plot
+## in town, Honoured only; see Workshops) and Traders (hire a trader, Trusted only; see
+## TradingHouse). The header shows the town's size and where you stand there (Standing).
 ## Pauses the game while open. Market rows are built once per opening and updated in place,
 ## so keyboard focus survives a trade. Shift = 10 units, Ctrl = as many as possible.
 
@@ -17,6 +19,12 @@ var _notices: VBoxContainer
 var _inn: VBoxContainer
 var _stable: VBoxContainer
 var _tavern: VBoxContainer
+var _workshop: VBoxContainer
+var _hire: VBoxContainer
+var _repay: Button
+var _route: Array = []  ## the route being planned on the Traders tab: [{"town", "buy", "max"}]
+var _stake := 150
+var _guard := false
 var _rumour := ""
 var _rows: Dictionary = {}
 
@@ -31,8 +39,17 @@ func _ready() -> void:
 	v.add_child(_title)
 	_sub = UiKit.label("", 14, UiKit.MUTED)
 	v.add_child(_sub)
+	var sh := HBoxContainer.new()
+	sh.add_theme_constant_override("separation", 12)
+	v.add_child(sh)
 	_status = UiKit.label("", 15, UiKit.GOLD)
-	v.add_child(_status)
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sh.add_child(_status)
+	_repay = UiKit.button("Repay", func():
+		Standing.repay(town_id)
+		_refresh())
+	_repay.tooltip_text = "Pay back what you owe the merchants here"
+	sh.add_child(_repay)
 	_tabs = TabContainer.new()
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(_tabs)
@@ -57,9 +74,17 @@ func _ready() -> void:
 	_tavern.add_theme_constant_override("separation", 10)
 	_tavern.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tab("Tavern").add_child(_tavern)
+	_workshop = VBoxContainer.new()
+	_workshop.add_theme_constant_override("separation", 10)
+	_workshop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab("Workshop").add_child(_workshop)
+	_hire = VBoxContainer.new()
+	_hire.add_theme_constant_override("separation", 8)
+	_hire.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab("Traders").add_child(_hire)
 	var foot := HBoxContainer.new()
 	v.add_child(foot)
-	var hint := UiKit.label("Click Buy/Sell for 1 · Shift 10 · Ctrl max · Ctrl+Tab switches tabs · Esc closes", 12, UiKit.MUTED)
+	var hint := UiKit.label("Buy/Sell trade 1 (Shift 10) · Max buys all you can · All sells all you have · Ctrl+Tab switches tabs · Esc closes", 12, UiKit.MUTED)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot.add_child(hint)
 	foot.add_child(UiKit.button("Close", close))
@@ -79,13 +104,17 @@ func open(p_town_id: String) -> void:
 	GameState.record_prices(town_id)
 	_title.text = GameState.town_name(town_id)
 	var t: Dictionary = GameState.world.town_by_id[town_id]
-	_sub.text = "%s · %s" % [GameState.town_type_name(town_id), str(Content.get_entry("biomes", str(t.biome)).get("name", ""))]
+	_sub.text = "%s · %s · %s · You are %s here" % [GameState.town_type_name(town_id), str(Content.get_entry("biomes", str(t.biome)).get("name", "")),
+		Prosperity.summary(town_id), Standing.summary(town_id)]
 	_build_market()
 	_build_notices()
 	_build_stable()
 	_build_inn()
 	_rumour = ""
 	_build_tavern()
+	_build_workshop()
+	_new_route()
+	_build_hire()
 	_refresh()
 	visible = true
 	get_tree().paused = true
@@ -152,9 +181,13 @@ func _build_market() -> void:
 			_grid.add_child(row[k])
 		var btns := HBoxContainer.new()
 		row.buy = UiKit.button("Buy", func(): GameState.buy(town_id, g, _qty()))
+		row.buy_max = UiKit.button("Max", func(): GameState.buy(town_id, g, 9999))
+		row.buy_max.tooltip_text = "Buy as many as you can afford and carry"
 		row.sell = UiKit.button("Sell", func(): GameState.sell(town_id, g, _qty()))
-		btns.add_child(row.buy)
-		btns.add_child(row.sell)
+		row.sell_all = UiKit.button("All", func(): GameState.sell(town_id, g, 9999))
+		row.sell_all.tooltip_text = "Sell every one you carry"
+		for b in [row.buy, row.buy_max, row.sell, row.sell_all]:
+			btns.add_child(b)
 		_grid.add_child(btns)
 		_rows[g] = row
 
@@ -164,24 +197,43 @@ func _refresh() -> void:
 		return
 	var m: Market = GameState.markets[town_id]
 	_status.text = "%d gold  ·  Cargo %.1f / %d" % [GameState.gold(), GameState.cargo_weight(), int(GameState.capacity())]
+	var owed := Standing.debt(town_id)
+	if owed > 0:
+		var left := Standing.due_hour(town_id) - GameClock.total_hours
+		_status.text += "  ·  You owe %d here (%s)" % [owed, "OVERDUE" if Standing.is_late(town_id) else "due in %d h" % maxi(0, int(left))]
+	elif Standing.credit_left(town_id) > 0:
+		_status.text += "  ·  Credit here: %d gold" % Standing.credit_left(town_id)
+	_repay.visible = owed > 0
+	_repay.disabled = GameState.gold() <= 0
 	for g in _rows:
 		var row: Dictionary = _rows[g]
 		var base := float(Content.get_entry("goods", g).base_price)
 		var bp := m.buy_price(g)
 		var sp := m.sell_price(g)
-		row.stock.text = str(m.available(g))
+		var held := Standing.reserve_left(town_id, g)
+		row.stock.text = str(m.available(g)) + (" (+%d held)" % held if held > 0 and m.available(g) < 1 else "")
 		row.buy_l.text = str(bp)
 		row.buy_l.add_theme_color_override("font_color", UiKit.GOOD if bp < base * 0.8 else (UiKit.BAD if bp > base * 1.3 else UiKit.TEXT))
 		row.sell_l.text = str(sp)
 		row.sell_l.add_theme_color_override("font_color", UiKit.GOOD if sp > base * 1.3 else (UiKit.BAD if sp < base * 0.7 else UiKit.TEXT))
 		row.have.text = str(GameState.cargo_qty(g)) if GameState.cargo_qty(g) > 0 else "-"
 		var best := GameState.best_known_sell(g, town_id)
-		row.best.text = "%d at %s (day %d)" % [best.price, GameState.town_name(best.town_id), best.day] if not best.is_empty() else "-"
-		row.buy.disabled = m.available(g) < 1 or GameState.gold() < bp
+		if best.is_empty():
+			row.best.text = "-"
+			row.best.add_theme_color_override("font_color", UiKit.MUTED)
+		else:
+			var age := float(best.age)
+			row.best.text = "%s at %s (%s)" % [GameState.price_text(int(best.price), age), GameState.town_name(best.town_id), GameState.age_text(age)]
+			row.best.add_theme_color_override("font_color", GameState.age_color(age))
+		var in_stock := m.available(g) >= 1 or held > 0
+		row.buy.disabled = not in_stock or GameState.gold() + Standing.credit_left(town_id) < bp
+		row.buy_max.disabled = row.buy.disabled
 		row.sell.disabled = GameState.cargo_qty(g) < 1
+		row.sell_all.disabled = row.sell.disabled
 	if visible:
 		_build_notices()
 		_build_stable()
+		_build_workshop()
 
 
 # --- Notices (quests) ----------------------------------------------------------
@@ -193,7 +245,7 @@ func _build_notices() -> void:
 	if not turn_ins.is_empty():
 		_notices.add_child(UiKit.label("Ready to hand in", 16, UiKit.GOLD))
 		for q in turn_ins:
-			_notices.add_child(_quest_row(q, "Hand in (+%d gold)" % int(q.reward_gold), func():
+			_notices.add_child(_quest_row(q, "Hand in (+%d gold)" % qs.reward_for(q), func():
 				qs.turn_in(q, town_id)
 				_build_notices()))
 	_build_news()
@@ -231,7 +283,8 @@ static func news_label(e: Dictionary, from_tile: Vector2) -> Label:
 	var left := me.days_left(e)
 	var when := "ends today" if left < 1 else ("about %d more day%s" % [left, "" if left == 1 else "s"])
 	var col := UiKit.GOOD if str(me.def_of(e).get("effect", "")) == "cheap" else UiKit.GOLD
-	var l := UiKit.label("%s  (%s, %s)" % [me.headline(e), where, when], 14, col)
+	var notice := "  An urgent supply notice is up there." if GameState.quests.has_event_offer(e) else ""
+	var l := UiKit.label("%s  (%s, %s)%s" % [me.headline(e), where, when, notice], 14, col)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
 
@@ -330,6 +383,225 @@ func _build_tavern() -> void:
 		r.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		r.custom_minimum_size = Vector2(820, 0)
 		_tavern.add_child(r)
+
+
+# --- Workshop (a plot in town: Workshops) ---------------------------------------
+
+func _build_workshop() -> void:
+	UiKit.clear(_workshop)
+	_workshop.add_child(UiKit.label("A workshop in town", 18, UiKit.GOLD))
+	var plot: Dictionary = GameState.plots.get(town_id, {})
+	if plot.is_empty():
+		var d := UiKit.label("Those Honoured in a town may buy a plot there and put up a forge, loom, brewery or smokehouse. It works while you're away; collect what it makes when you pass through. (You can also build one at a camp in the wild, with B.)", 14, UiKit.MUTED)
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_workshop.add_child(d)
+		var price := Workshops.plot_price(town_id)
+		if not Standing.is_at_least(town_id, Standing.HONOURED):
+			_workshop.add_child(UiKit.label("You are %s here." % Standing.summary(town_id), 14))
+			return
+		var b := UiKit.button("Buy a plot (%d gold)" % price, func():
+			var why := Workshops.buy_plot(town_id)
+			Events.message.emit(why if why != "" else "The plot is yours.")
+			_refresh()
+			_build_workshop())
+		b.disabled = GameState.gold() < price
+		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		_workshop.add_child(b)
+		return
+	if str(plot.get("id", "")) == "":
+		_workshop.add_child(UiKit.label("Your plot is empty. Build on it with materials from your pack:", 14, UiKit.MUTED))
+		for st in Workshops.all_defs():
+			var h := HBoxContainer.new()
+			h.add_theme_constant_override("separation", 12)
+			var col := VBoxContainer.new()
+			col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var ok := GameState.can_afford_structure(str(st.id))
+			col.add_child(UiKit.label("%s  ·  %s" % [st.name, GameState.cost_text(st.get("cost", {}))], 15, UiKit.TEXT if ok else UiKit.MUTED))
+			col.add_child(UiKit.label(Workshops.recipe_text(st.workshop), 13, UiKit.MUTED))
+			h.add_child(col)
+			var id := str(st.id)
+			var b := UiKit.button("Build" if ok else "Need materials", func():
+				var why := Workshops.build_on_plot(town_id, id)
+				Events.message.emit(why if why != "" else "Your %s is built." % str(Content.get_entry("structures", id).name).to_lower())
+				_refresh()
+				_build_workshop())
+			b.disabled = not ok
+			h.add_child(b)
+			_workshop.add_child(h)
+		return
+	var panel := WorkshopPanel.new()
+	_workshop.add_child(panel)
+	panel.show_workshop(Content.get_entry("structures", str(plot.id)), plot.workshop)
+
+
+# --- Traders (hire one: TradingHouse) --------------------------------------------
+
+## A starting route: buy what this town makes, sell it in the nearest town you know.
+func _new_route() -> void:
+	var g := _default_good(town_id)
+	_route = [{"town": town_id, "buy": g, "max": _default_max(town_id, g)}]
+	var best := ""
+	for t in GameState.world.towns:
+		if t.id != town_id and GameState.visited.has(t.id) and (best == "" or GameState.world.town_distance_tiles(town_id, t.id) < GameState.world.town_distance_tiles(town_id, best)):
+			best = t.id
+	if best != "":
+		_route.append({"town": best, "buy": "", "max": 0})
+
+
+func _default_good(tid: String) -> String:
+	var m: Market = GameState.markets[tid]
+	for g in m.goods():
+		if m.is_producer(g) and Content.get_entry("goods", g).get("tradeable", true):
+			return g
+	return ""
+
+
+## A sensible top price: what you last saw it cost there, plus a margin.
+func _default_max(tid: String, g: String) -> int:
+	if g == "":
+		return 0
+	var kp: Dictionary = GameState.known_prices.get(tid, {})
+	var seen := int(kp.get("buy", {}).get(g, 0))
+	var base := float(Content.get_entry("goods", g).get("base_price", 1))
+	return maxi(1, roundi((float(seen) if seen > 0 else base) * 1.15))
+
+
+func _build_hire() -> void:
+	UiKit.clear(_hire)
+	_hire.add_child(UiKit.label("Your trading house", 18, UiKit.GOLD))
+	var why := TradingHouse.can_hire_in(town_id)
+	var intro := UiKit.label("Hire a trader to work a route for you: they buy at each stop, sell at the next, and send the profit home. %s" % (
+		"Hiring costs %d gold, plus a stake for them to trade with; wages are %d gold a day (%d with a guard, who makes night robbery much less likely)." % [TradingHouse.hire_fee(), TradingHouse.wage(false), TradingHouse.wage(true)]), 14, UiKit.MUTED)
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hire.add_child(intro)
+	if not GameState.traders.is_empty():
+		_hire.add_child(UiKit.label("%d trader%s working for you (see the journal, J)." % [GameState.traders.size(), "" if GameState.traders.size() == 1 else "s"], 14))
+	if why != "":
+		_hire.add_child(UiKit.label(why + " You are %s here." % Standing.summary(town_id), 14))
+		return
+	var towns: Array = GameState.world.towns.filter(func(t): return GameState.visited.has(t.id))
+	towns.sort_custom(func(a, b): return GameState.world.town_distance_tiles(town_id, a.id) < GameState.world.town_distance_tiles(town_id, b.id))
+	var goods: Array = Content.all("goods").filter(func(g): return g.get("tradeable", true))
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 12)
+	_hire.add_child(grid)
+	for hd in ["Stop", "Town", "Buy here", "Top price", ""]:
+		grid.add_child(UiKit.label(hd, 13, UiKit.MUTED))
+	for i in _route.size():
+		var s: Dictionary = _route[i]
+		grid.add_child(UiKit.label("%d." % (i + 1), 14))
+		if i == 0:
+			grid.add_child(UiKit.label(GameState.town_name(town_id) + " (here)", 14))
+		else:
+			var ob := OptionButton.new()
+			for t in towns:
+				ob.add_item(str(t.name))
+				ob.set_item_metadata(ob.item_count - 1, str(t.id))
+				if t.id == s.town:
+					ob.select(ob.item_count - 1)
+			ob.item_selected.connect(func(k: int):
+				s.town = str(ob.get_item_metadata(k))
+				s.buy = _default_good(s.town)
+				s.max = _default_max(s.town, str(s.buy))
+				_build_hire())
+			grid.add_child(ob)
+		var gb := OptionButton.new()
+		gb.add_item("(only sell)")
+		gb.set_item_metadata(0, "")
+		for g in goods:
+			gb.add_item(str(g.name))
+			gb.set_item_metadata(gb.item_count - 1, str(g.id))
+			if g.id == s.buy:
+				gb.select(gb.item_count - 1)
+		gb.item_selected.connect(func(k: int):
+			s.buy = str(gb.get_item_metadata(k))
+			s.max = _default_max(str(s.town), str(s.buy))
+			_build_hire())
+		grid.add_child(gb)
+		var sp := SpinBox.new()
+		sp.min_value = 0
+		sp.max_value = 999
+		sp.value = int(s.max)
+		sp.editable = str(s.buy) != ""
+		sp.value_changed.connect(func(val: float):
+			s.max = int(val)
+			_hire_status())
+		grid.add_child(sp)
+		if i == 0:
+			grid.add_child(Control.new())
+		else:
+			grid.add_child(UiKit.button("Remove", func():
+				_route.remove_at(i)
+				_build_hire()))
+	var add_row := HBoxContainer.new()
+	add_row.add_theme_constant_override("separation", 12)
+	_hire.add_child(add_row)
+	var add_b := UiKit.button("Add a stop", func():
+		var pick := ""
+		for t in towns:
+			if t.id != str(_route[-1].town):
+				pick = t.id
+				break
+		if pick != "":
+			_route.append({"town": pick, "buy": _default_good(pick), "max": _default_max(pick, _default_good(pick))})
+		_build_hire())
+	add_b.disabled = _route.size() >= Content.cfg_i("traders.max_stops", 4) or towns.size() < 2
+	add_row.add_child(add_b)
+	add_row.add_child(UiKit.label("Stake:", 14))
+	var stake := SpinBox.new()
+	stake.min_value = Content.cfg_i("traders.min_stake", 50)
+	stake.max_value = 5000
+	stake.step = 50
+	stake.value = _stake
+	stake.value_changed.connect(func(val: float):
+		_stake = int(val)
+		_hire_status())
+	add_row.add_child(stake)
+	var guard := CheckBox.new()
+	guard.text = "Hire a guard"
+	guard.button_pressed = _guard
+	guard.toggled.connect(func(on: bool):
+		_guard = on
+		_hire_status())
+	add_row.add_child(guard)
+	var status := UiKit.label("", 14, UiKit.GOLD)
+	status.name = "HireStatus"
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hire.add_child(status)
+	var hire_b := UiKit.button("Hire", func():
+		var res := TradingHouse.hire(town_id, _route, _stake, _guard)
+		if res != "":
+			Events.message.emit(res)
+		else:
+			_new_route()
+		_refresh()
+		_build_hire())
+	hire_b.name = "HireButton"
+	hire_b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_hire.add_child(hire_b)
+	if towns.size() < 2:
+		_hire.add_child(UiKit.label("Visit more towns first: a route runs between towns you know.", 13, UiKit.MUTED))
+	_hire_status()
+
+
+func _hire_status() -> void:
+	var status: Label = _hire.get_node_or_null("HireStatus")
+	var b: Button = _hire.get_node_or_null("HireButton")
+	if status == null or b == null:
+		return
+	var why := TradingHouse.route_problem(_route)
+	var cost := TradingHouse.hire_fee() + _stake
+	if why == "" and GameState.gold() < cost:
+		why = "You need %d gold (%d to hire, %d stake)." % [cost, TradingHouse.hire_fee(), _stake]
+	if why == "":
+		var hours := 0.0
+		for i in _route.size():
+			hours += TradingHouse.travel_hours(str(_route[i].town), str(_route[(i + 1) % _route.size()].town))
+		status.text = "A round trip takes about %d hours on the road. Hiring costs %d gold now; wages %d a day." % [ceili(hours), cost, TradingHouse.wage(_guard)]
+	else:
+		status.text = why
+	b.disabled = why != ""
 
 
 # --- Inn -----------------------------------------------------------------------

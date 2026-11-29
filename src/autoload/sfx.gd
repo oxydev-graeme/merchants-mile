@@ -39,7 +39,11 @@ func _ready() -> void:
 	Events.player_died.connect(func(): play("death"))
 	Events.mob_alerted.connect(func(_id): play("alert"))
 	Events.mob_hit.connect(func(_id): play("hit"))
-	Events.rock_struck.connect(func(_t, broke): play("rubble" if broke else "chip"))
+	Events.rock_struck.connect(func(_t, broke, material):
+		if material == "wood":
+			play("creak" if broke else "chop")
+		else:
+			play("rubble" if broke else "chip"))
 	Events.mob_killed.connect(func(_id, _p): play("mob_die"))
 	Events.quest_completed.connect(func(_q): play("quest_done"))
 	Events.quest_failed.connect(func(_q, _r): play("quest_failed"))
@@ -48,6 +52,7 @@ func _ready() -> void:
 	Events.structure_removed.connect(func(_t): play("dismantle"))
 	Events.fire_fed.connect(func(_t): play("ignite", -3.0))
 	Events.storage_changed.connect(func(_t): play("chest", -4.0))
+	Events.item_picked_up.connect(func(_g, _n): play("pickup", -10.0, 0.12))
 	_amb_day = _ambience_player("ambience_day")
 	_amb_night = _ambience_player("ambience_night")
 
@@ -181,6 +186,14 @@ func synth(id: String) -> AudioStreamWAV:
 			buf = _mix(_tones([[1760.0, 0.0, 0.07], [2637.0, 0.0, 0.05]], 0.28, true), _noise(rng, 0.04, 0.3, 5000.0))
 		"rubble":  # a rock splitting: crack, then stones settling
 			buf = _mix(_mix(_noise(rng, 0.06, 0.45, 3500.0), _sweep(120.0, 50.0, 0.25, 0.4, false)), _noise(rng, 0.35, 0.15, 900.0))
+		"chop":  # an axe biting wood: a dull knock over a short splintery crack
+			buf = _mix(_sweep(260.0, 150.0, 0.09, 0.5, false), _noise(rng, 0.05, 0.35, 2500.0))
+		"creak":  # the last cut: wood groaning as the tree starts to go
+			buf = _mix(_sweep(320.0, 170.0, 0.55, 0.2, true), _noise(rng, 0.08, 0.3, 2500.0))
+		"thud":  # a tree hitting the ground: heavy thump, then leaves and twigs settling
+			buf = _mix(_sweep(90.0, 38.0, 0.45, 0.6, false), _noise(rng, 0.55, 0.18, 3000.0))
+		"pickup":  # something flying into your pack: a tiny soft blip
+			buf = _tones([[1318.5, 0.0, 0.05], [1975.5, 0.035, 0.06]], 0.12)
 		"chest":  # a lid knock
 			buf = _mix(_tones([[220.0, 0.0, 0.08]], 0.25), _noise(rng, 0.04, 0.2, 1200.0))
 		"ambience_day":

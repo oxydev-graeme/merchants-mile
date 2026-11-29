@@ -28,6 +28,33 @@ func generate(ctx: Dictionary) -> Dictionary:
 	}
 
 
+## An urgent supply notice posted by a market event (a shortage, festival, sickness...): one of
+## the event's goods, a better reward, and a deadline that ends with the event. Called by
+## QuestSystem.offers_for; returns {} if the event ends too soon to be worth posting.
+func generate_for_event(ev: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var goods: Array = ev.get("goods", [])
+	if goods.is_empty():
+		return {}
+	var end_hour := (int(ev.end_day) - 1) * 24.0
+	if end_hour - GameClock.total_hours < float(param("event_min_hours", 18)):
+		return {}
+	var g: String = goods[rng.randi() % goods.size()]
+	var good := Content.get_entry("goods", g)
+	var weight := maxf(0.1, float(good.get("weight", 1.0)))
+	var max_fit := floori(GameState.capacity() * 0.8 / weight)
+	var qty := mini(rng.randi_range(int(param("min_qty", 8)), int(param("max_qty", 20))), max_fit)
+	if qty < 1:
+		return {}
+	return {
+		"title": "Urgent: supply %d %s" % [qty, str(good.name).to_lower()],
+		"reward_gold": int(round(qty * float(good.base_price) * Content.cfg_f("quests.event_reward_mult", 2.6))),
+		"duration_hours": int(end_hour - GameClock.total_hours),
+		"event_uid": str(ev.uid),
+		"event_end_hour": end_hour,
+		"data": {"good": g, "qty": qty, "urgent": true},
+	}
+
+
 func can_complete(q: Dictionary, town_id: String) -> bool:
 	return town_id == q.town_id and GameState.cargo_qty(q.data.good) >= int(q.data.qty)
 
@@ -38,4 +65,6 @@ func complete(q: Dictionary) -> void:
 
 func describe(q: Dictionary) -> String:
 	var good := Content.get_entry("goods", str(q.data.good))
+	if q.data.get("urgent", false):
+		return "%s needs %s while the trouble lasts. Bring %d here before it's over." % [GameState.town_name(q.town_id), str(good.name).to_lower(), int(q.data.qty)]
 	return "%s is short of %s. Bring %d here." % [GameState.town_name(q.town_id), str(good.name).to_lower(), int(q.data.qty)]

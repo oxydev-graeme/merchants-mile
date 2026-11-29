@@ -1,10 +1,11 @@
 """Rebuild the native artwork and the labelled review board."""
 import json
+import os
 import sys
 sys.dont_write_bytecode = True
 from atelier import *
 from PIL import ImageFont
-import terrain, travellers, settlement, goods, transports, camp, items
+import terrain, travellers, settlement, goods, transports, camp, items, foraging
 import round7_people, round7_props, round7_town
 
 PACK_SLOT = '#2a303c'
@@ -38,6 +39,31 @@ def forest_sample():
     return im
 
 
+def foraging_sample(ground):
+    im = blank(144, 64)
+    with Image.open(ROOT/'tiles'/f'{ground}.png') as floor:
+        tile_patch(im, floor, (
+            (0,2,1,3,2,1,0,3,2), (3,1,0,2,3,1,2,1,0),
+            (2,0,3,1,0,2,1,0,3), (0,3,1,2,1,3,0,2,1),
+        ))
+    for name, placements in (
+        ('tree', ((0,0,0), (1,8,1))),
+        ('tall_grass', ((0,1,0), (2,3,2), (1,7,3), (3,5,0))),
+        ('flowers', ((0,1,2), (1,7,0), (3,0,3))),
+        ('berry_bush', tuple((i, 2+i, 1) for i in range(4))),
+        ('berry_bush_bare', tuple((i, 2+i, 3) for i in range(4))),
+    ):
+        with Image.open(ROOT/'tiles'/f'{name}.png') as strip:
+            for variant, x, y in placements:
+                left = 16 * variant
+                im.alpha_composite(strip.crop((left, 0, left+16, 16)), (16*x, 16*y))
+    with Image.open(ROOT/'sprites/player.png') as player:
+        im.alpha_composite(player, (115, 31))
+    with Image.open(ROOT/'icons/berries.png') as pickup:
+        im.alpha_composite(pickup.resize((12, 12), Image.Resampling.NEAREST), (98, 36))
+    return im
+
+
 def palette():
     swatch=blank(len(PIGMENTS),1)
     for x,(k,_,_) in enumerate(PIGMENTS):
@@ -50,14 +76,22 @@ def palette():
 def sheet():
     W=1264
     walk_panel_height = 654
-    pack_panel_height = 750
+    pack = json.loads((ROOT.parent/'data/goods.json').read_text(encoding='utf-8'))['goods']
+    pack.sort(key=lambda good: good['id'] in ('pickaxe', 'axe'))
+    pack_panel_height = 86 + 166 * ((len(pack) + 3) // 4)
     round7_panel_height = 1430
     catalogue_height = 2224 + walk_panel_height + pack_panel_height
-    im=blank(W,catalogue_height+round7_panel_height,'W')
+    foraging_y = catalogue_height + round7_panel_height
+    im=blank(W,foraging_y+299,'W')
     pen=ImageDraw.Draw(im)
     pen.fontmode='1'
+    font_dir = Path(os.environ.get('FRONTIER_ART_FONT_DIR', '/usr/share/fonts/truetype/dejavu'))
     def font(name,sz):
-        return ImageFont.truetype('/usr/share/fonts/truetype/dejavu/'+name+'.ttf',sz)
+        source = font_dir/(name+'.ttf')
+        if not source.is_file() and os.name == 'nt' and 'FRONTIER_ART_FONT_DIR' not in os.environ:
+            windows_fonts = Path(os.environ['WINDIR'])/'Fonts'
+            source = windows_fonts/('georgia.ttf' if name == 'DejaVuSerif' else 'consola.ttf')
+        return ImageFont.truetype(source,sz)
     serif=font('DejaVuSerif',41)
     heading=font('DejaVuSerif',25)
     mono=font('DejaVuSansMono',14)
@@ -101,9 +135,10 @@ def sheet():
         display('sprites',name,center,847,True,True)
         txt(center,862,name,small,'D','mt')
         xx+=width
-    section(903,'Trade goods','16 ICONS   /   16 × 16')
-    for i,name in enumerate(goods.GOODS):
-        x=65+75*i
+    section(903,'Trade goods',f'{len(pack)} ICONS   /   16 × 16')
+    for i,good in enumerate(pack):
+        name=good['id']
+        x=28+((2*i+1)*(W-56))//(2*len(pack))
         display('icons',name,x,1020,True,True)
         txt(x,1035,name,small,'D','mt')
     section(1080,'Creatures','STANDING POSE   /   WALK CYCLES FACING DOWN · LEFT · RIGHT · UP')
@@ -173,8 +208,6 @@ def sheet():
                 im.alpha_composite(frame.resize((96,128),Image.Resampling.NEAREST),(x,top))
                 line(im,[(x,top+128),(x+95,top+128)],'s')
 
-    pack = [good for good in json.loads((ROOT.parent/'data/goods.json').read_text())['goods']
-            if good['id'] != 'pickaxe']
     im.paste(im.crop((0,101,W,2224+walk_panel_height)), (0,101+pack_panel_height))
     rect(im,(0,101,W,100+pack_panel_height),'W')
     section(120,'Pack','32 × 32 SPRITES BESIDE 16 × 16 TRADE ICONS   /   BOTH AT 4×')
@@ -241,6 +274,17 @@ def sheet():
             txt(x+246,1252+64*row,direction,small,'D')
         txt(x+42,1299,'Static',small,'R','mt')
         txt(x+147,1494,name+' / '+name+'_walk',small,'D','mt')
+
+    section(foraging_y+12,'Foraging','TILE STRIPS AT 4×   /   WORLD SAMPLES AT 3×')
+    for i, (name, label) in enumerate((('berry_bush', 'Fruiting'), ('berry_bush_bare', 'Picked'))):
+        y = foraging_y + 66 + i*105
+        rect(im,(28,y,283,y+63),'h')
+        display('tiles',name,28,y)
+        txt(28,y+72,label,small,'D')
+    for x, ground, label in ((325, 'grass', 'Meadow'), (803, 'forest_floor', 'Forest floor')):
+        sample = foraging_sample(ground).resize((432,192), Image.Resampling.NEAREST)
+        im.alpha_composite(sample,(x,foraging_y+66))
+        txt(x,foraging_y+267,label,small,'D')
     return im
 
 if __name__=='__main__':
@@ -254,5 +298,6 @@ if __name__=='__main__':
     round7_props.build()
     round7_town.build()
     round7_people.build()
+    foraging.build()
     palette()
     save(sheet(),'','contact_sheet')

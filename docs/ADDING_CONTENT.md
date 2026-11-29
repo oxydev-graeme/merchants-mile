@@ -71,6 +71,11 @@ example) shows in the test output and the Godot debugger.
   - `safe_radius` (tiles, needs fuel fields): while lit, mobs stay out and don't spawn nearby.
   - `light_radius` (px): a light that follows the fuel.
   - `rest`: E sleeps until morning if a lit fire covers it and lasts the night.
+  - `workshop`: makes goods while you're away (E opens it). A recipe:
+    `{"inputs": {"iron_ore": 2, "timber": 1}, "output": "tools", "qty": 1, "hours": 8, "cap": 12, "hold": 6}`
+    (`cap` = output units it holds before it stops; `hold` = batches of inputs it takes). Every
+    workshop can also go on a town plot (Workshop tab, Honoured only). Keep the margin at base
+    prices near zero so workshops feed trading instead of replacing it.
 - `map_color`: show it on the map. Art: `art/sprites/<id>.png` (+ `<id>_out.png` for an unlit fire).
 - A new *kind* of behaviour goes in `GameState` (Structures section) and `main._interact_structure`.
 
@@ -119,7 +124,22 @@ biome: `"props": [ { "id": "willow", "density": 0.3, "clump": 0.8 } ]` (density 
 Any object tile (`tiles.json`) or prop can take a `"mine"` block:
 `{ "tool": "pickaxe", "hits": 3, "yield": { "stone": [1, 2] }, "chance": { "iron_ore": [0.15, 1, 1] } }`
 (`yield` = [min, max] always; `chance` = [probability, min, max]). The tool is a good id the
-player must carry.
+player must carry. Optional text and sound: `"verb"` (prompt, default "mine"), `"done"` (default
+"break"; trees use "fell") and `"material"` (default "stone"; "wood" plays `chop` / `timber_fall`).
+Trees: `{ "tool": "axe", "hits": 6, "yield": { "timber": [2, 4] }, "verb": "chop", "done": "fell", "material": "wood" }`.
+Yields land on the ground and fly to the player (`config.json` "pickup").
+
+## Something forageable (bushes, herbs, mushrooms)
+An object tile with a no-tool mine block that regrows, plus a "bare" tile shown meanwhile:
+```json
+{ "id": "berry_bush", "layer": "object", "name": "Berry bush", "color": "#3d7a34", "walkable": false, "pattern": "bush",
+  "mine": { "tool": "", "hits": 1, "yield": { "berries": [2, 4] }, "verb": "pick", "done": "pick",
+            "material": "leaf", "regrow_hours": 72, "bare": "berry_bush_bare" } },
+{ "id": "berry_bush_bare", "layer": "object", "name": "Picked bush", "color": "#3d7a34", "walkable": false, "pattern": "bush_bare" }
+```
+Then scatter it from a biome. **Append new scatter rules at the end of a biome's list**: the
+first roll that hits wins, so appending only fills empty tiles and existing worlds keep their
+trees and rocks where they were.
 
 ## Town look: `town_types.json` "size" and "clutter", config "towns"
 `size` 1..3 sets the square, street length and building count; `clutter` lists the small
@@ -167,6 +187,14 @@ func describe(q: Dictionary) -> String:
 Events available in `on_event`: `mob_killed {mob_id, position}`, `entered_town {town_id}`,
 `trade {town_id, good, qty, total, is_buy}`, `player_died {}`. To add more, emit from
 `Events` and forward in `GameState._ready`.
+
+## Reputation, growing towns, traders: `data/config.json`
+- `standing.ranks`: name, points, `spread_cut`, `credit`, `reward_mult` per rank (four ranks; the
+  code names Known/Trusted/Honoured by index 1/2/3). Trade points: `trade_cap_per_day`, `trade_scale`.
+- `growth`: `band_names`, `thresholds` (prosperity above the starting size for +1, +2 bands),
+  `decay_per_day`, `supply_gain`, `market_per_band`, `stable_band`. A town type's `size` is its
+  starting band; it can grow `bands_up` bands, to at most `top_band`.
+- `traders`: fees, wages, risk, speed, capacity. `knowledge`: when a price counts as stale.
 
 ## Tuning: `data/config.json`
 World size and town density, day length, player speed/stamina/cargo, economy curve, mob

@@ -47,6 +47,10 @@ func setup(p: Dictionary, w: WorldModel) -> void:
 	add_child(body)
 
 
+func texture() -> Texture2D:
+	return _sprite.texture
+
+
 ## True if `pos` (the player's feet) is hidden behind this prop's upper part.
 func hides(pos: Vector2) -> bool:
 	var d := pos - global_position

@@ -15,10 +15,10 @@
       "scatter": [ { "tile": "bog_water", "density": 0.15 }, { "tile": "tree", "density": 0.03 } ],
       "props": [ { "id": "tree_large", "density": 0.2, "clump": 0.8 } ] },
     { "id": "forest",     "name": "Forest",     "tile": "forest_floor", "rule": { "moist_min": 0.05 }, "danger": 1.3, "road_cost": 1.6,
-      "scatter": [ { "tile": "tree", "density": 0.06, "clump": 0.8 }, { "tile": "tall_grass", "density": 0.06 } ],
+      "scatter": [ { "tile": "tree", "density": 0.06, "clump": 0.8 }, { "tile": "tall_grass", "density": 0.06 }, { "tile": "berry_bush", "density": 0.012, "clump": 0.7 } ],
       "props": [ { "id": "tree_large", "density": 0.75, "clump": 0.5 }, { "id": "pine", "density": 0.6, "clump": 0.6 } ] },
     { "id": "grassland",  "name": "Grassland",  "tile": "grass",        "rule": {}, "danger": 0.8, "road_cost": 1.0,
-      "scatter": [ { "tile": "tall_grass", "density": 0.12, "clump": 0.5 }, { "tile": "flowers", "density": 0.03, "clump": 0.8 }, { "tile": "rock", "density": 0.012, "clump": 1.0 } ],
+      "scatter": [ { "tile": "tall_grass", "density": 0.12, "clump": 0.5 }, { "tile": "flowers", "density": 0.03, "clump": 0.8 }, { "tile": "rock", "density": 0.012, "clump": 1.0 }, { "tile": "berry_bush", "density": 0.008, "clump": 0.8 } ],
       "props": [ { "id": "tree_large", "density": 0.14, "clump": 1.0 }, { "id": "boulder", "density": 0.02, "clump": 1.0 } ] }
   ]
 }

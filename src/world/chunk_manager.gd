@@ -22,6 +22,7 @@ var _center := Vector2i(1 << 30, 0)
 func setup(w: WorldModel) -> void:
 	world = w
 	Events.world_changed.connect(func(t: Vector2i): refresh_chunk(world.chunk_of_tile(t)))
+	Events.tree_felled.connect(_on_tree_felled)
 	var ts := TilePalette.build()
 	layer = TileMapLayer.new()
 	layer.tile_set = ts
@@ -85,6 +86,30 @@ func refresh_chunk(c: Vector2i) -> void:
 	if _loaded.has(c):
 		_unload(c)
 		_load(c)
+
+
+## A tree was felled at `t` (a prop's anchor or an object tile): let a copy of it fall over
+## before the chunk refresh (Events.world_changed, right after this) removes the original.
+func _on_tree_felled(t: Vector2i, dir: float) -> void:
+	if prop_parent == null:
+		return
+	var ft := FallingTree.new()
+	for pn in _props.get(world.chunk_of_tile(t), []):
+		if pn.info.anchor == t:
+			ft.setup(pn.texture(), pn.position, dir)
+			prop_parent.add_child(ft)
+			return
+	var coords := object_layer.get_cell_atlas_coords(t)
+	var src := object_layer.tile_set.get_source(0) as TileSetAtlasSource
+	if coords.x < 0 or src == null:
+		ft.free()
+		return
+	var tex := AtlasTexture.new()
+	tex.atlas = src.texture
+	tex.region = src.get_tile_texture_region(coords)
+	var ts := float(world.tile_size)
+	ft.setup(tex, Vector2((t.x + 0.5) * ts, (t.y + 1) * ts - 1.0), dir)
+	prop_parent.add_child(ft)
 
 
 func _load(c: Vector2i) -> void:

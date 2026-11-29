@@ -71,12 +71,54 @@ func _ready() -> void:
 	main.pack.snap()
 	Input.action_press("move_down")
 	await _seconds(1.5)
+	var walked_to := player.global_position  # the later checks were tuned for this spot
+	# Then the slowest one: it must glide every tick, not stop and lurch.
+	GameState.player.transport = "ox_wagon"
+	Events.transport_changed.emit("ox_wagon")
+	await _seconds(0.5)
+	await get_tree().physics_frame
+	var stalls := 0
+	var last: Vector2 = main.pack.global_position
+	for i in 60:
+		await get_tree().physics_frame
+		if main.pack.global_position.distance_to(last) < 0.01:
+			stalls += 1
+		last = main.pack.global_position
 	Input.action_release("move_down")
+	check(stalls == 0, "the ox wagon moves smoothly behind you (%d stalled ticks of 60)" % stalls)
 	var gap: float = main.pack.global_position.distance_to(player.global_position)
 	check(gap > 6.0 and gap < 30.0, "pack animal trails the player (%.1f px)" % gap)
+	player.global_position = walked_to
 	GameState.player.transport = ""
 	Events.transport_changed.emit("")
 	check(not main.pack.visible, "pack animal hidden on foot")
+
+	# Things on the ground fly to you; a felled tree topples instead of vanishing.
+	var here_pos: Vector2 = player.global_position
+	var grain0 := GameState.cargo_qty("grain")
+	GameState.drop_on_ground("grain", 2, here_pos + Vector2(20, 0), here_pos + Vector2(30, 0))
+	await _frames(2)
+	check(main.ground_items.node_count() == 1, "a dropped item shows on the ground")
+	await _seconds(1.0)
+	check(GameState.cargo_qty("grain") == grain0 + 2 and GameState.ground.is_empty(), "it flies into your pack")
+	check(main.ground_items.node_count() == 0, "and its sprite is gone")
+	GameState.drop_on_ground("grain", 1, here_pos + Vector2(400, 0))
+	await _seconds(0.6)
+	check(GameState.ground.size() == 1, "things far away stay put")
+	GameState.ground.clear()
+	var felled := false
+	for c in main.world_node._props:
+		for pn in main.world_node._props[c]:
+			if not felled:  # the start is a desert town: any loaded prop will do for the view
+				Events.tree_felled.emit(pn.info.anchor, 1.0)
+				felled = true
+	await _frames(2)
+	var falling: Array = main.entities.get_children().filter(func(n): return n is FallingTree)
+	check(felled and falling.size() == 1, "a felled tree topples (a FallingTree runs)")
+	await _seconds(0.5)
+	check(falling[0].rotation_degrees > 20.0 if not falling.is_empty() else false, "and is part way over")
+	await _seconds(2.0)
+	check(main.entities.get_children().filter(func(n): return n is FallingTree).is_empty(), "then fades away")
 
 	# Base building: a fire out in the wild keeps a mob out; a palisade is solid.
 	GameClock.set_time(GameClock.total_hours + GameState.hours_until_wake() + 15.0)  # 22:00
@@ -102,7 +144,18 @@ func _ready() -> void:
 		if mob:
 			break
 	check(mob == null, "nothing spawns beside a lit fire")
-	var spot := w.tile_center(fire) + Vector2(40, 0)
+	# Put the wolf on the side of the fire with open ground to run into (a tree or rock behind it
+	# would pin it in place and test the scenery, not the fire).
+	var wolf_dir := Vector2(1, 0)
+	for dir in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+		var open := true
+		for k in range(2, 8):
+			var tt := fire + Vector2i(dir * k)
+			open = open and w.is_walkable(tt) and w.is_walkable(tt + Vector2i(int(dir.y), int(dir.x))) and GameState.structure_at(tt).is_empty()
+		if open:
+			wolf_dir = dir
+			break
+	var spot := w.tile_center(fire) + wolf_dir * 40.0
 	mob = Mob.new()
 	mob.setup("wolf")
 	mob.position = spot

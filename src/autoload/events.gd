@@ -21,6 +21,10 @@ signal tavern_drink(town_id: String)  # bought a drink: the player gets their br
 
 # Economy
 signal trade_done(town_id: String, good_id: String, qty: int, total_price: int, is_buy: bool)
+signal standing_changed(town_id: String, rank: int)  # reached a new rank (see Standing)
+signal town_changed(town_id: String)  # grew or shrank a size band: its layout was redone (see Prosperity)
+signal workshop_changed()  # a workshop finished a batch, was loaded or emptied (see Workshops)
+signal traders_changed()  # a hired trader was hired, arrived somewhere or left (see TradingHouse)
 
 # Market events (ev is the event Dictionary, see src/economy/market_events.gd)
 signal market_event_started(ev: Dictionary)
@@ -39,8 +43,12 @@ signal fire_fed(tile: Vector2i)
 signal storage_changed(tile: Vector2i)
 
 # World (tile = the mined rock's tile, or a prop's anchor tile)
-signal rock_struck(tile: Vector2i, broke: bool)
+signal rock_struck(tile: Vector2i, broke: bool, material: String)  ## material: "stone" or "wood" (picks the sound)
 signal world_changed(tile: Vector2i)  # the world model changed here: chunk views re-read it
+signal tree_felled(tile: Vector2i, dir: float)  # before world_changed: the view lets it fall (dir -1 left, 1 right)
+signal ground_item_added(id: int, from: Vector2, delay: float)  # GameState.ground; from/delay are view hints
+signal ground_item_removed(id: int)
+signal item_picked_up(good_id: String, qty: int)
 
 # Quests (quest is the quest Dictionary, see src/quests/quest_system.gd)
 signal quest_added(quest: Dictionary)

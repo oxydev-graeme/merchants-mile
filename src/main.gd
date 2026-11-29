@@ -14,7 +14,7 @@ extends Node2D
 ##
 ## Command-line options (after `--`), used for screenshots and testing:
 ##   --new (ignore the save and start a new world)  --seed=N  --hour=H  --town=I (start at the I-th town)  --offset=X,Y (tiles from there)
-##   --mobs=N (spawn N mobs nearby)  --open=trade|map|journal|notices|stable|inn|tavern|build|storage|pack|menu|settings|controls
+##   --mobs=N (spawn N mobs nearby)  --open=trade|map|journal|notices|stable|inn|tavern|workshop|traders|build|storage|camp_workshop|pack|menu|settings|controls
 ##   --build=id@dx,dy+id@dx,dy (place structures, tiles from the player, materials free)  --place=id (enter build mode)
 ##   --event=id[@I] (start a market event in the start town, or the I-th town, and hear of it)
 ##   --cmd="tp 100 200;give stone 5" (run console commands)  --zoom=Z (camera zoom; 3 is normal)
@@ -24,6 +24,7 @@ var world_node: ChunkManager
 var entities: Node2D
 var player: Player
 var pack: PackFollower
+var ground_items: GroundItemLayer
 var spawner: MobSpawner
 var ui: CanvasLayer
 var hud: Hud
@@ -37,6 +38,8 @@ var pause_menu: PauseMenu
 var console: Console
 var pedlars: PedlarLayer
 var pedlar_window: PedlarWindow
+var traders: TraderLayer
+var workshop_window: WorkshopWindow
 var build_mode: BuildMode
 var structure_layer: StructureLayer
 var _args: Dictionary = {}
@@ -91,6 +94,15 @@ func _ready() -> void:
 	pedlars.player = player
 	add_child(pedlars)
 
+	traders = TraderLayer.new()
+	traders.entities = entities
+	traders.player = player
+	add_child(traders)
+
+	ground_items = GroundItemLayer.new()
+	add_child(ground_items)
+	ground_items.setup(entities, player)
+
 	structure_layer = StructureLayer.new()
 	add_child(structure_layer)
 	structure_layer.setup(entities)
@@ -121,6 +133,8 @@ func _ready() -> void:
 	ui.add_child(build_window)
 	storage_window = StorageWindow.new()
 	ui.add_child(storage_window)
+	workshop_window = WorkshopWindow.new()
+	ui.add_child(workshop_window)
 	inventory = InventoryWindow.new()
 	inventory.player = player
 	ui.add_child(inventory)
@@ -184,6 +198,10 @@ func _structure_prompt() -> String:
 	var d := GameState.structure_def(t)
 	if d.has("storage"):
 		return "[E] Open the chest (%d / %d)" % [roundi(GameState.storage_weight(t)), int(GameState.storage_capacity(t))]
+	if d.has("workshop"):
+		var ws: Dictionary = GameState.structure_at(t).workshop
+		Workshops.update(d.workshop, ws)
+		return "[E] %s: %s" % [d.name, Workshops.status_text(d.workshop, ws)]
 	if d.has("fuel_good"):
 		var fuel := str(Content.get_entry("goods", str(d.fuel_good)).get("name", "")).to_lower()
 		if GameState.is_lit(t):
@@ -201,6 +219,8 @@ func _interact_structure() -> bool:
 	var d := GameState.structure_def(t)
 	if d.has("storage"):
 		storage_window.open(t)
+	elif d.has("workshop"):
+		workshop_window.open(t)
 	elif d.has("fuel_good"):
 		var was_lit := GameState.is_lit(t)
 		var why := GameState.feed_fire(t)
@@ -399,12 +419,12 @@ func _run_debug_args() -> void:
 	for i in int(_args.get("frames", "30")):
 		await get_tree().process_frame
 	match str(_args.get("open", "")):
-		"trade", "notices", "inn", "stable", "tavern":
+		"trade", "notices", "inn", "stable", "tavern", "workshop", "traders":
 			var tid := GameState.current_town_id
 			if tid == "":
 				tid = w.nearest_town(player.global_position).town.id
 			trade.open(tid)
-			trade._tabs.current_tab = {"trade": 0, "notices": 1, "stable": 2, "inn": 3, "tavern": 4}[str(_args.open)]
+			trade._tabs.current_tab = {"trade": 0, "notices": 1, "stable": 2, "inn": 3, "tavern": 4, "workshop": 5, "traders": 6}[str(_args.open)]
 		"map":
 			map_window.open(player.global_position)
 		"journal":
@@ -423,10 +443,13 @@ func _run_debug_args() -> void:
 			var pi := pedlars.near(player.global_position, 80.0)
 			if pi >= 0:
 				pedlar_window.open(pi)
-		"storage":
+		"storage", "camp_workshop":
 			var st := structure_layer.interactable_near(player.global_position, 64.0)
 			if st != Vector2i.MAX:
-				storage_window.open(st)
+				if GameState.structure_at(st).has("workshop"):
+					workshop_window.open(st)
+				else:
+					storage_window.open(st)
 	for i in 8:
 		await get_tree().process_frame
 	print("props shown: %d, chunks: %d, fps: %d" % [world_node.prop_count(), world_node.loaded_count(), Engine.get_frames_per_second()])

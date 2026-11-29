@@ -25,6 +25,10 @@ Hear the placeholders (writes one .wav per id):
 | chest | goods moved into/out of a chest | lid knock |
 | chip | a pickaxe strikes rock without breaking it | bright clink, gritty tick |
 | rubble | a rock or boulder breaks | crack, then stones settling |
+| chop | an axe strikes a tree without felling it | dull knock, splintery crack |
+| creak | the last cut: a tree starts to go | groaning wood |
+| thud | a felled tree hits the ground | heavy thump, leaves settling |
+| pickup | something flies into your pack | tiny soft two-note blip |
 | ambience_day | looped, fades with daylight | light wind + occasional birds |
 | ambience_night | looped, fades in at dusk | stronger wind + crickets |
 

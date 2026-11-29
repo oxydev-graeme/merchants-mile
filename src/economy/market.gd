@@ -19,6 +19,9 @@ var target: Dictionary = {}
 ## Temporary modifiers from market events (see MarketEvents). Not saved: rebuilt from the
 ## active events on load. good -> {"prod_mult", "cons_mult", "cons_add"}.
 var modifiers: Dictionary = {}
+## Size multiplier on production and consumption: a town that has grown makes and uses more
+## (Prosperity.market_scale). Not saved: set from the town's band.
+var scale := 1.0
 
 
 static func create(town: Dictionary, rng: RandomNumberGenerator) -> Market:
@@ -52,13 +55,13 @@ func equilibrium_stock(g: String) -> float:
 ## Production per day including event modifiers.
 func production_now(g: String) -> float:
 	var mo: Dictionary = modifiers.get(g, {})
-	return float(production.get(g, 0.0)) * float(mo.get("prod_mult", 1.0))
+	return float(production.get(g, 0.0)) * float(mo.get("prod_mult", 1.0)) * scale
 
 
 ## Consumption per day including event modifiers.
 func consumption_now(g: String) -> float:
 	var mo: Dictionary = modifiers.get(g, {})
-	return float(consumption.get(g, 0.0)) * float(mo.get("cons_mult", 1.0)) + float(mo.get("cons_add", 0.0))
+	return float(consumption.get(g, 0.0)) * float(mo.get("cons_mult", 1.0)) * scale + float(mo.get("cons_add", 0.0))
 
 
 ## Stack an event's effect on one good (multipliers multiply, additions add).
@@ -94,12 +97,12 @@ func price(g: String) -> float:
 
 ## What the player pays for one unit.
 func buy_price(g: String) -> int:
-	return maxi(1, ceili(price(g) * (1.0 + Content.cfg_f("economy.spread", 0.12))))
+	return maxi(1, ceili(price(g) * (1.0 + Standing.spread(town_id))))
 
 
 ## What the player receives for one unit.
 func sell_price(g: String) -> int:
-	return maxi(1, floori(price(g) * (1.0 - Content.cfg_f("economy.spread", 0.12))))
+	return maxi(1, floori(price(g) * (1.0 - Standing.spread(town_id))))
 
 
 func available(g: String) -> int:

@@ -8,12 +8,17 @@ var markets: Dictionary = {}       ## town_id -> Market
 var quests: QuestSystem
 var market_events: MarketEvents   ## shortages, gluts, festivals; see src/economy/market_events.gd
 var player: Dictionary = {}        ## gold, cargo {good: qty}, health, last_town, transport, pos (only in saves)
-var known_prices: Dictionary = {}  ## town_id -> {"day", "hour", "buy": {g: int}, "sell": {g: int}, "stock": {g: int}}
+var known_prices: Dictionary = {}  ## town_id -> {"t" (GameClock hour seen), "day", "hour", "buy": {g: int}, "sell": {g: int}, "stock": {g: int}}
 var visited: Dictionary = {}       ## town_id -> true
 var current_town_id: String = ""   ## town the player is standing in, or ""
 var stats: Dictionary = {}         ## counters for fun and future achievements
 var structures: Dictionary = {}    ## tile Vector2i -> {"id", "x", "y", ["lit_until"], ["storage": {g: qty}]}
 var _fires: Array[Vector2i] = []   ## tiles of campfires (cache for the per-frame safe-zone checks)
+var ground: Dictionary = {}        ## id -> {"good", "qty", "x", "y", "t" (GameClock hour dropped)}: pickups lying about
+var growth: Dictionary = {}        ## town_id -> {"p", "band", "supplied", ["pending"]}: towns that grow (Prosperity)
+var plots: Dictionary = {}         ## town_id -> {"id" (workshop structure or ""), ["workshop"]}: plots bought in town (Workshops)
+var traders: Array = []            ## hired traders (TradingHouse)
+var _next_ground_id := 1
 
 
 func _ready() -> void:
@@ -25,6 +30,15 @@ func _ready() -> void:
 	Events.mob_killed.connect(func(id, pos): _to_quests("mob_killed", {"mob_id": id, "position": pos}))
 	Events.player_entered_town.connect(func(tid): _to_quests("entered_town", {"town_id": tid}))
 	Events.trade_done.connect(func(tid, g, n, total, is_buy): _to_quests("trade", {"town_id": tid, "good": g, "qty": n, "total": total, "is_buy": is_buy}))
+	Events.trade_done.connect(func(tid, g, _n, total, is_buy): Standing.on_trade(tid, g, total, is_buy))
+	Events.trade_done.connect(_on_trade_for_growth)
+	Events.quest_completed.connect(func(q): Prosperity.note_quest(str(q.town_id)))
+	Events.player_left_town.connect(func(tid): Prosperity.on_left_town(tid))
+
+
+func _on_trade_for_growth(tid: String, g: String, n: int, _total: int, is_buy: bool) -> void:
+	if not is_buy:
+		Prosperity.note_supply(tid, g, n)
 
 
 func _to_quests(event: String, args: Dictionary) -> void:
@@ -44,8 +58,10 @@ func new_game(seed_value: int = -1) -> void:
 	if seed_value <= 0:
 		seed_value = randi() % 1000000 + 1
 	world = WorldGen.generate(seed_value)
+	growth = {}
 	Mining.reset()
 	Pedlars.reset()
+	TradingHouse.reset()
 	_build_markets()
 	var start: Dictionary = world.towns[0]
 	player = {
@@ -61,6 +77,10 @@ func new_game(seed_value: int = -1) -> void:
 	stats = {"trades": 0, "profit": 0, "deaths": 0, "kills": 0, "quests_done": 0}
 	structures = {}
 	_fires = []
+	ground = {}
+	_next_ground_id = 1
+	plots = {}
+	traders = []
 	quests = QuestSystem.new()
 	GameClock.set_time(Content.cfg_f("time.start_hour", 8.0))
 	market_events = MarketEvents.new()
@@ -73,6 +93,7 @@ func _build_markets() -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash([world.world_seed, t.id])
 		markets[t.id] = Market.create(t, rng)
+		markets[t.id].scale = Prosperity.market_scale(t.id)
 
 
 func _on_hour(_day: int, _hour: int) -> void:
@@ -81,6 +102,11 @@ func _on_hour(_day: int, _hour: int) -> void:
 	for m in markets.values():
 		m.tick_hours(1.0)
 	quests.on_hour()
+	Standing.check_debts()
+	Workshops.tick()
+	TradingHouse.tick()
+	_regrow()
+	_expire_ground()
 
 
 func _on_day(day: int) -> void:
@@ -88,6 +114,8 @@ func _on_day(day: int) -> void:
 		return
 	var near := world.town_position(str(player.get("last_town", world.towns[0].id)))
 	market_events.on_day(day, near)
+	Prosperity.on_day()
+	TradingHouse.on_day()
 
 
 ## Hear the news in a town (on entering it, or when something starts while you're there).
@@ -195,6 +223,63 @@ func add_cargo(g: String, qty: int) -> int:
 	return fit
 
 
+# --- Things on the ground ---------------------------------------------------------
+# Felled logs, broken stone, picked berries and mob drops land here and fly to the player
+# when they come near (GroundItemLayer). They are saved, and rot away after
+# pickup.expire_hours so the world doesn't fill up with litter.
+
+## Leaves `qty` of good `g` at world position `pos`. `from` (where it flew out of) and `delay`
+## (seconds before it lands, e.g. while a tree falls) are for the view only. Returns the id.
+func drop_on_ground(g: String, qty: int, pos: Vector2, from: Vector2 = Vector2.INF, delay: float = 0.0) -> int:
+	if qty <= 0 or not Content.has("goods", g):
+		return 0
+	var id := _next_ground_id
+	_next_ground_id += 1
+	ground[id] = {"good": g, "qty": qty, "x": pos.x, "y": pos.y, "t": GameClock.total_hours}
+	Events.ground_item_added.emit(id, pos if from == Vector2.INF else from, delay)
+	return id
+
+
+## Picks up as much of ground item `id` as fits. Returns how many units were taken.
+func pick_up(id: int) -> int:
+	if not ground.has(id):
+		return 0
+	var it: Dictionary = ground[id]
+	var got := add_cargo(str(it.good), int(it.qty))
+	if got <= 0:
+		return 0
+	it.qty = int(it.qty) - got
+	if int(it.qty) <= 0:
+		ground.erase(id)
+		Events.ground_item_removed.emit(id)
+	Events.item_picked_up.emit(str(it.good), got)
+	return got
+
+
+## True if at least one unit of ground item `id` would fit in the pack.
+func can_pick_up(id: int) -> bool:
+	if not ground.has(id):
+		return false
+	var wt := float(Content.get_entry("goods", str(ground[id].good)).get("weight", 1.0))
+	return free_capacity() + 0.0001 >= wt
+
+
+func _expire_ground() -> void:
+	var limit := GameClock.total_hours - Content.cfg_f("pickup.expire_hours", 48.0)
+	for id in ground.keys():
+		if float(ground[id].t) < limit:
+			ground.erase(id)
+			Events.ground_item_removed.emit(id)
+
+
+## Bushes picked clean fruit again once their time is up (WorldModel.regrowing).
+func _regrow() -> void:
+	for t in world.regrowing.keys():
+		if float(world.regrowing[t]) <= GameClock.total_hours:
+			world.regrowing.erase(t)
+			Events.world_changed.emit(t)
+
+
 func remove_cargo(g: String, qty: int) -> int:
 	var n := mini(qty, cargo_qty(g))
 	if n <= 0:
@@ -229,7 +314,13 @@ func speed_mult(on_paved: bool) -> float:
 
 func transports_sold_in(town_id: String) -> Array:
 	var tt := str(world.town_by_id.get(town_id, {}).get("type", ""))
-	return Content.all("transports").filter(func(t): return t.get("sold_by", []).has(tt))
+	var sold := Content.all("transports").filter(func(t): return t.get("sold_by", []).has(tt))
+	# A town that has grown big enough opens a stable of its own.
+	if sold.is_empty() and Prosperity.band(town_id) >= Content.cfg_i("growth.stable_band", 3) and Prosperity.grown(town_id) > 0:
+		var basic := Content.get_entry("transports", str(Content.cfg("growth.stable_sells", "pack_mule")))
+		if not basic.is_empty():
+			sold = [basic]
+	return sold
 
 
 ## What the stable pays for a transport you own.
@@ -308,7 +399,9 @@ func build_blocker(id: String, t: Vector2i) -> String:
 	if world.is_override(t) and not (def.get("allow_on_road", false) and world.is_paved(t)):
 		return "Don't block the road." if world.is_paved(t) else "You can't build there."
 	var near := world.nearest_town(world.tile_center(t))
-	if not near.is_empty() and near.distance < world.town_radius_px(near.town) + 2.0 * world.tile_size:
+	# Measured against the town at its largest, so a camp never ends up inside a town that grows.
+	var reach := float(near.get("town", {}).get("layout", {}).get("max_radius", near.get("town", {}).get("radius", 9.0))) * world.tile_size if not near.is_empty() else 0.0
+	if not near.is_empty() and near.distance < reach + 2.0 * world.tile_size:
 		return "The townsfolk won't let you build this close to town."
 	if not can_afford_structure(id):
 		return "You need %s." % cost_text(def.get("cost", {}))
@@ -329,6 +422,8 @@ func build(id: String, t: Vector2i) -> String:
 		s.lit_until = GameClock.total_hours + float(def.get("start_fuel_hours", 0.0))
 	if def.has("storage"):
 		s.storage = {}
+	if def.has("workshop"):
+		s.workshop = Workshops.new_state()
 	structures[t] = s
 	_index_structures()
 	stats.built = int(stats.get("built", 0)) + 1
@@ -344,6 +439,8 @@ func dismantle(t: Vector2i) -> String:
 		return "There's nothing to take down."
 	if not storage_of(t).is_empty():
 		return "Empty the chest first."
+	if structure_at(t).has("workshop") and not Workshops.is_empty(structure_at(t).workshop):
+		return "Take the goods out of the workshop first."
 	var def := structure_def(t)
 	var cost: Dictionary = def.get("cost", {})
 	var lost := 0
@@ -493,20 +590,34 @@ func take(t: Vector2i, g: String, qty: int) -> int:
 # --- Trading ---------------------------------------------------------------------
 
 ## Buy up to qty units one at a time (price rises as stock falls). Returns units bought.
+## Short of gold, a Trusted trader buys on credit (Standing.borrow); with the shelves bare during
+## an event, they get first refusal on a few held-back units (Standing.reserve_left).
 func buy(town_id: String, g: String, qty: int) -> int:
 	var m: Market = markets[town_id]
 	var wt := float(Content.get_entry("goods", g).get("weight", 1.0))
 	var n := 0
 	var spent := 0
+	var borrowed := 0
 	while n < qty:
 		var p := m.buy_price(g)
-		if m.available(g) < 1 or gold() < p or free_capacity() + 0.0001 < wt:
+		var reserved := m.available(g) < 1
+		if (reserved and Standing.reserve_left(town_id, g) < 1) or free_capacity() + 0.0001 < wt:
 			break
+		if gold() < p:
+			if not Standing.borrow(town_id, p - gold()):
+				break
+			borrowed += p - gold()
+			player.gold = p
 		player.gold = gold() - p
-		m.apply_buy(g, 1)
+		if reserved:
+			Standing.use_reserve(town_id, g)
+		else:
+			m.apply_buy(g, 1)
 		player.cargo[g] = cargo_qty(g) + 1
 		spent += p
 		n += 1
+	if borrowed > 0:
+		Events.message.emit("The merchants of %s put %d gold on your account (you owe %d)." % [town_name(town_id), borrowed, Standing.debt(town_id)])
 	if n > 0:
 		stats.trades = int(stats.get("trades", 0)) + 1
 		stats.profit = int(stats.get("profit", 0)) - spent
@@ -548,7 +659,7 @@ func remove_cargo_silent(g: String, qty: int) -> void:
 ## Remember this town's current prices (the player only knows prices they have seen).
 func record_prices(town_id: String) -> void:
 	var m: Market = markets[town_id]
-	var rec := {"day": GameClock.day(), "hour": int(GameClock.hour_f()), "buy": {}, "sell": {}, "stock": {}}
+	var rec := {"t": GameClock.total_hours, "day": GameClock.day(), "hour": int(GameClock.hour_f()), "buy": {}, "sell": {}, "stock": {}}
 	for g in m.goods():
 		rec.buy[g] = m.buy_price(g)
 		rec.sell[g] = m.sell_price(g)
@@ -556,7 +667,8 @@ func record_prices(town_id: String) -> void:
 	known_prices[town_id] = rec
 
 
-## Best known place to sell a good, excluding one town: {"town_id", "price", "day"} or {}.
+## Best known place to sell a good, excluding one town: {"town_id", "price", "day", "age"} or {}.
+## `age` is in game hours since the price was seen (see price_age / price_text).
 func best_known_sell(g: String, exclude_town: String = "") -> Dictionary:
 	var best := {}
 	for tid in known_prices:
@@ -564,8 +676,50 @@ func best_known_sell(g: String, exclude_town: String = "") -> Dictionary:
 			continue
 		var p := int(known_prices[tid].sell.get(g, 0))
 		if p > int(best.get("price", 0)):
-			best = {"town_id": tid, "price": p, "day": int(known_prices[tid].day)}
+			best = {"town_id": tid, "price": p, "day": int(known_prices[tid].day), "age": price_age(tid)}
 	return best
+
+
+# --- Price knowledge goes stale ---------------------------------------------------
+# A price you saw three days ago is a guess, not a fact. The market and the map show how old
+# each known price is, grey it out with age, and past knowledge.stale_days show a range.
+
+## Game hours since this town's prices were seen (INF if never).
+func price_age(town_id: String) -> float:
+	var kp: Dictionary = known_prices.get(town_id, {})
+	if kp.is_empty():
+		return INF
+	return maxf(0.0, GameClock.total_hours - float(kp.get("t", (int(kp.get("day", 1)) - 1) * 24.0 + float(kp.get("hour", 0)))))
+
+
+## "just now", "5 h ago", "3 d ago".
+static func age_text(hours: float) -> String:
+	if hours == INF:
+		return "never"
+	if hours < 1.0:
+		return "just now"
+	if hours < 24.0:
+		return "%d h ago" % int(hours)
+	return "%d d ago" % int(hours / 24.0)
+
+
+## 0 (fresh) .. 1 (stale): how much to grey a known price out.
+static func staleness(hours: float) -> float:
+	return clampf(hours / (Content.cfg_f("knowledge.stale_days", 4.0) * 24.0), 0.0, 1.0)
+
+
+## A known price as text: the figure while fresh, a range once stale ("~28-40").
+static func price_text(price: int, hours: float) -> String:
+	var days := hours / 24.0
+	if days < Content.cfg_f("knowledge.stale_days", 4.0):
+		return str(price)
+	var spread := minf(Content.cfg_f("knowledge.max_range", 0.5), days * Content.cfg_f("knowledge.range_per_day", 0.08))
+	return "~%d-%d" % [maxi(1, floori(price * (1.0 - spread))), ceili(price * (1.0 + spread))]
+
+
+## Text colour for a known price of this age: fresh is bright, stale fades to grey.
+static func age_color(hours: float) -> Color:
+	return UiKit.TEXT.lerp(Color(UiKit.MUTED, 0.55), staleness(hours))
 
 
 func town_name(town_id: String) -> String:
@@ -594,14 +748,36 @@ func to_save() -> Dictionary:
 		"structures": structures.values().map(func(x): return x.duplicate(true)),
 		"market_events": market_events.to_save(),
 		"mined": world.removed.keys().map(func(t): return [t.x, t.y]),
+		"regrowing": world.regrowing.keys().map(func(t): return [t.x, t.y, world.regrowing[t]]),
+		"ground": ground.values().map(func(x): return x.duplicate()),
+		"growth": growth.duplicate(true),
+		"plots": plots.duplicate(true),
+		"traders": traders.duplicate(true),
 	}
 
 
 func from_save(d: Dictionary) -> void:
-	world = WorldGen.generate(int(d.seed))
+	growth = {}
+	for tid in d.get("growth", {}):
+		var e: Dictionary = d.growth[tid]
+		growth[str(tid)] = {"p": float(e.get("p", 0.0)), "band": int(e.get("band", 1)), "supplied": float(e.get("supplied", 0.0))}
+		if e.has("pending"):
+			growth[str(tid)].pending = int(e.pending)
+	world = WorldGen.generate(int(d.seed), Prosperity.saved_bands(growth))
+	for tid in growth.keys():
+		if not world.town_by_id.has(tid):
+			growth.erase(tid)
 	for m in d.get("mined", []):
 		world.removed[Vector2i(int(m[0]), int(m[1]))] = true
+	for r in d.get("regrowing", []):
+		world.regrowing[Vector2i(int(r[0]), int(r[1]))] = float(r[2])
 	world.clear_prop_cache()
+	ground = {}
+	_next_ground_id = 1
+	for e in d.get("ground", []):
+		if typeof(e) == TYPE_DICTIONARY and Content.has("goods", str(e.get("good", ""))) and int(e.get("qty", 0)) > 0:
+			ground[_next_ground_id] = {"good": str(e.good), "qty": int(e.qty), "x": float(e.x), "y": float(e.y), "t": float(e.get("t", 0.0))}
+			_next_ground_id += 1
 	Mining.reset()
 	Pedlars.reset()
 	_build_markets()
@@ -636,8 +812,12 @@ func from_save(d: Dictionary) -> void:
 				if Content.has("goods", g):
 					st[g] = int(e.storage[g])
 			s.storage = st
+		if Content.get_entry("structures", s.id).has("workshop"):
+			s.workshop = Workshops.load_state(e.get("workshop", {}))
 		structures[t] = s
 	_index_structures()
+	plots = Workshops.load_plots(d.get("plots", {}))
+	traders = TradingHouse.load_traders(d.get("traders", []))
 	quests = QuestSystem.new()
 	quests.from_save(d.get("quests", {}))
 	market_events = MarketEvents.new()

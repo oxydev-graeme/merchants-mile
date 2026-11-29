@@ -127,3 +127,83 @@ Newest at the bottom. Design rationale and game pillars are in the Obsidian note
   visited); three a day, so drinking isn't a free price scanner.
 - **Debug console** (` or F1) reuses one `Console.run()` for typed commands, the `--cmd=` flag
   and tests.
+
+
+## 2026-11-29 (session 9): axe and tree felling, smoother pack follower (by Claude, revisit freely)
+- **Felling reuses Mining**, not a new system: trees are just `mine` blocks with `tool: axe`
+  plus text/sound fields (`verb`, `done`, `material`). Oaks 6 hits for 2-4 timber, pines 5 for
+  2-3, small trees 3 for 1. Felled trees stay gone like mined rocks (no regrowth yet), stored
+  in the same `WorldModel.removed`, so no save-format change. Forge towns make axes, logging
+  camps want them, mirroring the pickaxe. Timber yields are deliberately small: logging camps
+  sell it at ~10 a unit, and felling should be for building materials in the wild, not
+  a money printer.
+- **Pack follower steers to the player's real position**, measured back along the trail. It
+  used to measure from the last trail point (laid every 2 px), so slow transports stood still
+  for several ticks then jumped, and every stop restarted the walk cycle. Now it moves every
+  tick; the animation sees a smoothed velocity and the facing has hysteresis on diagonals.
+- **Everything collectible lands on the ground first** (Graeme: "whatever is collectible on the
+  ground should magnet to the player"): mining, felling, foraging and mob drops. The magnet makes
+  it nearly as quick as straight-to-cargo, but you see the haul, and a full pack leaves it lying
+  there (saved, rots after 48 game hours) instead of the old "the rest is left on the ground"
+  message that silently destroyed it. Goods dropped from the Pack are still discarded (they'd
+  fly straight back otherwise).
+- **Bushes regrow, rocks and trees don't.** Foraging is a renewable trickle along your routes;
+  felling and mining permanently change the map. Regrowth is a tile -> hour map, not a timer
+  per node, so it costs nothing while you're away.
+- **Market Max/All are buttons, not a quantity field**: one click, keyboard-focusable, and the
+  Shift = 10 modifier still works on Buy/Sell.
+
+
+## 2026-11-29 (session 10): deeper gameplay, from the vault plan "Deeper Gameplay" (by Claude, revisit freely)
+Graeme said "build this" with the plan's decisions still open, so every one was taken at the
+plan's recommendation. Each is cheap to reverse in `config.json`.
+- **The long-term arc is the direction**: hauler, then known trader, then workshop owner, then
+  a trading house. All six build steps are in v0.8; the side additions (perishables, tolls,
+  points of interest, night finds, bounties, weather) are not.
+- **Playtest alongside, not before.** Phase 1 was small; everything after it is new reasons to
+  keep playing, so the v0.7 playtest still decides whether the base loop is fun.
+- **Price ages are in game hours** (`known_prices[t].t`). The v7 migration works the hour out
+  from the day and hour already saved, rather than "now" as the plan said, because it is exact.
+  Past `knowledge.stale_days` a price shows as a range that widens with age.
+- **Event quests are generated lazily from the running events**, not posted by a signal: the
+  offers are a pure function of the event and seed, so nothing new is saved except which ones
+  you took (`event_taken`). Only events marked dear or scarce post one (a glut wants no supply).
+- **Reputation: a small discount plus unlocks, never a big discount.** Known cuts the 12% spread
+  to 10%, Trusted 9%, Honoured 8%. Trade earns at most 6 points a town a day on a
+  1 - e^(-value/300) curve, so a single huge sale can't buy standing; selling into a shortage
+  counts double; quests are worth more than a day's trading.
+- **Credit is per town with one due date** (5 days from the first borrowing). Late = one 30-point
+  hit and credit frozen until paid, not interest: interest is bookkeeping the player can't see.
+- **"First refusal" became held-back stock**: during an event, a Trusted trader can buy up to 6
+  units of the affected good after the shelves are bare, at the going price. A cheaper price
+  was rejected: you could buy at the cap and sell straight back at the shortage price.
+- **Towns can decline as well as grow, but never below their starting size.** Prosperity fades
+  3% a day, so neglect costs something; a 20% slack below a threshold stops flicker.
+- **A town is always laid out at its largest band and shows a prefix of it.** That is what makes
+  "grow outward, never move a building" true by construction: the buildings a village shows are
+  the first ones placed in the city-sized layout. Streets are paved only as far as the shown
+  houses; past that a road arm is plain road. The ground under each town before layout is
+  remembered (`pre_layout`) so relaying out is exactly a fresh generation at that band (tested).
+- **Nobody can build where a town could grow**: `build_blocker` measures against `max_radius`.
+  (The cleared ground already refused building; this makes the rule explicit.) A town you are
+  standing in waits until you leave before it changes size.
+- **Growth counts only goods the town uses**, valued at base price against its daily need, capped
+  at 2 days' need a day. Selling a town what it makes doesn't help it. Pedlars don't count (they
+  never touch the markets); hired traders do.
+- **Workshops at camps as well as in towns.** Camp workshops are free; town plots cost gold and
+  need Honoured. Town workshops are virtual (a tab, not a building in the layout), which keeps
+  the layout pure and avoids placing player buildings in streets. Workshops are lazy like
+  campfire fuel: `ready_at` in game hours, caught up hourly.
+- **Workshop margins are near zero at base prices** (forge 38 in, 42 out; loom 27 in, 24 out;
+  brewery 18 in, 24 out; smokehouse 30 in, 32 out). They only pay when the inputs are bought
+  cheap and the output sold dear, so they feed trading instead of replacing it.
+- **Smoked fish is the smokehouse's own good** (mining towns, logging camps, bazaars and cities
+  want it). It doesn't spoil yet: perishables wait for Hunger and Thirst, as recommended.
+- **Hired traders can lose cargo**, or they are a money printer: up to 15% a leg in full dark,
+  5% with a guard, scaled by the night hours of the leg. They pay wages daily (4, +3 for a
+  guard) from their stake, then your purse, and quit if neither can pay.
+- **Traders are simulated by events, not as a pure function of time like pedlars**, because they
+  change the markets: each arrival is processed in order on the hourly tick (several at once
+  after a long sleep). Their position for the map and the world is then derived from the leg.
+- **A trader's visit refreshes your prices for that town**: the reason to have a trading house
+  is partly information, which ties phase 5 back to phase 1.

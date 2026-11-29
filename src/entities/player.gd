@@ -400,7 +400,7 @@ func attack() -> void:
 	if not hit_mob:
 		var rock := Mining.target(global_position, facing)
 		if not rock.is_empty():
-			var msg := Mining.strike(rock)
+			var msg := Mining.strike(rock, global_position)
 			if msg != "":
 				Events.message.emit(msg)
 

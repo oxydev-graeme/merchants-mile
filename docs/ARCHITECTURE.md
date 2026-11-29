@@ -80,6 +80,23 @@ tools/           test.sh, shot.sh, world_preview, sound_preview, codex/ (art pro
   hit puts the tile (or prop anchor) in `WorldModel.removed` (saved, v5), adds the yield and
   emits `Events.world_changed`, which makes ChunkManager re-read that chunk.
 
+## Things on the ground, felling and foraging
+- `GameState.ground` (id -> {good, qty, x, y, t}, saved v6) holds pickups: whatever Mining breaks
+  (stone, ore, logs, berries) and mob drops. Nothing goes straight into cargo any more.
+  `drop_on_ground(g, qty, pos, from, delay)`, `pick_up(id)` (takes what fits), `can_pick_up(id)`.
+  Items older than `pickup.expire_hours` rot away on the hour.
+- `GroundItemLayer` (main) keeps a `GroundItem` node per item within 40 tiles of the player.
+  An item hops out of `from` after `delay`, bobs, and once the player is within
+  `pickup.magnet_radius` and a unit fits, accelerates to them and calls `pick_up`.
+  `Events.item_picked_up` plays the `pickup` blip; the layer sums quick pickups into one log line.
+- Felling: Mining emits `Events.tree_felled(key, dir)` before `world_changed`. ChunkManager makes a
+  `FallingTree` from the PropNode's texture (or the object tile's atlas region) that pivots on its
+  foot, lands (`thud`), lies a moment and fades. The logs are dropped along the trunk with
+  `delay = pickup.fall_seconds`, so they appear as it lands. Trees fall away from the player.
+- Foraging: a mine block with `"tool": ""` needs no tool; `"regrow_hours"` + `"bare"` put the
+  tile in `WorldModel.regrowing` (tile -> hour, saved v6) instead of `removed`, and `_scatter`
+  shows the bare tile meanwhile. `GameState._regrow()` (hourly) lets it fruit again.
+
 ## Rivers, roads and bridges (src/world/world_gen.gd)
 Rivers are traced on the macro grid before towns (downhill from high chunks to the sea, or a
 lake if stuck), then rasterised as smoothed water overrides 2 to 4 tiles wide. Towns avoid river
@@ -214,9 +231,43 @@ plain Dictionary (saves as JSON). Behaviour comes from a `QuestTemplate` script 
 `describe`. GameState forwards game events (`mob_killed`, `entered_town`, `trade`,
 `player_died`) to every active quest's template.
 
+## Deeper gameplay (v0.8): stale prices, standing, growing towns, workshops, traders
+- **Stale prices**: `known_prices[town].t` is the GameClock hour a price was seen.
+  `GameState.price_age/age_text/price_text/staleness/age_color` turn it into "3 d ago", a range
+  once stale (`knowledge.stale_days`) and a fading colour in the market, map and tavern.
+- **Event quests**: `QuestSystem.event_offers_for(town)` builds an urgent supply offer for each
+  running dear/scarce event there (`generate_for_event` in the supply template), cached per event uid. The
+  deadline is the event's end. `event_taken` (saved) stops a taken one reappearing.
+- **Standing** (`src/economy/standing.gd`, static): `player.standing` town -> points; ranks are
+  config data. Hooks: `trade_done` (curve-capped per day), quest complete/fail. `Market.buy_price`
+  / `sell_price` use `Standing.spread(town)`. Credit: `player.debts` town -> {amount, due, late},
+  used by `GameState.buy` when gold runs short, checked hourly. First refusal:
+  `Standing.reserve_left` lets a Trusted buyer take a few units past empty during an event.
+- **Prosperity** (`src/economy/prosperity.gd`, static): `GameState.growth` town -> {p, band,
+  supplied}. Sales into consumed goods (`note_supply`, from the player and hired traders) and
+  quests raise `p`; `on_day` scores, fades and moves a town one band at most. `set_band` calls
+  `WorldGen.relayout_town` (restores the town's `pre_layout` ground, then `TownLayout.build` at
+  that band), sets `Market.scale`, emits `town_changed` (TownNode rebuilds) and `world_changed`
+  per chunk. A town the player is in gets `pending` and changes on `player_left_town`.
+  `TownLayout.build(w, town, rng, band)` lays everything out at `max_band` and keeps the first
+  `buildings_for(band)` buildings (nearest the square first); `max_radius` is the largest extent.
+  Saves hold the band; `WorldGen.generate(seed, bands)` lays grown towns out at load.
+- **Workshops** (`src/building/workshops.gd`, static): structures with a `workshop` recipe. State
+  `{inputs, output, ready_at}` lives on the structure (camp) or in `GameState.plots[town]` (town
+  plot, Honoured only). `update()` catches up lazily; `tick()` runs hourly. Views:
+  `WorkshopPanel` (shared), `WorkshopWindow` (camp, E), the town window's Workshop tab.
+- **Trading house** (`src/economy/trading_house.gd`, static): `GameState.traders`, plain
+  Dictionaries. `path(a, b)` is Dijkstra over the road graph (cached). `tick()` hourly processes
+  departures and arrivals in order: risk roll for the leg (night hours, guard), sell what this
+  stop doesn't buy, buy its good up to the top price, `record_prices`, send everything above the
+  stake home. `on_day` pays wages. `position()` places a trader for `TraderLayer` (world sprites
+  near the player) and the map (blue dots). Hire on the town window's Traders tab (Trusted);
+  manage in the journal.
+
 ## Saving
 `user://save_1.json`: seed, player (incl. position), market stock, known prices, visited towns,
-active quests, stats, structures, market events and clock (save v4). F5 saves, F9 loads, autosave on entering a town, continue on
+active quests, stats, structures, market events and clock (save v4); mined/regrowing tiles and
+ground items (v6); price ages, standing and debts, town growth, plots and traders (v7). F5 saves, F9 loads, autosave on entering a town, continue on
 launch. Bump `SaveSystem.VERSION` and add to `_migrate()` when the format changes.
 
 ## Art

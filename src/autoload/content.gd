@@ -183,6 +183,15 @@ func _validate() -> void:
 			_ref(owner + " fuel_good", "goods", str(st.fuel_good))
 		if st.has("storage") and float(st.storage) <= 0.0:
 			errors.append(owner + ": storage must be positive")
+		if st.has("workshop"):
+			var r: Dictionary = st.workshop
+			if typeof(r.get("inputs", null)) != TYPE_DICTIONARY or r.inputs.is_empty():
+				errors.append(owner + " workshop: needs inputs {good: qty}")
+			for g in r.get("inputs", {}):
+				_ref(owner + " workshop inputs", "goods", str(g))
+			_ref(owner + " workshop output", "goods", str(r.get("output", "")))
+			if float(r.get("hours", 0)) <= 0.0 or int(r.get("qty", 0)) <= 0 or int(r.get("cap", 0)) < int(r.get("qty", 0)):
+				errors.append(owner + " workshop: needs positive hours and qty, and cap >= qty")
 	for ev in all("market_events"):
 		var owner := "market event '%s'" % ev.id
 		for g in ev.get("goods", []):

@@ -124,10 +124,8 @@ func take_hit(dmg: float, dir: Vector2) -> void:
 func _die() -> void:
 	for d in def.get("drops", []):
 		if randf() < float(d.get("chance", 1.0)):
-			var g := str(d.good)
-			var got := GameState.add_cargo(g, int(d.get("qty", 1)))
-			if got > 0:
-				Events.message.emit("Picked up %d %s." % [got, str(Content.get_entry("goods", g).name).to_lower()])
+			var at := global_position + Vector2.from_angle(randf() * TAU) * randf_range(4.0, 10.0)
+			GameState.drop_on_ground(str(d.good), int(d.get("qty", 1)), at, global_position)
 	GameState.stats.kills = int(GameState.stats.get("kills", 0)) + 1
 	Events.mob_killed.emit(mob_id, global_position)
 	queue_free()

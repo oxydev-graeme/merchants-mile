@@ -21,6 +21,26 @@ func setup(t: Dictionary, world: WorldModel) -> void:
 
 
 func _ready() -> void:
+	_build()
+	Events.town_changed.connect(_on_town_changed)
+
+
+func _on_town_changed(tid: String) -> void:
+	if tid == str(town.id):
+		rebuild()
+
+
+## The town grew or shrank (Prosperity): throw the old buildings away and build from the new layout.
+func rebuild() -> void:
+	for c in get_children():
+		remove_child(c)
+		c.queue_free()
+	_lamps.clear()
+	_villagers.clear()
+	_build()
+
+
+func _build() -> void:
 	var layout: Dictionary = town.get("layout", {})
 	for b in layout.get("buildings", []):
 		_add_building(str(b[0]), b[1])

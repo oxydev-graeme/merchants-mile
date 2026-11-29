@@ -6,25 +6,29 @@ from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[1]
 PACK_SLOT = (42, 48, 60, 255)
-spec = (ROOT.parent/'docs/ART_SPEC.md').read_text()
+spec = (ROOT.parent/'docs/ART_SPEC.md').read_text(encoding='utf-8')
 tiles = spec.split('## Tiles:')[1].split('## Sprites:')[0]
 sprites = spec.split('## Sprites:')[1].split('## Walk cycles')[0]
 icons = spec.split('## Item icons:')[1].split('## Item sprites:')[0]
 prop_section = spec.split('## Big props (round 7)')[1].split('## Town additions')[0]
 town_section = spec.split('## Town additions (round 7)')[1].split('## Tiles (round 7)')[0]
 new_tiles = spec.split('## Tiles (round 7)')[1].split('## Item (round 7)')[0]
-new_item = re.search(r'^`(\w+)`:', spec.split('## Item (round 7)')[1], re.M)[1]
+foraging_section = spec.split('## Round 9: foraging')[1]
+foraging_objects = re.findall(r'^\| (\w+) \| OBJECT',foraging_section,re.M)
+new_items = re.findall(r'^`(\w+)`:', spec.split('## Item (round 7)')[1], re.M)
 sprite_sizes = {name:(int(w), int(h)) for name,w,h in
                 re.findall(r'^\| (\w+) \| (\d+)x(\d+) \|',sprites+town_section,re.M)}
 prop_strips = {name:(int(w), int(h), int(n)) for name,w,h,n in
                re.findall(r'^\| (\w+) \| (\d+)x(\d+) \| (\d+) \(', prop_section, re.M)}
 tile_names = re.findall(r'^\| (\w+) \|',tiles,re.M)[1:]
 tile_names += re.findall(r'^\| (\w+) \| GROUND:',new_tiles,re.M)
+tile_names.extend(foraging_objects)
 object_names = set(re.findall(r'^\| (\w+) \| OBJECT:',tiles,re.M))
+object_names.update(foraging_objects)
 icon_names = re.search(r'^([a-z_]+(?:, [a-z_]+)+)\.$',icons,re.M)[1].split(', ')
-icon_names.append(new_item)
-items = json.loads((ROOT.parent/'data/goods.json').read_text())['goods']
-item_names = sorted({good['id'] for good in items} | {new_item})
+icon_names.extend(new_items)
+items = json.loads((ROOT.parent/'data/goods.json').read_text(encoding='utf-8'))['goods']
+item_names = sorted(good['id'] for good in items)
 tile_size = tuple(map(int,re.search(r'Size \*\*(\d+)x(\d+)\*\*',tiles).groups()))
 transport_names = ['pack_mule', 'camel', 'hand_cart', 'ox_wagon']
 people_names = ['villager_a', 'villager_b', 'villager_c', 'pedlar']
@@ -38,10 +42,10 @@ expected.update({f'sprites/{n}_walk.png':(sprite_sizes[n][0]*walk_columns[n],spr
 expected.update({f'icons/{n}.png':(16,16) for n in icon_names})
 expected.update({f'items/{n}.png':(32,32) for n in item_names})
 numbers = (len(tile_names), len(sprite_sizes), len(prop_strips), len(walk_names), len(icon_names))
-assert numbers == (19,35,4,14,17), f'Unexpected inventory: {numbers}'
-assert len(object_names)==5, 'Expected five object tiles in contract'
+assert numbers == (21,35,4,14,19), f'Unexpected inventory: {numbers}'
+assert len(object_names)==7, 'Expected seven object tiles in contract'
 assert sorted(item_names) == sorted(icon_names), 'Pack and trade item IDs differ'
-palette_doc = (ROOT/'PALETTE.md').read_text()
+palette_doc = (ROOT/'PALETTE.md').read_text(encoding='utf-8')
 swatches = [tuple(bytes.fromhex(rgb)) for rgb in re.findall(r'`#([A-Fa-f0-9]{6})`',palette_doc)]
 errors=[]
 
@@ -139,6 +143,7 @@ board_asset=Image.open(ROOT/'contact_sheet.png')
 board=board_asset.convert('RGB')
 board_bytes=board.tobytes()
 board_ok=True
+fruiting_shapes = []
 for path,size in expected.items():
     start=len(errors)
     if not (ROOT/path).is_file():
@@ -163,6 +168,13 @@ for path,size in expected.items():
             if path == 'tiles/street.png':
                 check(len({perimeter(frame) for frame in frames}) == 1,
                       path+' variants must share the same edges')
+            if path in ('tiles/berry_bush.png', 'tiles/berry_bush_bare.png'):
+                shapes = [frame.getchannel('A').tobytes() for frame in frames]
+                check(len(set(shapes)) == 4, path+' needs four distinct silhouettes')
+                if path == 'tiles/berry_bush.png':
+                    fruiting_shapes = shapes
+                else:
+                    check(shapes == fruiting_shapes, path+' must match the fruiting silhouettes in order')
             check(len({f.tobytes() for f in frames})==4,path+' contains repeated variants')
         else:
             check(alphas=={0,255},path+' needs binary transparency')
@@ -216,7 +228,7 @@ check(board_asset.mode=='RGBA' and board_asset.getchannel('A').getextrema()==(25
 check(board_ok,'contact sheet does not show all game assets at 4×')
 report('contact_sheet.png','4× artwork',dims(board.size),start)
 for folder in ('tiles','sprites','icons','items'):
-    paths={str(p.relative_to(ROOT)) for p in (ROOT/folder).glob('*.png')}
+    paths={p.relative_to(ROOT).as_posix() for p in (ROOT/folder).glob('*.png')}
     check(paths=={p for p in expected if p.startswith(folder+'/')},folder+' inventory differs')
 if errors:
     raise SystemExit('\n'.join(errors))

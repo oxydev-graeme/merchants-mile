@@ -1,0 +1,3 @@
+Drew the [16×16 axe icon](C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/icons/axe.png) and [32×32 Pack sprite](C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/items/axe.png) in the shared palette. I widened the blade after reviewing it beside the pickaxe at Pack scale.
+
+Regenerated the [contact sheet](C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/contact_sheet.png) and logged [Round 8](C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/ART_LOG.md). The updated verifier passed all 108 PNGs. Godot playback remains untested.

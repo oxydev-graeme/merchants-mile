@@ -2,9 +2,32 @@
 
 Update this at the end of every session: what changed, what's next, known issues.
 
-## Current version: v0.7 "towns and wilds" (2026-11-28)
+## Current version: v0.8 "deeper gameplay" (2026-11-29)
 
 ### What works
+- **Prices go stale** (v0.8, save v7): every known price carries the hour it was seen. The
+  market's "Best known elsewhere" says "3 d ago" and fades; past 4 days it shows a range
+  ("~28-40"). Map towns fade from yellow to grey as your prices age.
+- **Urgent notices**: a shortage, festival, sickness, cold snap or mine collapse posts an urgent
+  supply notice in that town (better pay, deadline = the end of the event). News lines say so.
+- **Standing per town**: Stranger, Known, Trusted, Honoured, earned by trading (capped per day),
+  quests and supplying shortages; lost by failing quests or paying late. Known: a slightly
+  better spread. Trusted: credit at the market (pay within 5 days; Repay in the town window) and
+  first refusal on a few units in a shortage. Honoured: a plot in town, quests pay 25% more.
+  Shown in the town window header, the map and the journal.
+- **Towns grow and decline**: prosperity rises when goods a town uses are sold into it (by you
+  or your traders) and with quests, and fades daily. A town moves up to two size bands (village,
+  town, city, great city): more houses further out, longer streets, a bigger market, more notices,
+  a stable once it's a city. Nothing already built moves. Never below its starting size.
+- **Workshops**: forge, loom, brewery, smokehouse. Build at a camp (B) or on a town plot
+  (Workshop tab, Honoured). Load inputs from your pack; it works while you're away and holds
+  up to 12 output. New good: smoked fish.
+- **Hired traders** (Traders tab, Trusted): a route of 2-4 towns, what to buy and the top price
+  at each stop, a stake, optional guard. They walk the roads (you can meet them; blue dots on
+  the map), trade through the real markets, refresh your prices for each town they visit, send
+  profit home, draw wages, and can be robbed on night legs. The journal is the trading house:
+  status, profit a day, losses, Dismiss.
+- Console: `wait <h>`, `standing <n>`, `grow <band>`, `prosper <n>`, `hire`, `find trader`.
 - **Towns** (v0.7): generated layouts (`TownLayout`): a cobbled square, 2 to 4 streets along the
   roads, 10 to 30 buildings (inn, tavern, three kinds of house) round the square and down the
   streets, barrels/crates/benches/planters/haybales by the doors, lamps spaced 8 tiles apart
@@ -20,6 +43,20 @@ Update this at the end of every session: what changed, what's next, known issues
 - **Mining**: carry a pickaxe (new good: forge towns make them, mining towns want them) and strike
   a rock (3 hits) or boulder (6) with Space or a click: stone, sometimes iron ore. Mined rocks
   stay gone (save v5).
+- **Felling** (v0.7.1): carry an axe (forge towns make them, logging camps want them) and chop
+  a tree: oak 6 hits (2-4 timber), pine 5 (2-3), small tree 3 (1). Chop/fall sounds are
+  synthesised; axe art not drawn yet.
+- **Pack follower** glides behind you at every speed (the ox wagon used to stop and lurch).
+- **Things on the ground** (v0.7.2, save v6): everything you break, fell, pick or kill drops its
+  goods on the ground; they fly into your pack when you come near (with a soft blip), stay put
+  if it's full, are saved, and rot after 2 days. Felled trees topple away from you and leave
+  their logs along the trunk.
+- **Foraging**: berry bushes in meadows and forests. Space picks one (no tool), it shows bare
+  for 3 days, then fruits again. Berries are a cheap light good (cities want a few); they're
+  meant as food for hunger (planned: vault note "Hunger and Thirst").
+- **Market Max / All** buttons: buy as many as you can afford and carry, sell all you have.
+- Console: `drop <good> [qty]` (on the ground beside you), `strike [n]` (swing at the nearest
+  tree/rock/bush, tool lent).
 - **Rivers**: ~18 per world from the hills to the sea (or a lake), impassable except by the
   bridges where roads cross: straight plank decks, rotated for east-west crossings.
 - **Debug console** (` or F1): tp to a town or tile, find a biome/bridge/pedlar, give, gold,
@@ -84,11 +121,15 @@ Update this at the end of every session: what changed, what's next, known issues
   volume, mute, fullscreen, key hints; kept in `user://settings.cfg`), controls list, new world,
   save and quit, quit without saving. Load, new world and quit-without-saving ask twice.
 - **Art**: Codex rounds 1 to 5 are live: all terrain, buildings, player (8-frame walk), 5 mobs with walk cycles, held torch, 16 icons (see ART_PIPELINE.md).
-- **Tests**: 693 unit checks + ~52 smoke checks, all passing (`tools/test.sh`). A test that
+- **Tests**: 844 unit checks + ~52 smoke checks, all passing (`tools/test.sh`). A test that
   crashes before its first check now counts as a failure.
 
 ### Next steps (suggested order)
-0. **Playtest v0.7** (Graeme): walk a town at dusk, drink in a tavern, find a pedlar
+0. **Playtest v0.8 alongside v0.7** (Graeme): become Trusted somewhere (console: `standing 60`),
+   buy on credit, hire a trader (`hire` is the quick way), grow a town (`prosper 200` then
+   `wait 24`), build a forge at a camp. Tune config "standing", "growth", "traders",
+   "workshops". Then the v0.7 list:
+   **Playtest v0.7** (Graeme): walk a town at dusk, drink in a tavern, find a pedlar
    (console: find pedlar), mine a boulder field (give pickaxe 1), cross a river. Tune
    config "towns", "pedlars", "tavern" and biome densities by feel.
 1. **Playtest the loop** (Graeme): is hauling goods through danger fun? Do carts make the
@@ -101,7 +142,11 @@ Update this at the end of every session: what changed, what's next, known issues
    towns useful? Tune fuel hours, safe radius and costs in `structures.json`.
 5. **Playtest market events** (Graeme): is chasing a shortage worth the trip? Are there too
    many or too few? Tune `market_events` in config.json and the multipliers per event.
-6. **Gear and affixes** (`items.json`, `affixes.json`), with a smith tab in towns.
+6. **Gear and affixes** (`items.json`, `affixes.json`), with a smith tab in towns (a grown
+   town opening a smith is the plan's next growth unlock).
+6b. **Deeper gameplay side additions** (vault note "Deeper Gameplay"): perishables (with Hunger
+   and Thirst), tolls, points of interest, rare finds, map fog, night-only finds, bounties,
+   weather. Codex round 10: workshop sprites and smoked fish (ART_SPEC.md).
 7. **More quest types**: bounty, escort, find a lost caravan, deliver to a specific NPC.
 8. **Title screen and new-game options** (seed, world size). The pause menu already has New
    world; a title screen can reuse PauseMenu's page style.
@@ -136,8 +181,14 @@ Update this at the end of every session: what changed, what's next, known issues
 - Mobs can overlap each other (no mob-to-mob collision).
 - Market rows don't show the per-unit price creep when buying 10 at once (the total is correct).
 - Prices for the current town in "Best known elsewhere" exclude the current town by design.
-- Market events ignore quests: a shortage doesn't post a supply notice of its own (supply quests
-  already pick wanted goods from the market, so they often line up by accident).
+- (v0.8) Workshops in the wild face no risk yet (no raids). Town workshops are a tab, not a
+  building you can see in the town.
+- (v0.8) Pedlars' trades don't count toward a town's prosperity (they never touch the markets).
+- (v0.8) Hired traders sell everything their stop doesn't buy, even at a loss: the route you
+  set is the whole strategy. They use your standing's spread at each market.
+- (v0.8) A grown town's layout changes the shape of existing worlds slightly: towns are now laid
+  out at their largest size and show a part of it, so v0.7 towns look a little different.
+- (v0.8) Workshop sprites and the smoked fish icon are greybox until Codex round 10.
 - News only arrives in towns. Camping in the wild, you hear nothing until you next arrive.
 - Soft edges are visual only: collision is still per tile, so a coast's sand lip overhangs water
   you can't walk on (up to ~5 px), and a 1-tile gap can look narrower than it is.
@@ -146,6 +197,20 @@ Update this at the end of every session: what changed, what's next, known issues
 - The exported build won't include unimported PNGs: open the project in the editor once before exporting.
 
 ## Session log
+- **2026-11-29 (session 10)**: v0.8 "deeper gameplay", all six build steps of the vault plan
+  "Deeper Gameplay" with its recommended answers (see DECISIONS.md): stale prices, event quests,
+  `Standing`, `Prosperity` + band-aware `TownLayout` + `WorldGen.relayout_town`, `Workshops` +
+  `WorkshopPanel`/`WorkshopWindow`, `TradingHouse` + `TraderLayer`, Workshop and Traders tabs,
+  journal sections, map dots, save v7 with migration, console commands. 7 new unit tests
+  (110 checks). Smoke test's campfire check now puts the wolf on open ground (the larger town
+  clearing had put a tree behind it).
+- **2026-11-29 (session 9)**: axe and tree felling (generalised Mining text/sound: `verb`,
+  `done`, `material`; `rock_struck` now carries the material), chop and timber_fall synth
+  sounds, pack follower stop-and-lurch fixed (smoke test counts stalled ticks). Windows setup:
+  Godot 4.7.2 at `~/.local/bin/godot.exe` + `godot_console.exe`, with a bash `godot` wrapper.
+  Axe art: Codex round 8 (Sol, medium). Then: ground pickups with magnet + pickup blip, falling
+  trees, berry bushes with regrowth (save v6), market Max/All, console drop/strike. Codex round 9
+  for the bush tiles and berries. Hunger/thirst planned in the vault, not built.
 - **2026-11-28 (session 8)**: v0.7 from Graeme's "new features" note: console, props + clumping,
   mining + pickaxe (save v5), rivers and straight bridges, town layouts with streets, tavern,
   villagers, pedlars, lamp spacing. Codex round 7 (props, town sprites, people, street, rock

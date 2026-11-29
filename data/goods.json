@@ -2,6 +2,7 @@
   "goods": [
     { "id": "grain",    "name": "Grain",    "base_price": 6,  "weight": 1,   "color": "#e3c565", "desc": "Sacks of threshed wheat and barley. Every town eats it; farms grow too much of it." },
     { "id": "fish",     "name": "Fish",     "base_price": 7,  "weight": 1,   "color": "#8fb6c9", "desc": "Salted and packed in straw. Ports land it by the boatload; inland towns pay for it." },
+    { "id": "smoked_fish", "name": "Smoked fish", "base_price": 16, "weight": 1, "color": "#b07a4a", "desc": "Fish smoked over oak with a rub of salt. Keeps for months; miners and loggers live on it. Only made in smokehouses." },
     { "id": "ale",      "name": "Ale",      "base_price": 12, "weight": 2,   "color": "#c98a3b", "desc": "Small casks of brown ale. Heavy for its price, but miners and loggers drink deep." },
     { "id": "wool",     "name": "Wool",     "base_price": 9,  "weight": 1,   "color": "#ece6d6", "desc": "Raw fleeces, washed and baled. Weavers turn it into cloth." },
     { "id": "cloth",    "name": "Cloth",    "base_price": 24, "weight": 1,   "color": "#7f6fb8", "desc": "Bolts of woven wool, light and valuable. Wanted wherever there are no looms." },
@@ -16,6 +17,8 @@
     { "id": "torch",    "name": "Torch",    "base_price": 4,  "weight": 0.5, "color": "#e0883a", "desc": "A stick of pitch-soaked rag. Hold one up with T to see at night, and be seen." },
     { "id": "medicine", "name": "Medicine", "base_price": 65, "weight": 0.5, "color": "#5fbf8f", "desc": "Tinctures and salves from the monasteries. Worth a fortune in a sick town." },
     { "id": "pickaxe",  "name": "Pickaxe",  "base_price": 30, "weight": 3,   "color": "#8c8f94", "target_stock": 8, "desc": "An iron pick on an ash haft. Carry one and strike a rock or boulder (Space or click) to break it for stone, sometimes ore." },
+    { "id": "axe",      "name": "Axe",      "base_price": 28, "weight": 3,   "color": "#a07a4a", "target_stock": 8, "desc": "A felling axe with a long hickory haft. Carry one and strike a tree (Space or click) to chop it down for timber." },
+    { "id": "berries",  "name": "Berries",  "base_price": 3,  "weight": 0.5, "color": "#7a2c5a", "desc": "Wild brambleberries picked from the bushes along forest edges and meadows. Sweet, cheap and light." },
     { "id": "parcel",   "name": "Parcel",   "base_price": 0,  "weight": 2,   "color": "#c4a46a", "tradeable": false, "quest_item": true, "desc": "A sealed parcel for a courier job. Not yours to sell." }
   ]
 }

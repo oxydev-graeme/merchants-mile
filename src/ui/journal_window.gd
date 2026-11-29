@@ -1,6 +1,7 @@
 class_name JournalWindow
 extends Control
-## Active quests and a few run stats. Pauses the game while open.
+## Active quests, news, your trading house (hired traders), your workshops, where you stand in
+## each town, and a few run stats. Pauses the game while open.
 
 signal closed
 
@@ -11,7 +12,7 @@ var _player_pos := Vector2.ZERO
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	visible = false
-	var m := UiKit.modal(Vector2(720, 460))
+	var m := UiKit.modal(Vector2(820, 560))
 	add_child(m[0])
 	var v: VBoxContainer = m[1]
 	v.add_child(UiKit.label("Journal", 22))
@@ -42,11 +43,75 @@ func open(player_pos: Vector2 = Vector2.ZERO) -> void:
 		var here := Vector2(GameState.world.tile_of(_player_pos))
 		for e in news:
 			_list.add_child(TradeWindow.news_label(e, here))
+	_trading_house()
+	_workshops()
+	_standing()
 	var st := GameState.stats
 	_list.add_child(UiKit.label("\nTrades %d · Net trading %+d gold · Quests done %d · Creatures slain %d · Times knocked out %d" % [
 		int(st.get("trades", 0)), int(st.get("profit", 0)), int(st.get("quests_done", 0)), int(st.get("kills", 0)), int(st.get("deaths", 0))], 13, UiKit.MUTED))
 	visible = true
 	get_tree().paused = true
+
+
+func _heading(text: String) -> void:
+	_list.add_child(UiKit.label("\n" + text, 16, UiKit.GOLD))
+
+
+func _trading_house() -> void:
+	if GameState.traders.is_empty():
+		return
+	var total := 0
+	for tr in GameState.traders:
+		total += int(tr.profit)
+	_heading("Trading house  ·  %d gold sent home so far" % total)
+	for tr in GameState.traders:
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_child(UiKit.label("%s%s  ·  %s" % [tr.name, " (with a guard)" if tr.guard else "", TradingHouse.status(tr)], 15))
+		var cargo: Array = []
+		for g in tr.cargo:
+			cargo.append("%d %s" % [int(tr.cargo[g]), str(Content.get_entry("goods", g).get("name", g)).to_lower()])
+		var d := UiKit.label("%s\nStake %d (holding %d gold%s) · Sent home %d (%.0f a day) · Lost to robbers %d" % [
+			TradingHouse.route_text(tr), int(tr.stake), int(tr.capital), (", carrying " + ", ".join(cargo)) if not cargo.is_empty() else "",
+			int(tr.profit), TradingHouse.profit_per_day(tr), int(tr.losses)], 13, UiKit.MUTED)
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(d)
+		if not tr.get("log", []).is_empty():
+			v.add_child(UiKit.label(str(tr.log[-1]), 12, UiKit.MUTED))
+		h.add_child(v)
+		var label := "Dismiss (+%d)" % int(tr.capital)
+		var b := UiKit.button(label, func():
+			TradingHouse.dismiss(tr)
+			open(_player_pos))
+		b.tooltip_text = "They hand back their stake. On the road, they keep what they carry."
+		h.add_child(b)
+		_list.add_child(h)
+
+
+func _workshops() -> void:
+	var owned := Workshops.owned()
+	if owned.is_empty():
+		return
+	_heading("Workshops")
+	for o in owned:
+		Workshops.update(o.def.workshop, o.ws)
+		var l := UiKit.label("%s (%s): %s" % [o.def.name, o.where, Workshops.status_text(o.def.workshop, o.ws)], 13)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_list.add_child(l)
+
+
+func _standing() -> void:
+	var known: Array = GameState.world.towns.filter(func(t): return Standing.points(t.id) > 0.0 or Standing.debt(t.id) > 0)
+	if known.is_empty():
+		return
+	known.sort_custom(func(a, b): return Standing.points(a.id) > Standing.points(b.id))
+	_heading("Where you stand")
+	for t in known:
+		var owed := Standing.debt(t.id)
+		_list.add_child(UiKit.label("%s, %s: %s%s" % [t.name, Prosperity.size_name(t.id), Standing.summary(t.id),
+			("  ·  you owe %d%s" % [owed, " (overdue)" if Standing.is_late(t.id) else ""]) if owed > 0 else ""], 13))
 
 
 func close() -> void:

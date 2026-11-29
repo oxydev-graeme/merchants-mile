@@ -132,3 +132,17 @@ Drew 23 new PNGs at native resolution in Python and Pillow using the shared dayl
 Reviewed the exported artwork at 4× on the [contact sheet](contact_sheet.png), including overlapping crowns on forest floor, mixed street variants beside square paving, and the new buildings beside the merchant, house and inn. After review I lightened the pine boughs where they blended into the forest floor, raised the townhouse eaves to clear the upper windows and made the pedlar’s bedroll and hanging cookware more visible.
 
 `python3 art/_work/catalogue.py` rebuilds the artwork and contact sheet. `python3 art/_work/verify.py` passed all 106 game PNGs. The verifier now checks each large prop’s bottom-centre anchor and distinct silhouette, the street’s shared edges, and the residents’ standing cels against their static sprites. Godot playback was outside this art pass.
+
+## Round 8
+
+Drew the felling axe at native 16×16 and 32×32 with the shared daylight palette. Both sizes have a dark one-pixel outline, a broad iron blade with a top-left highlight, and a long wooden haft. The Pack sprite adds a bevel and a few pixels of wood grain.
+
+Reviewed the exported axe beside the pickaxe on the [4× contact sheet](contact_sheet.png) and at the Pack’s 2× scale on the slot colour. I extended the heel of the blade and shortened the poll to give the head a clearer silhouette. The updated verifier passed all 108 game PNGs, including both axe sizes, binary transparency, palette membership and 4× sheet placement. Godot playback was outside this art pass.
+
+## Round 9
+
+Drew four low bramble silhouettes at native 16×16 resolution in Python and Pillow. Each picked bush uses the same silhouette and contact shadow as its fruiting counterpart, with duller leaves. The 16×16 pickup icon and 32×32 Pack sprite show a heap of purple-red berries with loose fruit and leaves, using the shared daylight palette.
+
+Reviewed the exported strips and berry sprites on the [contact sheet](contact_sheet.png), with both bush states composited over grass and forest floor at 3× and the ground pickup reduced to 12×12. After review I tightened the contact shadows and kept a few leaf highlights on the picked bushes so their crowns stay readable on the forest floor. The sheet uses Georgia and Consolas as Windows fallbacks for its labels and headings.
+
+The updated verifier passed all 112 game PNGs, including the four new assets, and confirmed that each picked variant has the exact same transparency mask as its fruiting counterpart. Visual review used the exported PNGs.

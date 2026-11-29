@@ -7,25 +7,54 @@ extends RefCounted
 ## WorldModel.overrides; TownNode turns it into sprites. All positions are local px from the
 ## town centre (the middle of the square); building positions are bottom-centre anchors.
 ##
-## Size comes from town_types.json "size" (1 hamlet .. 3 city). Tuning lives in config "towns".
+## Size comes from town_types.json "size" (1 village .. 3 city): the town's starting band. Towns
+## grow and decline between that and `max_band` (see Prosperity). The whole town is always laid
+## out at its largest size and only the first buildings (nearest the square) are shown for the
+## current band, so growing only ever adds lots further out: nothing built moves. Streets are
+## paved as far as the shown houses reach; past that a road arm is plain road.
+## Tuning lives in config "towns" and "growth".
 
 const DIRS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 const STREET_HALF := 1  ## street is 2 * STREET_HALF + 1 tiles wide
 
 
-static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+## The town type's size: the band a town starts at and never declines below.
+static func start_band(town: Dictionary) -> int:
+	return int(Content.get_entry("town_types", str(town.type)).get("size", 2))
+
+
+## The largest band this town can grow to.
+static func max_band(town: Dictionary) -> int:
+	return mini(start_band(town) + Content.cfg_i("growth.bands_up", 2), Content.cfg_i("growth.top_band", 4))
+
+
+## Radius (tiles) of the ground a town clears and lays out, at its largest.
+static func clear_radius(town: Dictionary) -> int:
+	var plaza_r := Content.cfg_i("towns.plaza_radius_base", 4) + start_band(town)
+	return plaza_r + Content.cfg_i("towns.street_base", 8) + Content.cfg_i("towns.street_per_size", 5) * max_band(town) + 3
+
+
+## How many buildings (inn and tavern included) a town of this band shows.
+static func buildings_for(band: int) -> int:
+	return 2 + Content.cfg_i("towns.buildings_base", 4) + Content.cfg_i("towns.buildings_per_size", 4) * band
+
+
+static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator, band: int = -1) -> Dictionary:
 	var ts := w.tile_size
-	var size := int(Content.get_entry("town_types", str(town.type)).get("size", 2))
+	var size := start_band(town)
+	var top := max_band(town)
+	band = size if band < 0 else clampi(band, size, top)
 	var center: Vector2i = town.tile
 	var plaza_r := Content.cfg_i("towns.plaza_radius_base", 4) + size
-	var arm_len := Content.cfg_i("towns.street_base", 8) + Content.cfg_i("towns.street_per_size", 5) * size
-	var out := {"size": size, "plaza_radius": plaza_r, "buildings": [], "lamps": [], "arms": [], "radius": 0.0}
+	var arm_len := Content.cfg_i("towns.street_base", 8) + Content.cfg_i("towns.street_per_size", 5) * top
+	var out := {"size": band, "start_band": size, "max_band": top, "plaza_radius": plaza_r, "buildings": [], "lamps": [], "arms": [], "radius": 0.0}
 	var occupied: Array[Rect2] = []  # local px rects already used (buildings, streets, square)
 
 	# The square.
 	var plaza := Content.index_of("tiles", "town_floor")
 	var street := Content.index_of("tiles", "street")
-	var clear_r := plaza_r + arm_len + 3
+	var road := Content.index_of("tiles", "road")
+	var clear_r := clear_radius(town)
 	_clear_area(w, center, clear_r, town)
 	w.clear_prop_cache()  # props rolled before the clearing would still block lots
 	for dy in range(-plaza_r, plaza_r + 1):
@@ -34,40 +63,38 @@ static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator) -
 				_pave(w, center + Vector2i(dx, dy), plaza, true)
 	# (The square itself needs no rect: lots refuse town_floor tiles.)
 
-	# Streets: where the roads come in first, then random others, up to 1 + size arms.
+	# Streets: where the roads come in first, then random others, up to 1 + max band arms. Laid
+	# out at full length here; paved below only as far as the shown houses reach.
+	var road_dirs := _road_dirs(w, town)
 	var dirs: Array[Vector2i] = []
-	for d in _road_dirs(w, town):
+	for d in road_dirs:
 		if not dirs.has(d):
 			dirs.append(d)
 	var spare := DIRS.duplicate()
 	_shuffle(spare, rng)
 	for d in spare:
-		if dirs.size() >= mini(4, 1 + size):
+		if dirs.size() >= mini(4, 1 + top):
 			break
 		if not dirs.has(d):
 			dirs.append(d)
+	var arms: Array = []  # every arm at full length
 	for d in dirs:
 		var length := 0
 		for k in range(plaza_r, plaza_r + arm_len + 1):
-			var p := center + d * k
-			if not _buildable(w, p, true):
+			if not _buildable(w, center + d * k, true):
 				break
 			length = k
-			var side := Vector2i(d.y, d.x)  # perpendicular
-			for o in range(-STREET_HALF, STREET_HALF + 1):
-				_pave(w, p + side * o, street)
 		if length <= plaza_r + 2:
 			continue
 		var a0 := Vector2(d) * (plaza_r + 1) * ts
 		var a1 := Vector2(d) * length * ts
-		out.arms.append({"dir": d, "from": a0, "to": a1})
+		arms.append({"dir": d, "from": a0, "to": a1, "length": length, "road": road_dirs.has(d), "reach": 0})
 		var half := (STREET_HALF + 0.5) * ts
-		var r := Rect2(a0, Vector2.ZERO).expand(a1).grow(half)
-		occupied.append(r)
+		occupied.append(Rect2(a0, Vector2.ZERO).expand(a1).grow(half))
 
-	# Roads were cleared inside the town; join each one back on at the end of the nearest
+	# Roads were cleared inside the town; join each one back on at the far end of the nearest
 	# street (or the edge of the square) so they lead into the streets, not alongside them.
-	_rejoin_roads(w, town, out.arms, plaza_r, clear_r)
+	_rejoin_roads(w, town, arms, plaza_r, clear_r)
 
 	# Square furniture (fixed spots, as before), then lots round the square and along the streets.
 	var stall_at := Vector2(0, -14)
@@ -76,11 +103,13 @@ static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator) -
 	_place(out, occupied, "well", Vector2(0, plaza_r * ts * 0.55), w, center, true)
 	var queue: Array[String] = ["inn", "tavern"]
 	var homes: Array = Content.cfg("towns.houses", ["house", "house_b", "house_c"])
-	var wanted := Content.cfg_i("towns.buildings_base", 4) + Content.cfg_i("towns.buildings_per_size", 4) * size
-	for i in wanted:
+	for i in buildings_for(top) - 2:
 		queue.append(str(homes[rng.randi() % homes.size()]))
 	var clutter: Array = Content.get_entry("town_types", str(town.type)).get("clutter", ["barrel", "crates", "planter", "bench"])
-	var lots := _ring_lots(plaza_r, ts) + _lots(out.arms, ts)
+	var lots := _ring_lots(plaza_r, ts) + _lots(arms, ts)
+	var shown := buildings_for(band)
+	var keep: Array = out.buildings.duplicate()  # what this band shows
+	var placed := 0
 	for lot in lots:
 		if queue.is_empty():
 			break
@@ -88,11 +117,41 @@ static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator) -
 		var at := _ring_anchor(lot, id, ts) if lot.has("ring") else _lot_anchor(lot, id, ts)
 		if _place(out, occupied, id, at, w, center, false):
 			queue.pop_front()
+			var visible := placed < shown
+			placed += 1
+			var bw := float(Visuals.sprite(id).get_width())
+			if visible:
+				keep.append(out.buildings[-1])
+				if lot.has("arm"):
+					var arm: Dictionary = lot.arm
+					arm.reach = maxi(int(arm.reach), plaza_r + 1 + ceili((float(lot.t) + bw) / ts) + 1)
 			if rng.randf() < Content.cfg_f("towns.clutter_chance", 0.6) and not clutter.is_empty():
 				var cid := str(clutter[rng.randi() % clutter.size()])
-				var bw := float(Visuals.sprite(id).get_width())
 				var sgn := -1.0 if rng.randf() < 0.5 else 1.0
-				_place(out, occupied, cid, at + Vector2(sgn * (bw / 2.0 + 7.0), -1.0), w, center, false)
+				if _place(out, occupied, cid, at + Vector2(sgn * (bw / 2.0 + 7.0), -1.0), w, center, false) and visible:
+					keep.append(out.buildings[-1])
+	out["all_buildings"] = placed
+	out.buildings = keep
+
+	# Pave the streets as far as the shown houses reach (a road arm always gets a short street),
+	# and lay plain road down the rest of a road arm so it still meets the square.
+	var min_street := plaza_r + Content.cfg_i("towns.min_street_tiles", 4)
+	for arm in arms:
+		var reach := mini(int(arm.length), int(arm.reach))
+		if arm.road:
+			reach = maxi(reach, mini(int(arm.length), min_street))
+		var d: Vector2i = arm.dir
+		var side := Vector2i(d.y, d.x)  # perpendicular
+		for k in range(plaza_r, int(arm.length) + 1):
+			var p := center + d * k
+			if k <= reach:
+				for o in range(-STREET_HALF, STREET_HALF + 1):
+					_pave(w, p + side * o, street)
+			elif arm.road:
+				for o in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(0, 1)]:
+					_pave(w, p + o, road)
+		if reach > plaza_r + 2:
+			out.arms.append({"dir": d, "from": arm.from, "to": Vector2(d) * reach * ts})
 
 	# Lamps: two on the square, then along each street, spaced well apart so pools of light
 	# don't merge and wash the screen out.
@@ -123,6 +182,10 @@ static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator) -
 	for arm in out.arms:
 		reach = maxf(reach, (arm.to as Vector2).length() / ts)
 	out.radius = reach + 2.0
+	var full := float(plaza_r)
+	for arm in arms:
+		full = maxf(full, float(arm.length))
+	out["max_radius"] = full + 2.0  ## the safe zone at the largest band: nobody may build inside it
 	return out
 
 

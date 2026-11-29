@@ -65,7 +65,7 @@ static func _town_to_overhear(town_id: String) -> String:
 		if t.id == town_id or w.town_distance_tiles(town_id, t.id) > reach:
 			continue
 		var kp: Dictionary = GameState.known_prices.get(t.id, {})
-		var age := 1e9 if kp.is_empty() else (GameClock.day() - int(kp.day)) * 24.0 + randf()
+		var age := 1e9 if kp.is_empty() else GameState.price_age(t.id) + randf()
 		if age > best_age:
 			best_age = age
 			best = t.id

@@ -1,0 +1,3 @@
+Round 9 is complete. Added four matching fruiting and picked berry bush variants, a 16×16 pickup icon, and a 32×32 Pack sprite using the existing palette.
+
+Reviewed both bush states on meadow and forest terrain at 3× and checked the icon at pickup size. Regenerated the [contact sheet](art/contact_sheet.png) and updated the [art log](art/ART_LOG.md). All 112 game PNGs passed verification, including exact silhouette matches for each bush pair. Visual review used the exported art.

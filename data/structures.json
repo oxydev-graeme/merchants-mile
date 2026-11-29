@@ -21,6 +21,26 @@
     { "id": "stone_wall", "name": "Stone wall", "cost": { "stone": 2 },
       "solid": true,
       "description": "A dry-stone wall. Same as a palisade, built from stone instead of timber.",
-      "color": "#8f8c88", "size": [16, 18] }
+      "color": "#8f8c88", "size": [16, 18] },
+    { "id": "forge", "name": "Forge", "cost": { "stone": 6, "timber": 4, "tools": 1 },
+      "solid": true, "map_color": "#ff6a3c",
+      "workshop": { "inputs": { "iron_ore": 2, "timber": 1 }, "output": "tools", "qty": 1, "hours": 8, "cap": 12, "hold": 6 },
+      "description": "Makes tools from iron ore and timber while you're away. E to load it and collect.",
+      "color": "#5a4a44", "size": [20, 18] },
+    { "id": "loom", "name": "Loom", "cost": { "timber": 5, "tools": 1 },
+      "solid": true, "map_color": "#9f8fd8",
+      "workshop": { "inputs": { "wool": 3 }, "output": "cloth", "qty": 1, "hours": 6, "cap": 12, "hold": 6 },
+      "description": "Weaves cloth from wool while you're away. E to load it and collect.",
+      "color": "#8a6f5a", "size": [18, 16] },
+    { "id": "brewery", "name": "Brewery", "cost": { "timber": 5, "stone": 2, "tools": 1 },
+      "solid": true, "map_color": "#d89a4a",
+      "workshop": { "inputs": { "grain": 3 }, "output": "ale", "qty": 2, "hours": 10, "cap": 12, "hold": 6 },
+      "description": "Brews ale from grain while you're away. E to load it and collect.",
+      "color": "#7a5a3a", "size": [20, 18] },
+    { "id": "smokehouse", "name": "Smokehouse", "cost": { "timber": 4, "stone": 3 },
+      "solid": true, "map_color": "#b0a090",
+      "workshop": { "inputs": { "fish": 2, "salt": 1 }, "output": "smoked_fish", "qty": 2, "hours": 6, "cap": 12, "hold": 6 },
+      "description": "Smokes fish with salt so it keeps. E to load it and collect.",
+      "color": "#6a6058", "size": [18, 18] }
   ]
 }

@@ -31,7 +31,7 @@ func _ready() -> void:
 	_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_info.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	h.add_child(_info)
-	v.add_child(UiKit.label("Hover a town or press Left/Right to cycle · Ringed towns have news (green: a glut) · Esc or M closes", 12, UiKit.MUTED))
+	v.add_child(UiKit.label("Hover a town or Left/Right to cycle · Yellow: prices you know (grey as they age) · Ringed: news (green: a glut) · Blue: your traders · Esc/M closes", 12, UiKit.MUTED))
 
 
 func open(player_pos: Vector2) -> void:
@@ -78,7 +78,9 @@ func _show(town_id: String) -> void:
 	var dist := w.tile_center(t.tile).distance_to(_canvas.player_pos) / w.tile_size
 	var tiles_per_hour := Content.cfg_f("player.speed", 64.0) / w.tile_size * Content.cfg_f("time.day_length_seconds", 600.0) / 24.0
 	var lines: Array = []
-	lines.append("%s\n%s" % [t.name, GameState.town_type_name(town_id)])
+	lines.append("%s\n%s, %s" % [t.name, GameState.town_type_name(town_id), Prosperity.size_name(town_id)])
+	if Standing.points(town_id) > 0.0:
+		lines.append("You are " + Standing.summary(town_id) + " here.")
 	if dist * w.tile_size < w.town_radius_px(t):
 		lines.append("You are here.")
 	else:
@@ -89,20 +91,25 @@ func _show(town_id: String) -> void:
 		var tt := Content.get_entry("town_types", str(t.type))
 		lines.append("Towns like this usually make: " + ", ".join(tt.get("produces", {}).keys().map(func(g): return str(Content.get_entry("goods", g).name).to_lower())))
 	else:
-		lines.append("\nPrices as of day %d, %02d:00:" % [int(kp.day), int(kp.hour)])
+		var age := GameState.price_age(town_id)
+		lines.append("\nPrices as of day %d, %02d:00 (%s)%s:" % [int(kp.day), int(kp.hour), GameState.age_text(age),
+			", likely changed since" if GameState.staleness(age) >= 1.0 else ""])
 		var cheap: Array = []
 		var dear: Array = []
 		for g in kp.buy:
 			var base := float(Content.get_entry("goods", g).base_price)
 			if float(kp.buy[g]) < base * 0.8 and int(kp.stock.get(g, 0)) > 0:
-				cheap.append("%s %d" % [Content.get_entry("goods", g).name, int(kp.buy[g])])
+				cheap.append("%s %s" % [Content.get_entry("goods", g).name, GameState.price_text(int(kp.buy[g]), age)])
 			if float(kp.sell[g]) > base * 1.3:
-				dear.append("%s %d" % [Content.get_entry("goods", g).name, int(kp.sell[g])])
+				dear.append("%s %s" % [Content.get_entry("goods", g).name, GameState.price_text(int(kp.sell[g]), age)])
 		lines.append("Cheap to buy: " + (", ".join(cheap) if not cheap.is_empty() else "nothing special"))
 		lines.append("Pays well for: " + (", ".join(dear) if not dear.is_empty() else "nothing special"))
 	for e in GameState.market_events.events_in(town_id):
 		if GameState.market_events.is_heard(e):
 			lines.append("\nNews: " + GameState.market_events.headline(e) + " (about %d days left)" % GameState.market_events.days_left(e))
+	for tr in GameState.traders:
+		if str(tr.from) == town_id or str(tr.to) == town_id:
+			lines.append("\n%s: %s" % [tr.name, TradingHouse.status(tr)])
 	_info.text = "\n".join(lines)
 
 
@@ -143,7 +150,11 @@ class MapCanvas:
 		for t in world.towns:
 			var p := Vector2(t.tile) * k
 			var visited := GameState.visited.has(t.id)
-			var col := Color("#ffe066") if visited else Color("#c9c9c9")
+			var col := Color("#c9c9c9")
+			if GameState.known_prices.has(t.id):  # bright while your prices are fresh, greying with age
+				col = Color("#ffe066").lerp(Color("#9a927a"), GameState.staleness(GameState.price_age(t.id)))
+			elif visited:
+				col = Color("#9a927a")
 			if t.id == selected:
 				draw_circle(p, 8, Color(1, 1, 1, 0.35))
 			draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), Color.BLACK)
@@ -154,6 +165,10 @@ class MapCanvas:
 			if d.has("map_color"):
 				draw_rect(Rect2(Vector2(t) * k - Vector2(2.5, 2.5), Vector2(5, 5)), Color.BLACK)
 				draw_rect(Rect2(Vector2(t) * k - Vector2(1.5, 1.5), Vector2(3, 3)), Color.html(str(d.map_color)))
+		for tr in GameState.traders:  # your hired traders: blue dots
+			var tp := TradingHouse.position(tr) / world.tile_size * k
+			draw_circle(tp, 4, Color.BLACK)
+			draw_circle(tp, 2.5, Color("#6ab0ff"))
 		var pp := player_pos / world.tile_size * k
 		draw_circle(pp, 5, Color.BLACK)
 		draw_circle(pp, 3.5, Color("#ff5a5a"))

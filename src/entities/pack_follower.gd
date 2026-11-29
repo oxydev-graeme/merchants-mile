@@ -10,6 +10,7 @@ var target: Node2D
 var _sprite: SpriteAnimator
 var _trail: Array[Vector2] = []
 var _facing := Vector2.DOWN
+var _vel := Vector2.ZERO  ## smoothed, for the walk animation
 
 
 func _ready() -> void:
@@ -34,8 +35,9 @@ func _rebuild(id: String) -> void:
 func snap() -> void:
 	if target == null:
 		return
-	_trail = [target.global_position]
 	global_position = target.global_position + Vector2(0, -GAP)
+	_trail = [global_position, target.global_position]  # exactly GAP of trail, so no lurch on the first step
+	_vel = Vector2.ZERO
 
 
 func _physics_process(delta: float) -> void:
@@ -47,21 +49,40 @@ func _physics_process(delta: float) -> void:
 	if head.distance_to(global_position) > GAP * 8.0:
 		snap()
 		return
-	# Walk the trail back from the head until GAP pixels are covered: that point is our goal.
-	var goal := global_position
-	var left := GAP
-	for i in range(_trail.size() - 1, 0, -1):
-		var seg := _trail[i].distance_to(_trail[i - 1])
-		if seg >= left:
-			goal = _trail[i].lerp(_trail[i - 1], left / seg)
-			while i > 1:  # drop trail points we're past
-				_trail.pop_front()
-				i -= 1
-			break
-		left -= seg
+	var goal := _goal(head)
 	var step := goal - global_position
-	var vel := step / maxf(delta, 0.0001)
-	if step.length() > 0.3:
-		_facing = step.normalized()
 	global_position = goal
-	_sprite.animate(vel if step.length() > 0.3 else Vector2.ZERO, _facing, delta)
+	# Smooth the velocity the animation sees, and turn with some hysteresis, so a diagonal walk
+	# doesn't flick between the side and front rows every tick.
+	_vel = _vel.lerp(step / maxf(delta, 0.0001), 0.3)
+	if step.length() > 0.05:
+		_turn(step)
+	_sprite.animate(_vel if _vel.length() > 4.0 else Vector2.ZERO, _facing, delta)
+
+
+## The point GAP pixels back along the trail, measured from the player's actual position (not
+## the last trail point, which lags by up to 2 px: steering to that made the follower stop and
+## lurch, worst for slow transports). Drops trail points it has passed.
+func _goal(head: Vector2) -> Vector2:
+	var left := GAP
+	var prev := head
+	for i in range(_trail.size() - 1, -1, -1):
+		var p := _trail[i]
+		var seg := prev.distance_to(p)
+		if seg >= left and seg > 0.0:
+			if i > 0:
+				_trail = _trail.slice(i)
+			return prev.lerp(p, left / seg)
+		left -= seg
+		prev = p
+	return global_position  # trail shorter than GAP (player backed into us): wait
+
+
+func _turn(step: Vector2) -> void:
+	var d := step.normalized()
+	var was_side := absf(_facing.x) > absf(_facing.y)
+	var side := absf(d.x) > absf(d.y) * (1.25 if not was_side else 0.8)
+	if side:
+		_facing = Vector2(signf(d.x), 0.0)
+	else:
+		_facing = Vector2(0.0, signf(d.y) if d.y != 0.0 else signf(_facing.y + 0.0001))

@@ -21,6 +21,8 @@ var rivers: Array = []          ## {cells: Array[Vector2i] (chunks), lake: bool,
 var river_chunks: Dictionary = {}  ## chunk -> true where a river runs (towns keep clear)
 var overrides: Dictionary = {}  ## chunk Vector2i -> {tile Vector2i -> tile index} (roads, plazas)
 var removed: Dictionary = {}    ## tile Vector2i -> true: rocks and props the player has mined away (saved)
+var regrowing: Dictionary = {}  ## tile Vector2i -> GameClock hour it fruits again: a picked bush shows its "bare" tile (saved)
+var _bare_of: Dictionary = {}   ## tile index -> its "bare" tile index (from the mine block), filled lazily
 
 ## Props (data/props.json) are big y-sorted things: large trees, boulders, crags. At most one per
 ## PROP_CELL x PROP_CELL block of tiles. The footprint is placed at a random spot in the block
@@ -161,8 +163,18 @@ func _scatter(x: int, y: int) -> Array:
 				return [sc[i][0], -1]
 			if removed.has(Vector2i(x, y)) or not prop_covering(Vector2i(x, y)).is_empty():
 				return [_biome_tile[b], -1]
+			if regrowing.has(Vector2i(x, y)):
+				return [_biome_tile[b], bare_of(sc[i][0])]
 			return [_biome_tile[b], sc[i][0]]
 	return [_biome_tile[b], -1]
+
+
+## The tile a picked object turns into while it regrows (its mine block's "bare"), or -1 for none.
+func bare_of(tile_index: int) -> int:
+	if not _bare_of.has(tile_index):
+		var bare := str(Content.entry_at("tiles", tile_index).get("mine", {}).get("bare", ""))
+		_bare_of[tile_index] = Content.index_of("tiles", bare) if bare != "" else -1
+	return int(_bare_of[tile_index])
 
 
 ## Ground tile from biome and scatter only (ignores objects, so it never looks at props).

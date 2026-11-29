@@ -13,6 +13,8 @@ const HELP := [
 	"pos                            where am I (tile, chunk, biome)",
 	"towns                          list towns with index and tile",
 	"give <good> [qty]              add goods to your pack (ignores weight)",
+	"drop <good> [qty]              leave goods on the ground beside you (they fly back)",
+	"strike [n]                     swing n times at the nearest tree/rock/bush (no tool needed)",
 	"gold <n>                       set gold",
 	"time <hour>                    set the hour today (0-24)",
 	"heal                           full health and stamina",
@@ -21,6 +23,12 @@ const HELP := [
 	"clearmobs                      remove every creature",
 	"reveal                         visit every town and learn all prices",
 	"seed                           print the world seed",
+	"wait <hours>                   let time pass (markets, workshops, traders and towns move on)",
+	"standing <points>              set your standing in the nearest town",
+	"grow <band>                    set the nearest town's size band (1 village .. 4 great city)",
+	"prosper <points>               set the nearest town's prosperity (it changes size next morning)",
+	"find trader                    teleport to your nearest hired trader",
+	"hire                           hire a trader here (free, standing waived): buy what it makes, sell next door",
 	"clear                          clear this log",
 ]
 const MAX_LINES := 14
@@ -120,6 +128,24 @@ func _print(s: String) -> void:
 	_log.text = "\n".join(_lines)
 
 
+## The mineable thing (Mining.at_tile) nearest to `pos` within 3 tiles, or {}.
+static func nearest_mineable(pos: Vector2) -> Dictionary:
+	var w := GameState.world
+	var c := w.tile_of(pos)
+	var best: Dictionary = {}
+	var best_d := INF
+	for dy in range(-3, 4):
+		for dx in range(-3, 4):
+			var m := Mining.at_tile(c + Vector2i(dx, dy))
+			if m.is_empty():
+				continue
+			var d := (m.rect as Rect2).get_center().distance_to(pos)
+			if d < best_d:
+				best_d = d
+				best = m
+	return best
+
+
 ## Runs one command line and returns what to print. Public so tests can drive it.
 func run(text: String) -> String:
 	var a := text.split(" ", false)
@@ -135,6 +161,15 @@ func run(text: String) -> String:
 		"tp", "teleport", "goto":
 			return _tp(a.slice(1))
 		"find":
+			if a.size() >= 2 and a[1] == "trader":
+				if GameState.traders.is_empty():
+					return "You have no hired traders."
+				var near: Dictionary = GameState.traders[0]
+				for tr in GameState.traders:
+					if TradingHouse.position(tr).distance_to(main.player.global_position) < TradingHouse.position(near).distance_to(main.player.global_position):
+						near = tr
+				var tt := w.tile_of(TradingHouse.position(near) + Vector2(0, 20))
+				return _tp([str(tt.x), str(tt.y)]) + " %s is here." % near.name
 			if a.size() >= 2 and a[1] == "pedlar":
 				var best := -1
 				var best_d := INF
@@ -159,6 +194,42 @@ func run(text: String) -> String:
 			if c == Vector2i.MAX:
 				return "No %s found." % a[1]
 			return _tp([str(c.x * w.chunk_size + w.chunk_size / 2), str(c.y * w.chunk_size + w.chunk_size / 2)])
+		"wait":
+			var hrs := float(a[1]) if a.size() > 1 else 1.0
+			GameClock.advance(hrs)
+			return "%s." % GameClock.time_string()
+		"standing":
+			var tid: String = w.nearest_town(main.player.global_position).town.id
+			Standing.add(tid, (float(a[1]) if a.size() > 1 else 0.0) - Standing.points(tid))
+			return "%s: %s." % [GameState.town_name(tid), Standing.summary(tid)]
+		"grow":
+			var tid: String = w.nearest_town(main.player.global_position).town.id
+			Prosperity.set_band(tid, int(a[1]) if a.size() > 1 else Prosperity.band(tid) + 1)
+			return "%s is %s." % [GameState.town_name(tid), Prosperity.summary(tid)]
+		"hire":
+			var tid: String = w.nearest_town(main.player.global_position).town.id
+			var other := ""
+			for r in w.roads:
+				if r.a == tid:
+					other = r.b
+				elif r.b == tid:
+					other = r.a
+			var m: Market = GameState.markets[tid]
+			var buy := ""
+			for g in m.goods():
+				if m.is_producer(g) and Content.get_entry("goods", g).get("tradeable", true):
+					buy = g
+					break
+			if other == "" or buy == "":
+				return "No route from here."
+			Standing.add(tid, maxf(0.0, 60.0 - Standing.points(tid)))
+			GameState.player.gold = GameState.gold() + 300 + TradingHouse.hire_fee()
+			var why := TradingHouse.hire(tid, [{"town": tid, "buy": buy, "max": 999}, {"town": other, "buy": "", "max": 0}], 300, false)
+			return why if why != "" else "Hired: %s, %s." % [GameState.traders[-1].name, TradingHouse.route_text(GameState.traders[-1])]
+		"prosper":
+			var tid: String = w.nearest_town(main.player.global_position).town.id
+			Prosperity._entry(tid).p = float(a[1]) if a.size() > 1 else 0.0
+			return "%s is %s." % [GameState.town_name(tid), Prosperity.summary(tid)]
 		"pos", "where":
 			var t := w.tile_of(main.player.global_position)
 			return "tile %d,%d  chunk %d,%d  %s" % [t.x, t.y, w.chunk_of_tile(t).x, w.chunk_of_tile(t).y, w.biome_id(w.biome_at(t.x, t.y))]
@@ -175,6 +246,30 @@ func run(text: String) -> String:
 			GameState.player.cargo[a[1]] = GameState.cargo_qty(a[1]) + qty
 			Events.inventory_changed.emit()
 			return "Gave %d %s." % [qty, a[1]]
+		"drop":
+			if a.size() < 2 or Content.get_entry("goods", a[1]).is_empty():
+				return "drop <good> [qty]"
+			var dq := int(a[2]) if a.size() > 2 else 1
+			var at: Vector2 = main.player.global_position + Vector2(48, 0)
+			for i in dq:
+				GameState.drop_on_ground(a[1], 1, at + Vector2(randf_range(-10, 10), randf_range(-8, 8)), at)
+			return "Dropped %d %s." % [dq, a[1]]
+		"strike":
+			var m := nearest_mineable(main.player.global_position)
+			if m.is_empty():
+				return "Nothing to strike within 3 tiles."
+			var tool := str(m.def.get("tool", ""))
+			var lent := tool != "" and GameState.cargo_qty(tool) == 0
+			if lent:
+				GameState.player.cargo[tool] = 1
+			var out := ""
+			for i in (int(a[1]) if a.size() > 1 else 1):
+				out = Mining.strike(m, main.player.global_position)
+				if out != "":
+					break
+			if lent:
+				GameState.player.cargo.erase(tool)
+			return out if out != "" else "Struck the %s." % m.name
 		"gold":
 			if a.size() < 2:
 				return "gold <n>"

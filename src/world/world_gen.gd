@@ -14,7 +14,8 @@ extends RefCounted
 const MAX_ATTEMPTS := 10
 
 
-static func generate(seed_value: int) -> WorldModel:
+## `bands` (town id -> size band, from a save) lays grown towns out at their current size.
+static func generate(seed_value: int, bands: Dictionary = {}) -> WorldModel:
 	var w: WorldModel = null
 	var min_towns := Content.cfg_i("world.min_towns", 6)
 	for attempt in MAX_ATTEMPTS:
@@ -28,9 +29,41 @@ static func generate(seed_value: int) -> WorldModel:
 		if w.towns.size() >= min_towns:
 			break
 		push_warning("WorldGen: seed %d gave only %d towns, retrying" % [w.world_seed, w.towns.size()])
-	_rasterize(w)
+	_rasterize(w, bands)
 	w.clear_prop_cache()  # props rolled before roads and plazas existed may sit on them
 	return w
+
+
+## Lay a town out again at another size band (it grew or declined). The ground it covers is put
+## back exactly as it was before the town was first laid out, so the result is the same as a
+## fresh world generated with this band. Returns the chunks that changed.
+static func relayout_town(w: WorldModel, t: Dictionary, band: int) -> Array[Vector2i]:
+	var pre: Dictionary = t.get("pre_layout", {})
+	var center: Vector2i = t.tile
+	var r := TownLayout.clear_radius(t)
+	var chunks := {}
+	for dy in range(-r - 1, r + 2):
+		for dx in range(-r - 1, r + 2):
+			var p := center + Vector2i(dx, dy)
+			var c := w.chunk_of_tile(p)
+			chunks[c] = true
+			if pre.has(p):
+				w.set_override(p, int(pre[p]))
+			elif w.overrides.has(c):
+				w.overrides[c].erase(p)
+	w.clear_prop_cache()
+	t["layout"] = TownLayout.build(w, t, _town_rng(w, t), band)
+	t["radius"] = float(t.layout.radius)
+	w.clear_prop_cache()
+	var out: Array[Vector2i] = []
+	out.assign(chunks.keys())
+	return out
+
+
+static func _town_rng(w: WorldModel, t: Dictionary) -> RandomNumberGenerator:
+	var trng := RandomNumberGenerator.new()
+	trng.seed = w.world_seed * 31 + hash(str(t.id))
+	return trng
 
 
 static func _build_macro(w: WorldModel) -> void:
@@ -406,7 +439,7 @@ static func _line_plain(w: WorldModel, a: Vector2i, b: Vector2i, road: int) -> v
 
 # --- Rasterise roads and plazas into tile overrides ----------------------------
 
-static func _rasterize(w: WorldModel) -> void:
+static func _rasterize(w: WorldModel, bands: Dictionary = {}) -> void:
 	_rasterize_rivers(w)
 	var cs := w.chunk_size
 	var road := Content.index_of("tiles", "road")
@@ -423,9 +456,19 @@ static func _rasterize(w: WorldModel) -> void:
 		r["points"] = pts
 		_lay_road(w, pts, road, bridge)
 	for t in w.towns:
-		var trng := RandomNumberGenerator.new()
-		trng.seed = w.world_seed * 31 + hash(str(t.id))
-		t["layout"] = TownLayout.build(w, t, trng)
+		# Remember the ground under the town before it's laid out, so it can be redone later at
+		# another size (relayout_town). Only the tiles that were overrides (roads, rivers) matter.
+		var pre := {}
+		var r := TownLayout.clear_radius(t)
+		var center: Vector2i = t.tile
+		for dy in range(-r - 1, r + 2):
+			for dx in range(-r - 1, r + 2):
+				var p := center + Vector2i(dx, dy)
+				var ov: Dictionary = w.overrides.get(w.chunk_of_tile(p), {})
+				if ov.has(p):
+					pre[p] = ov[p]
+		t["pre_layout"] = pre
+		t["layout"] = TownLayout.build(w, t, _town_rng(w, t), int(bands.get(t.id, -1)))
 		t["radius"] = float(t.layout.radius)
 
 

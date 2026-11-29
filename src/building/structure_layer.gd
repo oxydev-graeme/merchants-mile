@@ -45,7 +45,7 @@ func interactable_near(pos: Vector2, reach_px: float) -> Vector2i:
 		for dx in range(-2, 3):
 			var t := c + Vector2i(dx, dy)
 			var d := GameState.structure_def(t)
-			if d.is_empty() or not (d.has("storage") or d.has("fuel_good") or d.get("rest", false)):
+			if d.is_empty() or not (d.has("storage") or d.has("fuel_good") or d.has("workshop") or d.get("rest", false)):
 				continue
 			var dist := pos.distance_to(w.tile_center(t))
 			if dist < best_d:
