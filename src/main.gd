@@ -14,7 +14,7 @@ extends Node2D
 ##
 ## Command-line options (after `--`), used for screenshots and testing:
 ##   --new (ignore the save and start a new world)  --seed=N  --hour=H  --town=I (start at the I-th town)  --offset=X,Y (tiles from there)
-##   --mobs=N (spawn N mobs nearby)  --open=trade|map|journal|notices|stable|inn|tavern|workshop|traders|build|storage|camp_workshop|pack|menu|settings|controls|pedlar|smuggler
+##   --mobs=N (spawn N mobs nearby)  --open=trade|map|journal|notices|stable|inn|tavern|workshop|traders|build|storage|camp_workshop|pack|menu|settings|controls|load|save_slots|pedlar|smuggler
 ##   --build=id@dx,dy+id@dx,dy (place structures, tiles from the player, materials free)  --place=id (enter build mode)
 ##   --event=id[@I] (start a market event in the start town, or the I-th town, and hear of it)
 ##   --cmd="tp 100 200;give stone 5" (run console commands)  --zoom=Z (camera zoom; 3 is normal)
@@ -55,7 +55,11 @@ func _ready() -> void:
 	if not GameState.has_game():
 		# Continue the saved game on launch unless told otherwise.
 		var fresh_requested := _args.has("seed") or _args.has("new") or _args.has("shot")
+		if SaveSystem.latest_slot() > 0:
+			SaveSystem.use_slot(SaveSystem.latest_slot())
 		if fresh_requested or not SaveSystem.has_save() or not SaveSystem.load_game():
+			if fresh_requested and SaveSystem.has_save() and SaveSystem.free_slot() > 0:
+				SaveSystem.use_slot(SaveSystem.free_slot())  # a fresh world doesn't save over the last one
 			GameState.new_game(int(_args.get("seed", "-1")))
 		else:
 			Events.message.emit.call_deferred("Welcome back. Your game was loaded (start fresh with --new).")
@@ -196,7 +200,8 @@ func _ready() -> void:
 	pause_menu = PauseMenu.new()
 	ui.add_child(pause_menu)
 	pause_menu.save_requested.connect(func(): SaveSystem.save_game(player.global_position))
-	pause_menu.load_requested.connect(_load_game)
+	pause_menu.save_as_requested.connect(_save_as)
+	pause_menu.load_requested.connect(_load_slot)
 	pause_menu.new_game_requested.connect(_new_world)
 	pause_menu.quit_requested.connect(_quit)
 	pause_menu.title_requested.connect(_to_title)
@@ -665,7 +670,27 @@ func _load_game() -> void:
 		Events.message.emit("There's no save to load yet.")
 
 
-func _new_world() -> void:
+## Load another slot; from then on saves go there.
+func _load_slot(n: int) -> void:
+	var was := SaveSystem.slot
+	SaveSystem.use_slot(n)
+	if not SaveSystem.load_game():
+		SaveSystem.use_slot(was)
+		return
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+## Save into slot n and carry on playing from it (the old slot keeps its last save).
+func _save_as(n: int) -> void:
+	SaveSystem.use_slot(n)
+	SaveSystem.save_game(player.global_position)
+	pause_menu.close()
+
+
+func _new_world(n: int) -> void:
+	SaveSystem.use_slot(n)
+	SaveSystem.delete_slot(n)  # the player agreed to replace it; Continue mustn't bring it back
 	get_tree().paused = false
 	GameState.new_game(-1)
 	get_tree().reload_current_scene()
@@ -800,12 +825,16 @@ func _run_debug_args() -> void:
 			build_window.open()
 		"pack":
 			inventory.open()
-		"menu", "settings", "controls":
+		"menu", "settings", "controls", "load", "save_slots":
 			pause_menu.open()
 			if str(_args.open) == "settings":
 				pause_menu._show_settings()
 			elif str(_args.open) == "controls":
 				pause_menu._show_controls()
+			elif str(_args.open) == "load":
+				pause_menu._show_slots("load")
+			elif str(_args.open) == "save_slots":
+				pause_menu._show_slots("save")
 		"pedlar":
 			var pi := pedlars.near(player.global_position, 80.0)
 			if pi >= 0:

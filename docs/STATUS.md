@@ -5,6 +5,13 @@ Update this at the end of every session: what changed, what's next, known issues
 ## Current version: v0.11 "HD" (2026-12-01)
 
 ### What works
+- **Save slots** (session 16): up to 8 saved games side by side (`user://save_N.json`; the old
+  `save_1.json` is slot 1, so nothing to migrate). Title: Continue (newest save), New world (first
+  empty slot; when all 8 are full, pick one to replace), Load game (newest first, Delete asks twice).
+  Esc menu: Save game (this slot), Save to another slot (then carry on from there), Load game.
+  Autosaves, F5 and F9 use the current slot. `--new` starts in an empty slot. Each save carries a
+  `summary` (town name) for the list; older saves show without one until saved again.
+  `--open=load|save_slots` for shots.
 - **HD graphics and real sound** (session 15, v0.11 in progress): all world art redrawn by Codex
   at 1.5x density in `art/hd/` (24 px per tile; engine draws it at the same world size via
   `HdTexture` and 2/3-scaled tile layers, so no gameplay change). Terrain borders get edge shading

@@ -16,6 +16,7 @@ const TESTS := [
 	"test_quests_supply",
 	"test_quests_courier",
 	"test_save_roundtrip",
+	"test_save_slots",
 	"test_building",
 	"test_campfire",
 	"test_storage",
@@ -397,6 +398,39 @@ func test_save_roundtrip() -> void:
 			same = false
 	check(same, "market stock restored")
 	check(typeof(GameState.cargo().values()[0]) == TYPE_INT, "cargo quantities are ints after load")
+
+
+func test_save_slots() -> void:
+	var old_prefix := SaveSystem.slot_prefix
+	var old_slot := SaveSystem.slot
+	SaveSystem.slot_prefix = "user://test_slot_"
+	for n in range(1, SaveSystem.MAX_SLOTS + 1):
+		SaveSystem.delete_slot(n)
+	check(not SaveSystem.has_any_save() and SaveSystem.free_slot() == 1, "no saves: slot 1 is free")
+	GameState.new_game(4242)
+	SaveSystem.use_slot(1)
+	check(SaveSystem.save_game(Vector2.ZERO, false), "saved to slot 1")
+	var gold1 := GameState.gold()
+	GameState.new_game(777)
+	GameState.add_gold(55)
+	SaveSystem.use_slot(SaveSystem.free_slot())
+	check(SaveSystem.slot == 2, "a second world goes into slot 2")
+	check(SaveSystem.save_game(Vector2.ZERO, false), "saved to slot 2")
+	check(SaveSystem.latest_slot() > 0 and SaveSystem.free_slot() == 3, "two slots used, slot 3 free")
+	var info := SaveSystem.slot_info(2)
+	check(bool(info.used) and int(info.gold) == gold1 + 55 and int(info.seed) == 777 and int(info.day) >= 1, "slot info reads gold, seed and day")
+	check(str(info.town) != "", "slot info names the town")
+	check(SaveSlotsPanel.describe(info).begins_with("Slot 2  ·  "), "slot line reads well")
+	check(not bool(SaveSystem.slot_info(5).used), "an empty slot reads as empty")
+	SaveSystem.use_slot(1)
+	check(SaveSystem.load_game() and GameState.world.world_seed == 4242 and GameState.gold() == gold1, "slot 1 loads its own world")
+	SaveSystem.use_slot(2)
+	check(SaveSystem.load_game() and GameState.world.world_seed == 777, "slot 2 loads its own world")
+	SaveSystem.delete_slot(1)
+	check(not SaveSystem.slot_used(1) and SaveSystem.latest_slot() == 2, "deleting a slot leaves the others")
+	SaveSystem.delete_slot(2)
+	SaveSystem.slot_prefix = old_prefix
+	SaveSystem.use_slot(old_slot)
 
 
 func test_transport() -> void:

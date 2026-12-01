@@ -35,7 +35,6 @@ var _logo: TextureRect
 var _menu_center: CenterContainer
 var _menu_panel: PanelContainer
 var _new_button: Button
-var _confirm_new: bool = false
 var _modal_root: Control
 var _first_button: Button
 var _version: Label
@@ -161,11 +160,13 @@ func _build_menu() -> void:
 	var spacer: Control = Control.new()
 	spacer.custom_minimum_size.y = 3
 	content.add_child(spacer)
-	if SaveSystem.has_save():
+	if SaveSystem.has_any_save():
 		_first_button = _add_button(content, "Continue", _continue_game)
 	_new_button = _add_button(content, "New world", _new_world)
 	if _first_button == null:
 		_first_button = _new_button
+	else:
+		_add_button(content, "Load game", _open_slots.bind("load"))
 	_add_button(content, "Settings", _open_settings)
 	_add_button(content, "Quit", _quit)
 	_version = UiKit.label("v0.11", UiKit.BODY, UiKit.MUTED)
@@ -241,29 +242,51 @@ func _coin() -> void:
 	Sfx.play("coin", -6.0)
 
 
+## Continue the most recently saved game.
 func _continue_game() -> void:
 	_coin()
+	_play_slot(SaveSystem.latest_slot())
+
+
+func _play_slot(n: int) -> void:
+	SaveSystem.use_slot(n)
+	if not SaveSystem.load_game():
+		return
 	get_tree().change_scene_to_file(SCENE_MAIN)
 
 
+## A new world goes into the first empty slot; with every slot full, pick one to replace.
 func _new_world() -> void:
 	_coin()
-	if SaveSystem.has_save() and not _confirm_new:
-		_confirm_new = true
-		_new_button.text = "Really start a new world? Your saved world is lost when you next save"
-		_new_button.add_theme_color_override("font_color", UiKit.BAD)
-		_new_button.add_theme_color_override("font_focus_color", UiKit.BAD)
+	var n: int = SaveSystem.free_slot()
+	if n == 0:
+		_open_slots("new")
 		return
+	_start_new(n)
+
+
+func _start_new(n: int) -> void:
+	SaveSystem.use_slot(n)
+	SaveSystem.delete_slot(n)
 	GameState.new_game(-1)
 	get_tree().change_scene_to_file(SCENE_MAIN)
 
 
+func _open_slots(mode: String) -> void:
+	_coin()
+	var parts: Array = UiKit.modal(Vector2(560, 0))
+	_modal_root = parts[0] as Control
+	add_child(_modal_root)
+	var body: VBoxContainer = parts[1] as VBoxContainer
+	body.add_child(UiKit.label("Load which game?" if mode == "load" else "Every slot is full. Replace which?", UiKit.TITLE))
+	var panel: SaveSlotsPanel = SaveSlotsPanel.new(mode)
+	panel.back.connect(_close_settings)
+	panel.picked.connect(_play_slot if mode == "load" else _start_new)
+	body.add_child(panel)
+
+
 func _open_settings() -> void:
 	_coin()
-	_confirm_new = false
-	_new_button.text = "New world"
-	_new_button.remove_theme_color_override("font_color")
-	_new_button.remove_theme_color_override("font_focus_color")
 	var parts: Array = UiKit.modal(Vector2(520, 0))
 	_modal_root = parts[0] as Control
 	add_child(_modal_root)
@@ -276,6 +299,9 @@ func _open_settings() -> void:
 
 func _close_settings() -> void:
 	if _modal_root == null:
+		return
+	if _first_button != _new_button and not SaveSystem.has_any_save():
+		get_tree().reload_current_scene()  # the last save was deleted: drop Continue and Load
 		return
 	_modal_root.queue_free()
 	_modal_root = null

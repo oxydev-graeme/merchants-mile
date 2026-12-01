@@ -1,14 +1,86 @@
 extends Node
-## Writes and reads the save file (JSON in user://). The world itself is not saved: it is
+## Writes and reads save files (JSON in user://). The world itself is not saved: it is
 ## regenerated from the seed. Bump VERSION and add a migration in _migrate() whenever the
 ## save format changes, so old saves keep loading.
+##
+## Several saved games live side by side in slots 1..MAX_SLOTS (user://save_N.json; slot 1 is
+## the file older builds wrote). Saving, autosaves and loading all use the current slot; the
+## title and the Esc menu pick which one that is.
 
-var save_path := "user://save_1.json"  ## tests point this elsewhere
 const VERSION := 10
+const MAX_SLOTS := 8
+
+var slot: int = 1
+var save_path := "user://save_1.json"  ## tests point this elsewhere
+var slot_prefix := "user://save_"  ## tests point this elsewhere too, so they never touch real saves
 
 
 func has_save() -> bool:
 	return FileAccess.file_exists(save_path)
+
+
+func slot_path(n: int) -> String:
+	return "%s%d.json" % [slot_prefix, n]
+
+
+func use_slot(n: int) -> void:
+	slot = n
+	save_path = slot_path(n)
+
+
+func slot_used(n: int) -> bool:
+	return FileAccess.file_exists(slot_path(n))
+
+
+func has_any_save() -> bool:
+	return latest_slot() > 0
+
+
+## The most recently written slot, or 0 when there are no saves.
+func latest_slot() -> int:
+	var best := 0
+	var best_t := -1
+	for n in range(1, MAX_SLOTS + 1):
+		if slot_used(n):
+			var t := int(FileAccess.get_modified_time(slot_path(n)))
+			if t > best_t:
+				best_t = t
+				best = n
+	return best
+
+
+## The first empty slot, or 0 when every slot holds a save.
+func free_slot() -> int:
+	for n in range(1, MAX_SLOTS + 1):
+		if not slot_used(n):
+			return n
+	return 0
+
+
+func delete_slot(n: int) -> void:
+	if slot_used(n):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(slot_path(n)))
+
+
+## What the slot lists show: {slot, used, day, gold, town, seed, modified (unix)}.
+func slot_info(n: int) -> Dictionary:
+	var info := {"slot": n, "used": slot_used(n)}
+	if not info.used:
+		return info
+	info["modified"] = int(FileAccess.get_modified_time(slot_path(n)))
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(slot_path(n)))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		info["damaged"] = true
+		return info
+	var data: Dictionary = parsed
+	var game: Dictionary = data.get("game", {})
+	var player: Dictionary = game.get("player", {})
+	var summary: Dictionary = data.get("summary", {})
+	info["day"] = floori(float(data.get("clock", 8.0)) / 24.0) + 1
+	info["gold"] = int(player.get("gold", 0))
+	info["town"] = str(summary.get("town", ""))
+	info["seed"] = int(game.get("seed", 0))
+	return info
 
 
 func save_game(player_pos: Vector2, announce: bool = true) -> bool:
@@ -16,10 +88,12 @@ func save_game(player_pos: Vector2, announce: bool = true) -> bool:
 		return false
 	var game := GameState.to_save()
 	game.player["pos"] = [player_pos.x, player_pos.y]
+	var town_id := str(GameState.player.get("last_town", ""))
 	var data := {
 		"version": VERSION,
 		"saved_at": Time.get_datetime_string_from_system(),
 		"clock": GameClock.total_hours,
+		"summary": {"town": GameState.town_name(town_id) if town_id != "" else ""},
 		"game": game,
 	}
 	var f := FileAccess.open(save_path, FileAccess.WRITE)

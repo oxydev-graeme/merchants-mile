@@ -26,7 +26,7 @@ Obsidian vault: `~/Dropbox/Obsidian/infinite-pixel-rpg/`. This repo is the "how"
 
 ## Commands
 - `tools/test.sh`: unit tests + smoke test (real scene, simulated play), headless.
-- `tools/shot.sh <name> [--seed=N --hour=H --town=I --offset=X,Y --mobs=N --open=trade|map|journal|notices|stable|inn|tavern|workshop|traders|build|storage|camp_workshop|pack|menu|settings|controls --give=good:qty --gold=N --transport=id --build=id@dx,dy --place=id --event=id[@I] --torch --walk=left|right|up|down]`
+- `tools/shot.sh <name> [--seed=N --hour=H --town=I --offset=X,Y --mobs=N --open=trade|map|journal|notices|stable|inn|tavern|workshop|traders|build|storage|camp_workshop|pack|menu|settings|controls|load|save_slots --give=good:qty --gold=N --transport=id --build=id@dx,dy --place=id --event=id[@I] --torch --walk=left|right|up|down]`
   saves `screenshots/<name>.png`. **Look at a screenshot before calling UI work done.**
 - In game, ` or F1 opens the **debug console** (`help`): `tp <town>`, `tp x y`, `find forest|bridge|pedlar`,
   `give`, `drop`, `strike`, `gold`, `time`, `god`, `mobs`, `wait`, `standing`, `grow`, `prosper`, `hire`,

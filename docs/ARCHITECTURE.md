@@ -317,6 +317,12 @@ active quests, stats, structures, market events and clock (save v4); mined/regro
 ground items (v6); price ages, standing and debts, town growth, plots and traders (v7); sites found and searched (v8); explored map, perishables' ages, maps bought (v9). F5 saves, F9 loads, autosave on entering a town, continue on
 launch. Bump `SaveSystem.VERSION` and add to `_migrate()` when the format changes.
 
+Slots: `user://save_N.json`, N = 1..`SaveSystem.MAX_SLOTS` (8). `SaveSystem.slot` / `save_path` is
+the current one; `use_slot(n)` switches it, and every save, autosave and load goes there.
+`latest_slot()` (newest file) is what Continue and a plain launch load; `free_slot()` is where a new
+world goes. `slot_info(n)` feeds `SaveSlotsPanel` (title and Esc menu), which only picks a slot and
+emits `picked`. Tests set `slot_prefix` so they never touch real saves.
+
 ## Art
 `Visuals` and `TilePalette` look for PNGs by id (see ART_SPEC.md) and fall back to coloured
 placeholders. `SpriteAnimator` uses a 3x4 walk sheet if present. PNGs load whether or not the

@@ -1,14 +1,15 @@
 class_name PauseMenu
 extends Control
 ## The Esc menu: resume, save, load, settings, controls, new world, quit. Pauses the game.
-## Pages (main / settings / controls) swap inside one panel; Esc goes back a page, then
+## Pages (main / save slots / settings / controls) swap inside one panel; Esc goes back a page, then
 ## resumes. Anything that loses progress asks twice (the button changes to "Really ...?").
 ## It doesn't touch the scene itself: main.gd listens to the signals and does the work.
 
 signal closed
 signal save_requested
-signal load_requested
-signal new_game_requested
+signal save_as_requested(slot: int)  ## save into another slot and carry on from there
+signal load_requested(slot: int)
+signal new_game_requested(slot: int)
 signal quit_requested(save_first: bool)
 signal title_requested  ## save, then back to the title screen
 
@@ -74,16 +75,17 @@ func _wide(text: String, cb: Callable) -> Button:
 
 func _show_main() -> void:
 	_begin("Paused")
-	_page.add_child(UiKit.label("%s  ·  %s" % [GameClock.time_string(), _last_saved()], UiKit.BODY, UiKit.MUTED))
+	_page.add_child(UiKit.label("Slot %d  ·  %s  ·  %s" % [SaveSystem.slot, GameClock.time_string(), _last_saved()], UiKit.BODY, UiKit.MUTED))
 	_page.add_child(_gap(4))
 	var first := _wide("Resume", close)
 	_wide("Save game", func():
 		save_requested.emit()
 		_status.text = "Saved. " + _last_saved())
-	_wide("Load last save", _confirmed.bind("load", "Really load? Unsaved progress is lost", func(): load_requested.emit()))
+	_wide("Save to another slot", _show_slots.bind("save"))
+	_wide("Load game", _show_slots.bind("load"))
 	_wide("Settings", _show_settings)
 	_wide("Controls", _show_controls)
-	_wide("New world", _confirmed.bind("new", "Really start a new world? This one is lost unless saved", func(): new_game_requested.emit()))
+	_wide("New world", _confirmed.bind("new", "Really start a new world? Unsaved progress here is lost", _new_world))
 	_page.add_child(_gap(4))
 	_wide("Save and go to title", func(): title_requested.emit())
 	_wide("Save and quit", func(): quit_requested.emit(true))
@@ -111,13 +113,37 @@ func _confirmed(id: String, ask: String, action: Callable) -> void:
 func _last_saved() -> String:
 	if not SaveSystem.has_save():
 		return "not saved yet"
-	var t := FileAccess.get_modified_time(SaveSystem.save_path)
-	var mins := int((Time.get_unix_time_from_system() - t) / 60)
-	if mins < 1:
-		return "saved just now"
-	if mins < 120:
-		return "saved %d min ago" % mins
-	return "saved %d h ago" % (mins / 60)
+	return SaveSlotsPanel.ago(int(FileAccess.get_modified_time(SaveSystem.save_path)))
+
+
+## A new world goes into the first empty slot; with every slot full, pick one to replace.
+func _new_world() -> void:
+	var n := SaveSystem.free_slot()
+	if n > 0:
+		new_game_requested.emit(n)
+	else:
+		_show_slots("new")
+
+
+const SLOT_TITLES := {"save": "Save to which slot?", "load": "Load which game?", "new": "Every slot is full. Replace which?"}
+
+func _show_slots(mode: String) -> void:
+	_begin(str(SLOT_TITLES[mode]))
+	if mode == "load":
+		_page.add_child(UiKit.label("Unsaved progress here is lost.", UiKit.BODY, UiKit.MUTED))
+	var sp := SaveSlotsPanel.new(mode, SaveSystem.slot)
+	sp.back.connect(_show_main)
+	sp.picked.connect(_slot_picked.bind(mode))
+	_page.add_child(sp)
+
+
+func _slot_picked(n: int, mode: String) -> void:
+	if mode == "save":
+		save_as_requested.emit(n)
+	elif mode == "load":
+		load_requested.emit(n)
+	else:
+		new_game_requested.emit(n)
 
 
 func _gap(h: int) -> Control:
