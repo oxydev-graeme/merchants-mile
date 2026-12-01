@@ -109,7 +109,7 @@ func _show(town_id: String) -> void:
 		lines.append("A walled city: its gate charges a toll by weight%s." % (" (not to you: you are Honoured here)" if Standing.is_at_least(town_id, Standing.HONOURED) else ""))
 	lines.append("The country round it is %s." % Danger.name_of(Danger.level_at(w.tile_center(t.tile))).to_lower())
 	if Standing.points(town_id) > 0.0:
-		lines.append("You are " + Standing.summary(town_id) + " here.")
+		lines.append(Standing.sentence(town_id))
 	if dist * w.tile_size < w.town_radius_px(t):
 		lines.append("You are here.")
 	else:

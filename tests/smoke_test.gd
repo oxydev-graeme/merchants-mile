@@ -228,6 +228,29 @@ func _ready() -> void:
 			if main.trade.visible:
 				break
 		check(main.trade.visible, "clicking the market stall walks you there and opens the market")
+		# Market buttons never move or change their labels when a trade changes the numbers.
+		if main.trade.visible and not main.trade._rows.is_empty():
+			await _frames(2)
+			var snap := func() -> Array:
+				var out: Array = []
+				for g in main.trade._rows:
+					for k in ["buy", "buy_max", "sell", "sell_all"]:
+						var b: Button = main.trade._rows[g][k]
+						out.append([b.text, b.get_global_rect()])
+				return out
+			var before: Array = snap.call()
+			var g0: String = main.trade._rows.keys()[0]
+			GameState.player.gold = 5000
+			GameState.buy(main.trade.town_id, g0, 9999)
+			await _frames(3)
+			var mid: Array = snap.call()
+			GameState.sell(main.trade.town_id, g0, 9999)
+			await _frames(3)
+			check(before == mid and mid == snap.call(), "market buttons keep their place and labels through a trade")
+			main.trade._hover = [g0, "max"]
+			main.trade._show_quote()
+			check(main.trade._hint.text.begins_with("Buy as many"), "hovering Max explains it in the footer: " + main.trade._hint.text)
+			main.trade._hover = []
 		main.trade.close()
 		await _frames(2)
 	var vil: Villager = null

@@ -29,6 +29,8 @@ const DIRS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, -1), Vector2i(1, 0),
 static var _tables_ready := false
 static var _prio := PackedInt32Array()      ## per tile index; -1 = takes no part in blending
 static var _row := PackedInt32Array()       ## per tile index: atlas row, or -1
+static var _foam_row := PackedInt32Array()  ## per tile index: atlas row of its edge over water (foam), or -1
+static var _foamy := PackedByteArray()      ## per tile index: 1 if edges spilling onto it get foam (tiles.json "foam")
 static var _shape := PackedInt32Array()     ## raw 8-bit mask -> shape index (0..46)
 static var _shape_masks := PackedInt32Array()  ## shape index -> canonical 8-bit mask
 
@@ -39,7 +41,10 @@ static func _init_tables() -> void:
 	_tables_ready = true
 	_prio.clear()
 	_row.clear()
+	_foam_row.clear()
+	_foamy.clear()
 	var rows := 0
+	var min_foamy := 1 << 30
 	for id in Content.ids("tiles"):
 		var te := Content.get_entry("tiles", id)
 		var p := -1
@@ -48,6 +53,16 @@ static func _init_tables() -> void:
 		_prio.append(p)
 		_row.append(rows if p >= 0 else -1)
 		if p >= 0:
+			rows += 1
+		_foamy.append(1 if bool(te.get("foam", false)) else 0)
+		if te.get("foam", false) and p >= 0:
+			min_foamy = mini(min_foamy, p)
+	# A second row for each terrain that can spill over foamy water: the same edge, with a foam
+	# line instead of a shadow where it meets the water (config "blend.foam").
+	for i in _prio.size():
+		_foam_row.append(-1)
+		if _prio[i] > min_foamy and _foamy[i] == 0:
+			_foam_row[i] = rows
 			rows += 1
 	_shape.resize(256)
 	_shape_masks.clear()
@@ -89,32 +104,55 @@ static func priority(tile_index: int) -> int:
 ## Adds the overlay atlas to the TileSet as source SOURCE_ID (no collision).
 static func add_source(tileset: TileSet) -> void:
 	_init_tables()
-	var ts := tileset.tile_size.x
+	var world_ts := Content.cfg_i("world.tile_size", 16)
+	var ts := tileset.tile_size.x  # the TileSet is at HD density (TilePalette)
 	var cols := _shape_masks.size() * 4
 	var blend_rows: Array[int] = []
 	for i in _row.size():
 		if _row[i] >= 0:
 			blend_rows.append(i)
+	var foam_rows: Array[int] = []
+	for i in _foam_row.size():
+		if _foam_row[i] >= 0:
+			foam_rows.append(i)
 	if blend_rows.is_empty():
 		return
 	var masks: Array[Image] = []
+	var fields: Array[PackedFloat32Array] = []
 	for shape in _shape_masks.size():
 		for parity in 4:
-			masks.append(mask_image(_shape_masks[shape], parity, ts))
-	var atlas := Image.create_empty(ts * cols, ts * blend_rows.size(), false, Image.FORMAT_RGBA8)
+			var field := edge_field(_shape_masks[shape], parity, ts)
+			fields.append(field)
+			masks.append(_mask_from(field, ts))
+	var k := float(ts) / world_ts
+	var depth := Content.cfg_f("blend.depth", 5.0) * k
+	var total := blend_rows.size() + foam_rows.size()
+	var atlas := Image.create_empty(ts * cols, ts * total, false, Image.FORMAT_RGBA8)
+	var jobs: Array = []
 	for tile_index in blend_rows:
+		jobs.append([tile_index, _row[tile_index], false])
+	for tile_index in foam_rows:
+		jobs.append([tile_index, _foam_row[tile_index], true])
+	for job in jobs:
+		var tile_index: int = job[0]
 		var strip := TilePalette.strip(tile_index)
 		var tiles: Array[Image] = []
 		for v in 4:
 			tiles.append(strip.get_region(Rect2i((v % TilePalette.VARIANTS) * ts, 0, ts, ts)))
-		var y := _row[tile_index] * ts
+		var y: int = int(job[1]) * ts
+		var edge: Dictionary = Content.get_entry("tiles", str(Content.ids("tiles")[tile_index])).get("edge", Content.cfg("blend.edge", {}))
+		if job[2]:
+			edge = edge.duplicate()
+			edge.merge(Content.cfg("blend.foam", {"rim": "#3a3226", "rim_px": 1.5, "rim_mix": 0.3, "out": "#e8f2f0a8", "out_px": 2.0}), true)
 		for col in cols:
 			atlas.blit_rect_mask(tiles[col % 4], masks[col], Rect2i(0, 0, ts, ts), Vector2i(col * ts, y))
+			if not edge.is_empty():
+				_shade_edge(atlas, Vector2i(col * ts, y), fields[col], masks[col], ts, depth, k, edge)
 	var src := TileSetAtlasSource.new()
 	src.texture = ImageTexture.create_from_image(atlas)
 	src.texture_region_size = Vector2i(ts, ts)
 	tileset.add_source(src, SOURCE_ID)
-	for r in blend_rows.size():
+	for r in total:
 		for col in cols:
 			src.create_tile(Vector2i(col, r))
 
@@ -137,15 +175,59 @@ static func _smin(a: float, b: float, k: float) -> float:
 	return minf(a, b) - h * h * k * 0.25
 
 
+## Edge shading on an overlay (config "blend.edge", or a tile's own "edge"): the spilling
+## terrain gets a rim just inside its border ("rim": colour, "rim_px", "rim_mix"; e.g. a road's
+## worn, shaded verge or a grass lip) and the terrain underneath a band just outside it
+## ("out": colour with alpha, "out_px"; a contact shadow, or foam on water). px are world px.
+static func _shade_edge(atlas: Image, o: Vector2i, field: PackedFloat32Array, mask: Image, ts: int, depth: float, k: float, edge: Dictionary) -> void:
+	var rim_px := float(edge.get("rim_px", 0.0)) * k
+	var rim := Color.html(str(edge.get("rim", "#000000")))
+	var rim_mix := float(edge.get("rim_mix", 0.3))
+	var out_px := float(edge.get("out_px", 0.0)) * k
+	var out := Color.html(str(edge.get("out", "#00000000")))
+	for y in ts:
+		for x in ts:
+			var e := field[y * ts + x]
+			var on := mask.get_pixel(x, y).a > 0.0
+			if on and rim_px > 0.0 and e > depth - rim_px:
+				var c := atlas.get_pixel(o.x + x, o.y + y)
+				# Fade the rim in towards the border, stepped (no smooth gradients in pixel art).
+				var t := 1.0 if e > depth - rim_px * 0.5 else 0.55
+				atlas.set_pixel(o.x + x, o.y + y, c.lerp(Color(rim.r, rim.g, rim.b, c.a), rim_mix * t))
+			elif not on and out_px > 0.0 and e < depth + out_px:
+				var a := out.a * (1.0 if e < depth + out_px * 0.5 else 0.5)
+				if (x + y) % 2 == 0 or e < depth + out_px * 0.5:
+					atlas.set_pixel(o.x + x, o.y + y, Color(out.r, out.g, out.b, a))
+
+
 ## Alpha mask (white = overlay) for one canonical neighbour mask and parity (bit0 = odd x,
-## bit1 = odd y). Public so tests and tools can inspect shapes.
+## bit1 = odd y). Public so tests and tools can inspect shapes. `ts` is the pixel size; the
+## shape is the same at any density (depth, wobble and fillet scale with it).
 static func mask_image(m: int, parity: int, ts: int) -> Image:
-	var depth := Content.cfg_f("blend.depth", 5.0)
-	var amp := Content.cfg_f("blend.wobble", 1.6)
-	var fillet := Content.cfg_f("blend.fillet", 5.0)
+	return _mask_from(edge_field(m, parity, ts), ts)
+
+
+static func _mask_from(field: PackedFloat32Array, ts: int) -> Image:
+	var k := float(ts) / Content.cfg_i("world.tile_size", 16)
+	var depth := Content.cfg_f("blend.depth", 5.0) * k
 	var dither := bool(Content.cfg("blend.dither", true))
-	var f := float(ts)
 	var img := Image.create_empty(ts, ts, false, Image.FORMAT_RGBA8)
+	for y in ts:
+		for x in ts:
+			var e := field[y * ts + x]
+			var on := e < depth or (dither and e < depth + k and (x + y) % 2 == 0)
+			img.set_pixel(x, y, Color(1, 1, 1, 1) if on else Color(0, 0, 0, 0))
+	return img
+
+
+## Distance (px) from the overlay's source edges for every pixel; under blend.depth = overlay.
+static func edge_field(m: int, parity: int, ts: int) -> PackedFloat32Array:
+	var k := float(ts) / Content.cfg_i("world.tile_size", 16)
+	var amp := Content.cfg_f("blend.wobble", 1.6) * k
+	var fillet := Content.cfg_f("blend.fillet", 5.0) * k
+	var f := float(ts)
+	var out := PackedFloat32Array()
+	out.resize(ts * ts)
 	var ox := f if parity & 1 else 0.0
 	var oy := f if parity & 2 else 0.0
 	for y in ts:
@@ -163,9 +245,8 @@ static func mask_image(m: int, parity: int, ts: int) -> Image:
 			if m & NE: e = minf(e, Vector2(f - px, py).length())
 			if m & SW: e = minf(e, Vector2(px, f - py).length())
 			if m & SE: e = minf(e, Vector2(f - px, f - py).length())
-			var on := e < depth or (dither and e < depth + 1.0 and (x + y) % 2 == 0)
-			img.set_pixel(x, y, Color(1, 1, 1, 1) if on else Color(0, 0, 0, 0))
-	return img
+			out[y * ts + x] = e
+	return out
 
 
 # --- Placement ---------------------------------------------------------------
@@ -219,5 +300,8 @@ static func chunk_overlays(world: WorldModel, c: Vector2i, max_layers: int = -1)
 						m |= 1 << d
 					if _prio[n] == p:
 						terrain = n
-				out.append_array([x, y, k - start, _shape[m] * 4 + parity, _row[terrain]])
+				var row := _row[terrain]
+				if _foamy[g[i]] == 1 and _foam_row[terrain] >= 0:
+					row = _foam_row[terrain]
+				out.append_array([x, y, k - start, _shape[m] * 4 + parity, row])
 	return out

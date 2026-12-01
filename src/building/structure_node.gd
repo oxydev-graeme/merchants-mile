@@ -9,6 +9,10 @@ var def: Dictionary
 var _sprite: Sprite2D
 var _light: PointLight2D
 var _flame: Polygon2D
+var _crackle: AudioStreamPlayer2D
+var _window: Sprite2D
+var _chimneys: Array[Vector2] = []
+var _puff := 0.0
 var _was_lit := false
 var _t := 0.0
 
@@ -26,6 +30,17 @@ func _ready() -> void:
 	_sprite.texture = Visuals.sprite(str(def.id), def)
 	_sprite.offset = Vector2(0, -_sprite.texture.get_height() / 2.0)
 	add_child(_sprite)
+	var night := Visuals.sprite_or_null(str(def.id) + "_night")
+	if night:  # workshop windows and hearths glow after dark
+		_window = Sprite2D.new()
+		_window.texture = night
+		_window.offset = _sprite.offset
+		var m := CanvasItemMaterial.new()
+		m.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+		_window.material = m
+		_window.modulate.a = 0.0
+		add_child(_window)
+	_chimneys = Visuals.chimneys(str(def.id))
 	if def.get("solid", false):
 		var body := StaticBody2D.new()
 		body.collision_layer = 1
@@ -48,11 +63,25 @@ func _ready() -> void:
 			_flame.color = Color("#ffd24a")
 			add_child(_flame)
 		_was_lit = not GameState.is_lit(tile)
-	set_process(_light != null)
+		if def.has("fuel_good"):
+			_crackle = Sfx.positional_loop("fire_loop")
+			if _crackle:
+				add_child(_crackle)
+	set_process(_light != null or _window != null or not _chimneys.is_empty())
 
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _window:
+		_window.modulate.a = smoothstep(0.3, 0.75, GameClock.darkness()) * (0.92 + 0.08 * sin(_t * 5.0))
+	if not _chimneys.is_empty():
+		_puff -= delta
+		if _puff <= 0.0:
+			_puff = randf_range(0.8, 1.4)
+			for c in _chimneys:
+				FxLayer.smoke(to_global(c), Wind.strength())
+	if _light == null:
+		return
 	var lit := GameState.is_lit(tile)
 	if lit != _was_lit:
 		_was_lit = lit
@@ -61,6 +90,8 @@ func _process(delta: float) -> void:
 		_sprite.modulate = Color.WHITE if lit or out_tex != null else Color(0.45, 0.42, 0.4)
 		if _flame:
 			_flame.visible = lit
+		if _crackle:
+			_crackle.stream_paused = not lit
 	var flicker := 0.85 + 0.1 * sin(_t * 11.0) + 0.05 * sin(_t * 23.0)
 	_light.energy = (0.1 + GameClock.darkness() * 0.7) * flicker if lit else 0.0
 	if _flame and lit:

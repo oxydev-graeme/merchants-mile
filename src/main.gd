@@ -65,6 +65,14 @@ func _ready() -> void:
 	add_child(world_node)
 	world_node.setup(w)
 
+	# Under the y-sorted entities: footfall dust and ripples, water glints, birds on the ground.
+	FxLayer.ground = FxLayer.new()
+	FxLayer.ground.name = "FxGround"
+	add_child(FxLayer.ground)
+	var life_low := Node2D.new()
+	life_low.name = "LifeLow"
+	add_child(life_low)
+
 	entities = Node2D.new()
 	entities.name = "Entities"
 	entities.y_sort_enabled = true
@@ -117,6 +125,27 @@ func _ready() -> void:
 	traders.entities = entities
 	traders.player = player
 	add_child(traders)
+
+	# Over the entities: chips and smoke, leaves, butterflies, birds in flight, cloud shadows, and
+	# fireflies (unshaded, so they glow through the night tint).
+	FxLayer.air = FxLayer.new()
+	FxLayer.air.name = "FxAir"
+	add_child(FxLayer.air)
+	var life := AmbientLife.new()
+	life.player = player
+	life.low = life_low
+	life.high = Node2D.new()
+	life.high.name = "LifeHigh"
+	add_child(life.high)
+	life.clouds = ColorRect.new()
+	life.clouds.name = "CloudShadows"
+	add_child(life.clouds)
+	life.glow = Node2D.new()
+	life.glow.name = "LifeGlow"
+	add_child(life.glow)
+	add_child(life)
+	Events.rock_struck.connect(func(t: Vector2i, broke: bool, material: String):
+		FxLayer.chips(GameState.world.tile_center(t) + Vector2(0, 2), material, broke))
 
 	var glow := GlowLayer.new()
 	glow.player = player

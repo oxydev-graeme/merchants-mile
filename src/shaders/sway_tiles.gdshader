@@ -1,0 +1,31 @@
+shader_type canvas_item;
+// Object-tile layer: grass, flowers, bushes and herbs sway (their top rows shift by whole texels
+// within their own atlas cell); rocks and everything else stay still. `sway_rows` flags which
+// atlas rows sway; `cell` is the atlas cell size in texels (Visuals.art_tile_size()).
+uniform float wind = 0.4;
+uniform float cell = 24.0;
+uniform float sway_rows[96];
+varying vec2 world_pos;
+varying vec4 vcol;
+
+void vertex() {
+	vcol = COLOR;
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
+}
+
+void fragment() {
+	vec2 tex_size = 1.0 / TEXTURE_PIXEL_SIZE;
+	vec2 texel = floor(UV * tex_size);
+	int row = int(texel.y / cell);
+	float local_y = mod(texel.y, cell);
+	vec4 col = texture(TEXTURE, UV);
+	if (row >= 0 && row < 96 && sway_rows[row] > 0.5) {
+		float up = 1.0 - local_y / cell;              // 1 at the top of the cell, 0 at the base
+		float wave = sin(TIME * 2.1 + world_pos.x * 0.21 + world_pos.y * 0.07);
+		float dx = round(wave * wind * 1.6 * up * up);
+		float x0 = floor(texel.x / cell) * cell;
+		float sx = clamp(texel.x - dx, x0, x0 + cell - 1.0);
+		col = texture(TEXTURE, (vec2(sx, texel.y) + 0.5) * TEXTURE_PIXEL_SIZE);
+	}
+	COLOR = col * vcol;
+}

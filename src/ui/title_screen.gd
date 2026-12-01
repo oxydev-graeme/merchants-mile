@@ -168,7 +168,7 @@ func _build_menu() -> void:
 		_first_button = _new_button
 	_add_button(content, "Settings", _open_settings)
 	_add_button(content, "Quit", _quit)
-	_version = UiKit.label("v0.10", UiKit.BODY, UiKit.MUTED)
+	_version = UiKit.label("v0.11", UiKit.BODY, UiKit.MUTED)
 	_version.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_version)
 
@@ -204,6 +204,8 @@ func _update_layers() -> void:
 	var top: int = roundi((view.y - tile_h) * 0.5)
 	var speeds: Dictionary = {"sky": 0.0, "far": 0.8, "mid": 2.3, "lights": 2.3, "near": 4.6}
 	for name: String in ["sky", "far", "mid", "lights", "near"]:
+		if not _rows.has(name):
+			return  # torn down already (a --shot or --new start skips the title)
 		var row: Control = _rows[name]
 		var offset: int = posmod(roundi(_elapsed * float(speeds[name]) * _bg_scale), tile_w)
 		var tiles: Array[Node] = row.get_children()

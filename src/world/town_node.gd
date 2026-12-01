@@ -20,6 +20,9 @@ const SERVICE_REACH := 30.0
 var town: Dictionary
 var _lamps: Array[PointLight2D] = []
 var _villagers: Array[Villager] = []
+var _windows: Array[Sprite2D] = []      ## lit-window overlays (art/hd/sprites/<id>_night.png)
+var _chimneys: Array[Vector3] = []      ## local x, y, next-puff timer
+var _unshaded: CanvasItemMaterial
 
 
 func setup(t: Dictionary, world: WorldModel) -> void:
@@ -46,6 +49,8 @@ func rebuild() -> void:
 		c.queue_free()
 	_lamps.clear()
 	_villagers.clear()
+	_windows.clear()
+	_chimneys.clear()
 	_build()
 
 
@@ -164,7 +169,24 @@ func _add_building(id: String, at: Vector2) -> void:
 	s.texture = tex
 	s.offset = Vector2(0, -tex.get_height() / 2.0)
 	s.position = at
+	# A random roof (or other swappable part) per house, stable for this town and lot.
+	s.material = Visuals.swap_material(id, hash([str(town.id), int(at.x), int(at.y)]))
 	add_child(s)
+	var night := Visuals.sprite_or_null(id + "_night")
+	if night:  # windows that glow after dark, untouched by the night tint
+		if _unshaded == null:
+			_unshaded = CanvasItemMaterial.new()
+			_unshaded.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+		var w := Sprite2D.new()
+		w.texture = night
+		w.offset = s.offset
+		w.material = _unshaded
+		w.modulate.a = 0.0
+		w.set_meta("phase", WorldModel.hash2(int(at.x), int(at.y), 77) * 10.0)
+		s.add_child(w)
+		_windows.append(w)
+	for c in Visuals.chimneys(id):
+		_chimneys.append(Vector3(at.x + c.x, at.y + c.y, randf() * 2.0))
 	if NO_COLLISION.has(id):
 		return
 	var body := StaticBody2D.new()
@@ -181,11 +203,38 @@ func _add_building(id: String, at: Vector2) -> void:
 	add_child(body)
 
 
+## Chimney smoke: a puff every second or so from each chimney, only when on screen.
+func _puff_smoke(delta: float) -> void:
+	if _chimneys.is_empty():
+		return
+	var view := get_viewport().get_canvas_transform().affine_inverse() * get_viewport().get_visible_rect()
+	view = view.grow(40.0)
+	var wind := Wind.strength()
+	for i in _chimneys.size():
+		var c := _chimneys[i]
+		c.z -= delta
+		if c.z <= 0.0:
+			c.z = randf_range(0.7, 1.3)
+			var at := to_global(Vector2(c.x, c.y))
+			if view.has_point(at):
+				FxLayer.smoke(at, wind)
+		_chimneys[i] = c
+
+
 func _process(_delta: float) -> void:
 	var dark := GameClock.darkness()
 	var e := dark * 1.1 * Content.cfg_f("towns.lamp_energy", 0.9)
 	for l in _lamps:
 		l.energy = e
+	# Lit windows fade in at dusk with a faint candle flicker; a few go dark late at night.
+	var h := GameClock.hour_f()
+	var t := Time.get_ticks_msec() / 1000.0
+	for wnd in _windows:
+		var ph := float(wnd.get_meta("phase", 0.0))
+		var late := (h >= 23.0 or h < 5.0) and fposmod(ph * 7.3, 1.0) < 0.45
+		var want := 0.0 if late else smoothstep(0.3, 0.75, dark)
+		wnd.modulate.a = want * (0.92 + 0.08 * sin(t * 5.0 + ph * 3.0))
+	_puff_smoke(_delta)
 	# Most townsfolk go indoors after dark; a couple stay out.
 	for i in _villagers.size():
 		_villagers[i].indoors = dark > 0.6 and i >= 1 + _villagers.size() / 4

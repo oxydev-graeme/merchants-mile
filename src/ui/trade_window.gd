@@ -16,6 +16,7 @@ signal closed
 var town_id := ""
 var _title: Label
 var _sub: Label
+var _standing: Label
 var _status: Label
 var _tabs: TabContainer
 var _grid: GridContainer
@@ -33,18 +34,27 @@ var _stake := 150
 var _guard := false
 var _rumour := ""
 var _rows: Dictionary = {}
+var _hint: Label
+var _hover: Array = []  ## [good, "buy"|"max"|"sell"|"all"] under the mouse or focus, for the quote line
+## Market column widths. Fixed, so nothing moves under the mouse when the numbers change.
+const MARKET_COLS := [["Good", 196], ["Stock", 48], ["Buy", 34], ["", 96], ["Sell", 78], ["", 96], ["You have", 100], ["Best known elsewhere", 172]]
+const HINT := "Hover a button to see what it will do  ·  Shift = 10 at a time  ·  Ctrl+Tab switches tabs  ·  Esc closes"
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	visible = false
-	var m := UiKit.modal(Vector2(900, 560))
+	var m := UiKit.modal(Vector2(980, 560))
 	add_child(m[0])
 	var v: VBoxContainer = m[1]
 	_title = UiKit.label("", 24)
 	v.add_child(_title)
 	_sub = UiKit.label("", 14, UiKit.MUTED)
 	v.add_child(_sub)
+	_standing = UiKit.label("", 14, UiKit.MUTED)
+	_standing.mouse_filter = Control.MOUSE_FILTER_STOP  # for its tooltip
+	_standing.tooltip_text = Standing.explain()
+	v.add_child(_standing)
 	var sh := HBoxContainer.new()
 	sh.add_theme_constant_override("separation", 12)
 	v.add_child(sh)
@@ -61,8 +71,8 @@ func _ready() -> void:
 	v.add_child(_tabs)
 	var market_scroll := _tab("Market")
 	_grid = GridContainer.new()
-	_grid.columns = 7
-	_grid.add_theme_constant_override("h_separation", 14)
+	_grid.columns = MARKET_COLS.size()
+	_grid.add_theme_constant_override("h_separation", 10)
 	_grid.add_theme_constant_override("v_separation", 4)
 	market_scroll.add_child(_grid)
 	_notices = VBoxContainer.new()
@@ -94,9 +104,11 @@ func _ready() -> void:
 	_tab("Smithy").add_child(_smithy)
 	var foot := HBoxContainer.new()
 	v.add_child(foot)
-	var hint := UiKit.label("Buy/Sell trade 1 (Shift 10) · Max buys all you can · All sells while it beats what you paid · Ctrl+Tab switches tabs · Esc closes", 12, UiKit.MUTED)
-	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	foot.add_child(hint)
+	_hint = UiKit.label(HINT, 13, UiKit.MUTED)
+	_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hint.clip_text = true
+	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	foot.add_child(_hint)
 	foot.add_child(UiKit.button("Close", close))
 	Events.inventory_changed.connect(_refresh)
 
@@ -121,8 +133,10 @@ func open(p_town_id: String, p_service: String = "") -> void:
 	GameState.record_prices(town_id)
 	_title.text = GameState.town_name(town_id) + ("  ·  " + TownNode.service_title(service) if service != "" else "")
 	var t: Dictionary = GameState.world.town_by_id[town_id]
-	_sub.text = "%s · %s · %s · You are %s here" % [GameState.town_type_name(town_id), str(Content.get_entry("biomes", str(t.biome)).get("name", "")),
-		Prosperity.summary(town_id), Standing.summary(town_id)]
+	_sub.text = "%s · %s · %s" % [GameState.town_type_name(town_id), str(Content.get_entry("biomes", str(t.biome)).get("name", "")),
+		Prosperity.summary(town_id)]
+	_standing.text = Standing.sentence(town_id) + "  (hover for how it works)"
+	_standing.tooltip_text = Standing.explain()
 	_build_market()
 	_build_notices()
 	_build_stable()
@@ -170,8 +184,9 @@ func _qty() -> int:
 func _build_market() -> void:
 	UiKit.clear(_grid)
 	_rows = {}
-	for h in ["Good", "Stock", "Buy", "Sell", "You have", "Best known elsewhere", ""]:
-		_grid.add_child(UiKit.label(h, 13, UiKit.MUTED))
+	_hover = []
+	for c in MARKET_COLS.size():
+		_grid.add_child(_cell(UiKit.label(MARKET_COLS[c][0], 13, UiKit.MUTED), c))
 	var m: Market = GameState.markets[town_id]
 	var goods: Array = m.goods()
 	for g in goods:
@@ -192,23 +207,67 @@ func _build_market() -> void:
 		elif m.is_consumer(g):
 			tag = "  (wanted)"
 		var wt := float(good.weight)
-		name_box.add_child(UiKit.label("%s  (wt %s)%s" % [good.name, str(int(wt)) if wt == roundf(wt) else str(wt), tag], 14))
-		_grid.add_child(name_box)
+		var name_l := UiKit.label("%s  (wt %s)%s" % [good.name, str(int(wt)) if wt == roundf(wt) else str(wt), tag], 14)
+		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_box.add_child(_cell(name_l, -1))
+		name_box.tooltip_text = name_l.text.strip_edges()
+		_grid.add_child(_cell(name_box, 0))
 		var row := {
 			"stock": UiKit.label("", 14), "buy_l": UiKit.label("", 14), "sell_l": UiKit.label("", 14),
 			"have": UiKit.label("", 14), "best": UiKit.label("", 13, UiKit.MUTED),
 		}
-		for k in ["stock", "buy_l", "sell_l", "have", "best"]:
-			_grid.add_child(row[k])
-		var btns := HBoxContainer.new()
-		row.buy = UiKit.button("Buy", func(): GameState.buy(town_id, g, _qty()))
-		row.buy_max = UiKit.button("Max", func(): GameState.buy(town_id, g, 9999))
-		row.sell = UiKit.button("Sell", func(): GameState.sell(town_id, g, _qty()))
-		row.sell_all = UiKit.button("All", func(): GameState.sell(town_id, g, 9999, true))
-		for b in [row.buy, row.buy_max, row.sell, row.sell_all]:
-			btns.add_child(b)
-		_grid.add_child(btns)
+		row.buy = _trade_button("Buy", g, "buy", func(): GameState.buy(town_id, g, _qty()))
+		row.buy_max = _trade_button("Max", g, "max", func(): GameState.buy(town_id, g, 9999))
+		row.sell = _trade_button("Sell", g, "sell", func(): GameState.sell(town_id, g, _qty()))
+		row.sell_all = _trade_button("All", g, "all", func(): GameState.sell(town_id, g, 9999, true))
+		_grid.add_child(_cell(row.stock, 1))
+		_grid.add_child(_cell(row.buy_l, 2))
+		_grid.add_child(_cell(_pair(row.buy, row.buy_max), 3))
+		_grid.add_child(_cell(row.sell_l, 4))
+		_grid.add_child(_cell(_pair(row.sell, row.sell_all), 5))
+		_grid.add_child(_cell(row.have, 6))
+		_grid.add_child(_cell(row.best, 7))
 		_rows[g] = row
+
+
+## Pin a market cell to its column's width (col -1: just clip). Labels clip with an ellipsis
+## instead of growing, so a longer number never pushes the buttons along.
+func _cell(c: Control, col: int) -> Control:
+	if col >= 0:
+		c.custom_minimum_size.x = MARKET_COLS[col][1]
+	if c is Label:
+		var l: Label = c
+		l.clip_text = true
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	return c
+
+
+func _pair(a: Button, b: Button) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 4)
+	h.add_child(a)
+	h.add_child(b)
+	return h
+
+
+## A market button with a fixed label and width. What it would do shows in the footer line
+## while it's hovered or focused (_show_quote), never on the button itself.
+func _trade_button(text: String, g: String, kind: String, cb: Callable) -> Button:
+	var b := UiKit.button(text, cb)
+	b.custom_minimum_size = Vector2(46, 0)
+	b.clip_text = true
+	var on := func():
+		_hover = [g, kind]
+		_show_quote()
+	var off := func():
+		if _hover == [g, kind]:
+			_hover = []
+			_show_quote()
+	b.mouse_entered.connect(on)
+	b.focus_entered.connect(on)
+	b.mouse_exited.connect(off)
+	b.focus_exited.connect(off)
+	return b
 
 
 func _refresh() -> void:
@@ -250,29 +309,64 @@ func _refresh() -> void:
 			row.best.add_theme_color_override("font_color", GameState.age_color(age))
 		var in_stock := m.available(g) >= 1 or held > 0
 		row.buy.disabled = not in_stock or GameState.gold() + Standing.credit_left(town_id) < bp
-		var qb := GameState.quote_buy(town_id, g, 9999)
-		row.buy_max.disabled = row.buy.disabled or int(qb.n) < 1
-		row.buy_max.text = "Max" if row.buy_max.disabled else "Max %d: %dg" % [int(qb.n), int(qb.total)]
-		row.buy_max.tooltip_text = "Buy as many as you can afford and carry: %d for %d gold (%s each on average). Each one you buy puts the price up." % [int(qb.n), int(qb.total), _avg_text(float(qb.total) / maxi(1, int(qb.n)))]
+		row.buy_max.disabled = row.buy.disabled or int(GameState.quote_buy(town_id, g, 9999).n) < 1
 		row.sell.disabled = have < 1
-		var qs := GameState.quote_sell(town_id, g, 9999, true)
-		row.sell_all.disabled = row.sell.disabled or int(qs.n) < 1
-		if have < 1:
-			row.sell_all.text = "All"
-		elif int(qs.n) < 1:
-			row.sell_all.text = "Below cost"
-		else:
-			row.sell_all.text = "All %d: %dg" % [int(qs.n), int(qs.total)]
-		var tip := "Sell %d for %d gold (%s each on average). Each one you sell brings the price down." % [int(qs.n), int(qs.total), _avg_text(float(qs.total) / maxi(1, int(qs.n)))]
-		if paid > 0.0:
-			tip = "Sells while each one fetches at least the %s you paid. " % _avg_text(paid) + (tip if int(qs.n) > 0 else "Here the first one would fetch less.")
-			if int(qs.n) < have:
-				tip += " Ctrl+Sell sells the lot regardless."
-		row.sell_all.tooltip_text = tip
+		row.sell_all.disabled = row.sell.disabled or int(GameState.quote_sell(town_id, g, 9999, true).n) < 1
+		for k in ["buy", "buy_max", "sell", "sell_all"]:
+			var b: Button = row[k]
+			b.mouse_default_cursor_shape = Control.CURSOR_ARROW if b.disabled else Control.CURSOR_POINTING_HAND
+		row.best.tooltip_text = row.best.text
+		row.have.tooltip_text = row.have.text
+	_show_quote()
 	if visible:
 		_build_notices()
 		_build_stable()
 		_build_workshop()
+
+
+## The footer line: what the hovered market button would do, or the general hint.
+func _show_quote() -> void:
+	if _hint == null:
+		return
+	if _hover.is_empty() or not _rows.has(_hover[0]):
+		_hint.text = HINT
+		_hint.add_theme_color_override("font_color", UiKit.MUTED)
+		return
+	_hint.text = quote_text(_hover[0], _hover[1])
+	_hint.add_theme_color_override("font_color", UiKit.TEXT)
+
+
+## What a market button would do, in a sentence: kind is "buy", "max", "sell" or "all".
+func quote_text(g: String, kind: String) -> String:
+	var m: Market = GameState.markets[town_id]
+	var name := str(Content.get_entry("goods", g).get("name", g))
+	var have := GameState.cargo_qty(g)
+	var paid := GameState.paid_avg(g)
+	match kind:
+		"buy":
+			if m.available(g) < 1 and Standing.reserve_left(town_id, g) < 1:
+				return "%s: none left to buy here." % name
+			return "Buy one %s for %d gold. Hold Shift to buy 10." % [name.to_lower(), m.buy_price(g)]
+		"max":
+			var qb := GameState.quote_buy(town_id, g, 9999)
+			if int(qb.n) < 1:
+				return "%s: you can't afford or carry any more." % name
+			return "Buy as many as you can afford and carry: %d for %d gold (%s each on average; each one you buy puts the price up)." % [int(qb.n), int(qb.total), _avg_text(float(qb.total) / int(qb.n))]
+		"sell":
+			if have < 1:
+				return "You have no %s to sell." % name.to_lower()
+			return "Sell one %s for %d gold. Hold Shift to sell 10." % [name.to_lower(), Perish.price(g, m.sell_price(g))]
+		"all":
+			if have < 1:
+				return "You have no %s to sell." % name.to_lower()
+			var qs := GameState.quote_sell(town_id, g, 9999, true)
+			if int(qs.n) < 1:
+				return "Not selling: the first %s would fetch less than the %s gold you paid. Hold Ctrl and press Sell to sell anyway." % [name.to_lower(), _avg_text(paid)]
+			var t := "Sell %d for %d gold (%s each on average; each one you sell brings the price down)." % [int(qs.n), int(qs.total), _avg_text(float(qs.total) / int(qs.n))]
+			if paid > 0.0 and int(qs.n) < have:
+				t += " Stops there so you don't sell below the %s you paid." % _avg_text(paid)
+			return t
+	return ""
 
 
 ## "11.7" or "12": an average price to one decimal place, dropping a trailing ".0".
@@ -480,7 +574,7 @@ func _build_workshop() -> void:
 		_workshop.add_child(d)
 		var price := Workshops.plot_price(town_id)
 		if not Standing.is_at_least(town_id, Standing.HONOURED):
-			_workshop.add_child(UiKit.label("You are %s here." % Standing.summary(town_id), 14))
+			_workshop.add_child(UiKit.label(Standing.sentence(town_id), 14))
 			return
 		var b := UiKit.button("Buy a plot (%d gold)" % price, func():
 			var why := Workshops.buy_plot(town_id)
@@ -560,7 +654,7 @@ func _build_hire() -> void:
 	if not GameState.traders.is_empty():
 		_hire.add_child(UiKit.label("%d trader%s working for you (see the journal, J)." % [GameState.traders.size(), "" if GameState.traders.size() == 1 else "s"], 14))
 	if why != "":
-		_hire.add_child(UiKit.label(why + " You are %s here." % Standing.summary(town_id), 14))
+		_hire.add_child(UiKit.label(why + " " + Standing.sentence(town_id), 14))
 		return
 	var towns: Array = GameState.world.towns.filter(func(t): return GameState.visited.has(t.id))
 	towns.sort_custom(func(a, b): return GameState.world.town_distance_tiles(town_id, a.id) < GameState.world.town_distance_tiles(town_id, b.id))

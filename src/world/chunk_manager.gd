@@ -9,6 +9,10 @@ extends Node2D
 
 var world: WorldModel
 var layer: TileMapLayer          ## ground
+var decal_layer: TileMapLayer    ## randomised ground details (tiles.json "decals"), bridge rails
+var _sway: ShaderMaterial
+var _decals: Dictionary = {}     ## ground tile index -> [[cumulative chance, decal index], ...]
+var _bridge_rows: Dictionary = {}  ## rail name -> tile index
 var object_layer: TileMapLayer   ## trees, rocks, (later) player-built structures
 var blend_layers: Array[TileMapLayer] = []  ## soft terrain edges (TerrainBlend), lowest first
 var prop_parent: Node2D          ## y-sorted node that PropNodes go into (main's Entities)
@@ -24,16 +28,37 @@ func setup(w: WorldModel) -> void:
 	Events.world_changed.connect(func(t: Vector2i): refresh_chunk(world.chunk_of_tile(t)))
 	Events.tree_felled.connect(_on_tree_felled)
 	var ts := TilePalette.build()
+	# The TileSet is drawn at HD density; scale the layers so a cell is world.tile_size px.
+	var down := Vector2.ONE * float(world.tile_size) / ts.tile_size.x
 	layer = TileMapLayer.new()
 	layer.tile_set = ts
+	layer.scale = down
 	add_child(layer)
 	for i in Content.cfg_i("blend.layers", 3):
 		var bl := TileMapLayer.new()
 		bl.tile_set = ts
+		bl.scale = down
 		add_child(bl)
 		blend_layers.append(bl)
+	# Ground decals (randomised cracks, puddles, leaves...) sit between the blends and the objects.
+	decal_layer = TileMapLayer.new()
+	decal_layer.tile_set = ts
+	decal_layer.scale = down
+	add_child(decal_layer)
 	object_layer = TileMapLayer.new()
 	object_layer.tile_set = ts
+	object_layer.scale = down
+	# Grass, flowers and bushes sway in the wind (tiles.json "sway"); rocks don't.
+	_sway = ShaderMaterial.new()
+	_sway.shader = load("res://src/shaders/sway_tiles.gdshader")
+	var rows := PackedFloat32Array()
+	rows.resize(96)
+	var ids := Content.ids("tiles")
+	for i in mini(ids.size(), 96):
+		rows[i] = 1.0 if bool(Content.get_entry("tiles", ids[i]).get("sway", false)) else 0.0
+	_sway.set_shader_parameter("sway_rows", rows)
+	_sway.set_shader_parameter("cell", float(ts.tile_size.x))
+	object_layer.material = _sway
 	add_child(object_layer)
 
 
@@ -64,6 +89,10 @@ func update_center(pos: Vector2, immediate: bool = false) -> void:
 
 func _process(_delta: float) -> void:
 	_fade_canopies()
+	var wind := Wind.strength()
+	_sway.set_shader_parameter("wind", wind)
+	if PropNode.sway_material:
+		PropNode.sway_material.set_shader_parameter("wind", wind)
 	for i in Content.cfg_i("world.chunks_per_frame", 2):
 		if _queue.is_empty():
 			return
@@ -108,7 +137,7 @@ func _on_tree_felled(t: Vector2i, dir: float) -> void:
 	tex.atlas = src.texture
 	tex.region = src.get_tile_texture_region(coords)
 	var ts := float(world.tile_size)
-	ft.setup(tex, Vector2((t.x + 0.5) * ts, (t.y + 1) * ts - 1.0), dir)
+	ft.setup(HdTexture.wrap(tex, float(src.texture_region_size.x) / world.tile_size), Vector2((t.x + 0.5) * ts, (t.y + 1) * ts - 1.0), dir)
 	prop_parent.add_child(ft)
 
 
@@ -130,6 +159,14 @@ func _load(c: Vector2i) -> void:
 			layer.set_cell(Vector2i(x, y), 0, Vector2i(variant, ground[i]))
 			if objects[i] >= 0:
 				object_layer.set_cell(Vector2i(x, y), 0, Vector2i(variant, objects[i]))
+			else:
+				var rail := _rail_at(x, y, ground[i])
+				if rail >= 0:
+					object_layer.set_cell(Vector2i(x, y), 0, Vector2i(variant, rail))
+				else:
+					var d := _decal_at(x, y, ground[i])
+					if d >= 0:
+						decal_layer.set_cell(Vector2i(x, y), 0, Vector2i(int(WorldModel.hash2(x, y, 313) * TilePalette.VARIANTS), d))
 	var ov := TerrainBlend.chunk_overlays(world, c, blend_layers.size())
 	for j in range(0, ov.size(), 5):
 		blend_layers[ov[j + 2]].set_cell(Vector2i(ov[j], ov[j + 1]), TerrainBlend.SOURCE_ID, Vector2i(ov[j + 3], ov[j + 4]))
@@ -153,9 +190,82 @@ func _unload(c: Vector2i) -> void:
 		for lx in cs:
 			layer.erase_cell(Vector2i(c.x * cs + lx, c.y * cs + ly))
 			object_layer.erase_cell(Vector2i(c.x * cs + lx, c.y * cs + ly))
+			decal_layer.erase_cell(Vector2i(c.x * cs + lx, c.y * cs + ly))
 			for bl in blend_layers:
 				bl.erase_cell(Vector2i(c.x * cs + lx, c.y * cs + ly))
 	_loaded.erase(c)
+
+
+## A random ground detail for this cell (tiles.json "decals" on the ground tile: decal id ->
+## chance), or -1. Seeded by position, so the same world always shows the same cracks. Only where
+## no neighbour's soft edge spills over the cell (so a decal never sits under a blend). Roads also
+## get wheel ruts in runs of a few tiles along their length.
+func _decal_at(x: int, y: int, g: int) -> int:
+	if _decals.is_empty():
+		_init_decals()
+	if not _decals.has(g):
+		return -1
+	var p := TerrainBlend.priority(g)
+	for d in TerrainBlend.DIRS:
+		var n := world.ground_at(x + d.x, y + d.y)
+		if n != g and TerrainBlend.priority(n) > p:
+			return -1
+	if g == _bridge_rows.get("road", -1):
+		var e := world.ground_at(x + 1, y) == g and world.ground_at(x - 1, y) == g
+		var s := world.ground_at(x, y + 1) == g and world.ground_at(x, y - 1) == g
+		if e != s and WorldModel.hash2(x / 4 if e else x, y / 4 if s else y, 881) < Content.cfg_f("world.rut_chance", 0.4):
+			return int(_bridge_rows.ruts_h if e else _bridge_rows.ruts_v)
+	var h := WorldModel.hash2(x, y, 7177)
+	for pair in _decals[g]:
+		if h < float(pair[0]):
+			return int(pair[1])
+	return -1
+
+
+## The rail tile for a bridge deck cell whose side faces water, or -1.
+func _rail_at(x: int, y: int, g: int) -> int:
+	if _decals.is_empty():
+		_init_decals()
+	var r := _bridge_rows
+	var a := ""
+	var b := ""
+	if g == r.bridge:
+		a = "w" if not _deck_or_land(x - 1, y) else ""
+		b = "e" if not _deck_or_land(x + 1, y) else ""
+	elif g == r.bridge_ew:
+		a = "n" if not _deck_or_land(x, y - 1) else ""
+		b = "s" if not _deck_or_land(x, y + 1) else ""
+	else:
+		return -1
+	if a != "" and b != "":
+		return int(r.get("rail_" + ("we" if g == r.bridge else "ns"), -1))
+	if a == "" and b == "":
+		return -1
+	return int(r.get("rail_" + a + b, -1))
+
+
+func _deck_or_land(x: int, y: int) -> bool:
+	return bool(Content.entry_at("tiles", world.ground_at(x, y)).get("walkable", true))
+
+
+func _init_decals() -> void:
+	var ids := Content.ids("tiles")
+	for i in ids.size():
+		var te := Content.get_entry("tiles", ids[i])
+		var m: Dictionary = te.get("decals", {})
+		if m.is_empty():
+			continue
+		var acc := 0.0
+		var list: Array = []
+		for k in m:
+			acc += float(m[k])
+			list.append([acc, Content.index_of("tiles", str(k))])
+		_decals[i] = list
+	_bridge_rows = {"road": Content.index_of("tiles", "road"), "bridge": Content.index_of("tiles", "bridge"),
+		"bridge_ew": Content.index_of("tiles", "bridge_ew"), "ruts_h": Content.index_of("tiles", "decal_ruts_h"),
+		"ruts_v": Content.index_of("tiles", "decal_ruts_v")}
+	for n in ["w", "e", "n", "s", "we", "ns"]:
+		_bridge_rows["rail_" + n] = Content.index_of("tiles", "bridge_rail_" + n)
 
 
 func prop_count() -> int:

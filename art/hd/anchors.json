@@ -1,0 +1,74 @@
+{
+  "house": {
+    "chimneys": [
+      [
+        18,
+        6
+      ]
+    ]
+  },
+  "house_b": {
+    "chimneys": [
+      [
+        16,
+        5
+      ]
+    ]
+  },
+  "house_c": {
+    "chimneys": [
+      [
+        47,
+        6
+      ]
+    ]
+  },
+  "inn": {
+    "chimneys": [
+      [
+        45,
+        4
+      ]
+    ]
+  },
+  "tavern": {
+    "chimneys": [
+      [
+        62,
+        5
+      ]
+    ]
+  },
+  "smithy": {
+    "chimneys": [
+      [
+        18,
+        9
+      ]
+    ]
+  },
+  "forge": {
+    "chimneys": [
+      [
+        15,
+        0
+      ]
+    ]
+  },
+  "brewery": {
+    "chimneys": [
+      [
+        24,
+        12
+      ]
+    ]
+  },
+  "smokehouse": {
+    "chimneys": [
+      [
+        14,
+        3
+      ]
+    ]
+  }
+}

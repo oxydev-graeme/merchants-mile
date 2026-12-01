@@ -67,12 +67,43 @@ static func to_next(town_id: String) -> float:
 	return float(rs[r + 1].points) - points(town_id)
 
 
-## "Trusted (54)" or "Known (22, 28 to Trusted)".
+## "Known (28 more reputation to reach Trusted)" or "Honoured (the highest standing)".
 static func summary(town_id: String) -> String:
 	var nxt := to_next(town_id)
 	if nxt < 0.0:
-		return "%s (%d)" % [rank_name(town_id), int(points(town_id))]
-	return "%s (%d, %d to %s)" % [rank_name(town_id), int(points(town_id)), ceili(nxt), str(ranks()[rank(town_id) + 1].name)]
+		return "%s (the highest standing)" % rank_name(town_id)
+	return "%s (%d more reputation to reach %s)" % [rank_name(town_id), maxi(1, ceili(nxt)), str(ranks()[rank(town_id) + 1].name)]
+
+
+## "Your standing here: Known. 28 more reputation to reach Trusted."
+static func sentence(town_id: String) -> String:
+	var nxt := to_next(town_id)
+	var s := "Your standing here: %s." % rank_name(town_id)
+	if nxt < 0.0:
+		return s + " That's the highest there is."
+	return s + " %d more reputation to reach %s." % [maxi(1, ceili(nxt)), str(ranks()[rank(town_id) + 1].name)]
+
+
+## How reputation is earned and what each rank gives (a tooltip).
+static func explain() -> String:
+	var rs := ranks()
+	var lines: Array[String] = ["You earn reputation in a town by trading there, doing jobs from its notice board and bringing goods it is short of. You lose it by failing jobs and paying debts late."]
+	for i in range(1, rs.size()):
+		var r: Dictionary = rs[i]
+		var gives: Array[String] = []
+		if float(r.get("spread_cut", 0.0)) > 0.0:
+			gives.append("slightly better prices")
+		if int(r.get("credit", 0)) > 0:
+			gives.append("up to %d gold of credit at the market" % int(r.credit))
+		if i == TRUSTED:
+			gives.append("hiring traders")
+		if i == HONOURED:
+			gives.append("a plot for a workshop and no city gate toll")
+		if float(r.get("reward_mult", 1.0)) > 1.0:
+			gives.append("%d%% more for jobs" % roundi((float(r.reward_mult) - 1.0) * 100.0))
+		lines.append("%s (%d reputation): %s." % [str(r.name), int(r.points), ", ".join(gives)])
+	return "
+".join(lines)
 
 
 ## Change standing; announces a new rank. Standing never drops below zero.

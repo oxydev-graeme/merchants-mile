@@ -29,6 +29,7 @@ func setup(walk_points: Array, p_sprite_id: String, seed_value: int) -> void:
 	position = _walk[_rng.randi() % _walk.size()] + Vector2(_rng.randf_range(-10, 10), _rng.randf_range(-6, 6))
 	_anim = SpriteAnimator.new()
 	_anim.setup(p_sprite_id)
+	_anim.material = Visuals.swap_material(p_sprite_id, seed_value)  # random clothes
 	add_child(_anim)
 	_wait = _rng.randf_range(0.0, 3.0)
 

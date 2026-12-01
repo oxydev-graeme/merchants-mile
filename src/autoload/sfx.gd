@@ -1,6 +1,7 @@
 extends Node
 ## Sound effects and ambience. Sounds are found by convention, like art:
 ##   audio/<id>.ogg or audio/<id>.wav   (drop a file in to replace a sound; see docs/AUDIO.md)
+##   audio/<id>_1.ogg, <id>_2.ogg ...    variations: one is picked at random per play
 ## Missing files fall back to a sound synthesised here, so the game is never silent and never
 ## blocked on assets. Listens to Events for game sounds; entities call Sfx.play() for their own
 ## (footsteps, swings). Volumes live in config.json "audio".
@@ -9,17 +10,22 @@ const AUDIO_DIR := "res://audio/"
 const RATE := 22050
 const POOL_SIZE := 12
 ## Sounds that must not stack up: id -> minimum seconds between plays.
-const COOLDOWN := {"alert": 3.0, "hurt": 0.25, "step": 0.08, "coin": 0.06, "chest": 0.08}
+const COOLDOWN := {"alert": 3.0, "hurt": 0.25, "step": 0.08, "coin": 0.06, "chest": 0.08, "wingflap": 0.3}
+const MAX_VARIANTS := 12
 
 var muted := false
 var sfx_volume := 1.0        ## 0..1, from Settings
 var ambience_volume := 1.0   ## 0..1, from Settings
 var _streams: Dictionary = {}   ## id -> AudioStream (loaded or synthesised)
+var _variants: Dictionary = {}  ## id -> Array of AudioStream (files only; empty = none)
+var _last_variant: Dictionary = {}  ## id -> index played last (no immediate repeats)
+var rain_level := 0.0           ## 0..1, set by the weather layer: fades the rain loop
 var _pool: Array[AudioStreamPlayer] = []
 var _next := 0
 var _last_played: Dictionary = {}
 var _amb_day: AudioStreamPlayer
 var _amb_night: AudioStreamPlayer
+var _amb_rain: AudioStreamPlayer
 var _enabled := true
 
 
@@ -39,7 +45,7 @@ func _ready() -> void:
 	Events.contraband_seized.connect(func(_u): play("hurt"))
 	Events.player_damaged.connect(func(_a): play("hurt"))
 	Events.player_died.connect(func(): play("death"))
-	Events.mob_alerted.connect(func(_id): play("alert"))
+	Events.mob_alerted.connect(func(id): play("alert_" + str(id) if has_file("alert_" + str(id)) else "alert", 0.0, 0.08, "alert"))
 	Events.mob_hit.connect(func(_id): play("hit"))
 	Events.rock_struck.connect(func(_t, broke, material):
 		if material == "wood":
@@ -57,6 +63,7 @@ func _ready() -> void:
 	Events.item_picked_up.connect(func(_g, _n): play("pickup", -10.0, 0.12))
 	_amb_day = _ambience_player("ambience_day")
 	_amb_night = _ambience_player("ambience_night")
+	_amb_rain = _ambience_player("ambience_rain") if has_file("ambience_rain") else null
 
 
 func _on_transport_changed(id: String) -> void:
@@ -76,6 +83,8 @@ func _process(_delta: float) -> void:
 	var base := Content.cfg_f("audio.ambience_db", -16.0)
 	_amb_day.volume_db = _fade_db(base, 1.0 - dark)
 	_amb_night.volume_db = _fade_db(base, dark)
+	if _amb_rain:
+		_amb_rain.volume_db = _fade_db(base + Content.cfg_f("audio.rain_db", 4.0), rain_level)
 
 
 func _fade_db(base: float, amount: float) -> float:
@@ -93,19 +102,88 @@ func _ambience_player(id: String) -> AudioStreamPlayer:
 
 
 ## Play a one-shot sound. `pitch_jitter` randomises pitch a little so repeats don't drone.
-func play(id: String, volume_db: float = 0.0, pitch_jitter: float = 0.06) -> void:
+## `group` shares a cooldown between ids (all creature alerts count as "alert").
+func play(id: String, volume_db: float = 0.0, pitch_jitter: float = 0.06, group: String = "") -> void:
 	if not _enabled or muted or sfx_volume <= 0.01:
 		return
+	var key := group if group != "" else id
 	var now := Time.get_ticks_msec() / 1000.0
-	if now - float(_last_played.get(id, -99.0)) < float(COOLDOWN.get(id, 0.0)):
+	if now - float(_last_played.get(key, -99.0)) < float(COOLDOWN.get(key, 0.0)):
 		return
-	_last_played[id] = now
+	_last_played[key] = now
 	var p := _pool[_next]
 	_next = (_next + 1) % _pool.size()
-	p.stream = stream_for(id)
+	p.stream = _pick(id)
 	p.volume_db = Content.cfg_f("audio.sfx_db", -6.0) + volume_db + linear_to_db(sfx_volume)
 	p.pitch_scale = 1.0 + randf_range(-pitch_jitter, pitch_jitter)
 	p.play()
+
+
+## A footstep on a surface (tiles.json "step": grass, dirt, stone, wood, sand, water, leaves):
+## audio/step_<surface>_N if there are files for it, else the generic step.
+func play_step(surface: String, volume_db: float = 0.0) -> void:
+	var id := "step_" + surface
+	play(id if surface != "" and has_file(id) else "step", volume_db, 0.08, "step")
+
+
+## Thunder after a lightning flash: the further the strike, the later and quieter the roll.
+func thunder() -> void:
+	if not _enabled:
+		return
+	var delay := randf_range(0.15, 3.0)
+	get_tree().create_timer(delay).timeout.connect(func(): play("thunder", lerpf(1.0, -9.0, delay / 3.0), 0.08))
+
+
+## A looping positional player for a sound (e.g. a campfire's crackle), or null if there is no
+## file for it (no synth fallback: a placeholder loop would only be noise).
+func positional_loop(id: String, max_distance: float = 140.0) -> AudioStreamPlayer2D:
+	if not _enabled or not has_file(id):
+		return null
+	var s := stream_for(id)
+	if s is AudioStreamOggVorbis:
+		(s as AudioStreamOggVorbis).loop = true
+	elif s is AudioStreamWAV:
+		(s as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+	var p := AudioStreamPlayer2D.new()
+	p.stream = s
+	p.max_distance = max_distance
+	p.attenuation = 1.6
+	p.volume_db = Content.cfg_f("audio.sfx_db", -6.0) + Content.cfg_f("audio.fire_db", -4.0)
+	p.autoplay = true
+	return p
+
+
+## True if audio/<id>.ogg|.wav or variations of it exist.
+func has_file(id: String) -> bool:
+	return not _variant_list(id).is_empty()
+
+
+func _variant_list(id: String) -> Array:
+	if _variants.has(id):
+		return _variants[id]
+	var list: Array = []
+	var base := _load_file(id)
+	if base:
+		list.append(base)
+	for i in range(1, MAX_VARIANTS + 1):
+		var s := _load_file("%s_%d" % [id, i])
+		if s == null:
+			break
+		list.append(s)
+	_variants[id] = list
+	return list
+
+
+## A random variation (never the same one twice running), or the single/synth stream.
+func _pick(id: String) -> AudioStream:
+	var list := _variant_list(id)
+	if list.size() <= 1:
+		return stream_for(id)
+	var i := randi() % list.size()
+	if i == int(_last_variant.get(id, -1)):
+		i = (i + 1) % list.size()
+	_last_variant[id] = i
+	return list[i]
 
 
 func toggle_mute() -> void:
@@ -119,7 +197,8 @@ func toggle_mute() -> void:
 func stream_for(id: String) -> AudioStream:
 	if _streams.has(id):
 		return _streams[id]
-	var s := _load_file(id)
+	var list := _variant_list(id)
+	var s: AudioStream = list[0] if not list.is_empty() else null
 	if s == null:
 		s = synth(id)
 	_streams[id] = s
@@ -129,21 +208,19 @@ func stream_for(id: String) -> AudioStream:
 func _load_file(id: String) -> AudioStream:
 	for ext: String in ["ogg", "wav"]:
 		var path := AUDIO_DIR + id + "." + ext
+		var s: AudioStream = null
 		if ResourceLoader.exists(path):
-			return load(path)
-		if FileAccess.file_exists(path):  # not imported yet (fresh drop, before the editor runs)
-			var s: AudioStream = null
-			if ext == "ogg":
-				s = AudioStreamOggVorbis.load_from_file(path)
-			else:
-				s = AudioStreamWAV.load_from_file(path)
-			if s:
-				if id.begins_with("ambience_"):
-					if s is AudioStreamOggVorbis:
-						(s as AudioStreamOggVorbis).loop = true
-					elif s is AudioStreamWAV:
-						(s as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
-				return s
+			s = load(path)
+		elif FileAccess.file_exists(path):  # not imported yet (fresh drop, before the editor runs)
+			s = AudioStreamOggVorbis.load_from_file(path) if ext == "ogg" else AudioStreamWAV.load_from_file(path)
+		if s:
+			# Loops must loop however the file was loaded: an imported .ogg defaults to playing once.
+			if id.begins_with("ambience_") or id.ends_with("_loop"):
+				if s is AudioStreamOggVorbis:
+					(s as AudioStreamOggVorbis).loop = true
+				elif s is AudioStreamWAV:
+					(s as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+			return s
 	return null
 
 

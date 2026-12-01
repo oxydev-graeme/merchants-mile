@@ -43,8 +43,10 @@
     "wobble": 1.6,
     "fillet": 12,
     "dither": true,
-    "layers": 3
+    "layers": 3,
+    "edge": { "rim": "#1c2a14", "rim_px": 1, "rim_mix": 0.28, "out": "#10180c38", "out_px": 1.5 }
   },
+  "art": { "density": 1.5 },
   "time": {
     "day_length_seconds": 600,
     "start_hour": 8,

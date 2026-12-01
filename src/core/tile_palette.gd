@@ -9,11 +9,14 @@ const VARIANTS := 4
 
 
 static func build() -> TileSet:
-	var ts := Content.cfg_i("world.tile_size", 16)
+	# The TileSet works at HD density (Visuals.art_tile_size(), 24 px); ChunkManager scales its
+	# layers back down to world units, so collision polygons are in atlas px too.
+	var ats := Visuals.art_tile_size()
+	var ts := ats
 	var ids := Content.ids("tiles")
-	var atlas := Image.create_empty(ts * VARIANTS, ts * ids.size(), false, Image.FORMAT_RGBA8)
+	var atlas := Image.create_empty(ats * VARIANTS, ats * ids.size(), false, Image.FORMAT_RGBA8)
 	for row in ids.size():
-		atlas.blit_rect(strip(row), Rect2i(0, 0, ts * VARIANTS, ts), Vector2i(0, row * ts))
+		atlas.blit_rect(strip(row), Rect2i(0, 0, ats * VARIANTS, ats), Vector2i(0, row * ats))
 
 	var tileset := TileSet.new()
 	tileset.tile_size = Vector2i(ts, ts)
@@ -30,8 +33,9 @@ static func build() -> TileSet:
 	# Things standing on the ground (rocks, trees, bushes, cactus: "layer": "object") get a smaller
 	# octagon, so you can slip between two that touch only at a corner, and brush past their
 	# edges. Terrain (water, mountain) keeps the full square.
-	var inset := Content.cfg_f("world.object_collider_inset", 2.0)
-	var cut := Content.cfg_f("world.object_collider_cut", 4.0)
+	var k := float(ats) / Content.cfg_i("world.tile_size", 16)
+	var inset := Content.cfg_f("world.object_collider_inset", 2.0) * k
+	var cut := Content.cfg_f("world.object_collider_cut", 4.0) * k
 	var e := h - inset
 	var octagon := PackedVector2Array([Vector2(-e + cut, -e), Vector2(e - cut, -e), Vector2(e, -e + cut), Vector2(e, e - cut),
 		Vector2(e - cut, e), Vector2(-e + cut, e), Vector2(-e, e - cut), Vector2(-e, -e + cut)])
@@ -48,15 +52,16 @@ static func build() -> TileSet:
 	return tileset
 
 
-## One tile's VARIANTS variants side by side (ts*VARIANTS x ts, RGBA8): its art, or a placeholder.
+## One tile's VARIANTS variants side by side (ts*VARIANTS x ts, RGBA8, ts = the atlas density
+## Visuals.art_tile_size()): its art, or a placeholder.
 static func strip(row: int) -> Image:
-	var ts := Content.cfg_i("world.tile_size", 16)
+	var ts := Visuals.art_tile_size()
 	var id := str(Content.ids("tiles")[row])
 	var out := Image.create_empty(ts * VARIANTS, ts, false, Image.FORMAT_RGBA8)
-	var art := Visuals.tile_image(id)
+	var art := Visuals.tile_image(id, ts)
 	var tile_e := Content.get_entry("tiles", id)
 	if art == null and tile_e.has("art_rotated"):  # e.g. bridge_ew = bridge turned 90 degrees
-		var src := Visuals.tile_image(str(tile_e.art_rotated))
+		var src := Visuals.tile_image(str(tile_e.art_rotated), ts)
 		if src:
 			src.convert(Image.FORMAT_RGBA8)
 			art = Image.create_empty(src.get_width(), src.get_height(), false, Image.FORMAT_RGBA8)
@@ -64,6 +69,11 @@ static func strip(row: int) -> Image:
 				var cell := src.get_region(Rect2i(v * ts, 0, ts, ts))
 				cell.rotate_90(CLOCKWISE)
 				art.blit_rect(cell, Rect2i(0, 0, ts, ts), Vector2i(v * ts, 0))
+	if art == null and tile_e.has("compose"):  # e.g. both bridge rails on a one-tile-wide bridge
+		for part in tile_e.compose:
+			var sub := strip(Content.index_of("tiles", str(part)))
+			out.blend_rect(sub, Rect2i(0, 0, sub.get_width(), sub.get_height()), Vector2i.ZERO)
+		return out
 	if art:
 		art.convert(Image.FORMAT_RGBA8)
 		var variants := maxi(1, art.get_width() / ts)
@@ -71,7 +81,7 @@ static func strip(row: int) -> Image:
 			out.blit_rect(art, Rect2i((v % variants) * ts, 0, ts, ts), Vector2i(v * ts, 0))
 	else:
 		var tile := Content.get_entry("tiles", id)
-		var is_object := str(tile.get("layer", "ground")) == "object"
+		var is_object := str(tile.get("layer", "ground")) != "ground"  # objects, decals: transparent
 		for v in VARIANTS:
 			_paint(out, Vector2i(v * ts, 0), ts, Color.html(str(tile.get("color", "#ff00ff"))), str(tile.get("pattern", "")), row * 13 + v, is_object)
 	return out
@@ -178,6 +188,13 @@ static func _paint(img: Image, o: Vector2i, ts: int, base: Color, pattern: Strin
 				for x in range(2, ts - 2):
 					if absf(x - ts / 2.0) + absf(y - ts / 2.0) < ts * 0.45:
 						img.set_pixel(o.x + x, o.y + y, base.lightened(0.12) if y < ts / 2 else base.darkened(0.1))
+		"rail_w", "rail_e", "rail_n", "rail_s":  # greybox bridge rail along one edge
+			var dark := base.darkened(0.3)
+			match pattern:
+				"rail_w": img.fill_rect(Rect2i(o.x + 1, o.y, 2, ts), dark)
+				"rail_e": img.fill_rect(Rect2i(o.x + ts - 3, o.y, 2, ts), dark)
+				"rail_n": img.fill_rect(Rect2i(o.x, o.y + 1, ts, 2), dark)
+				"rail_s": img.fill_rect(Rect2i(o.x, o.y + ts - 4, ts, 3), dark)
 		"planks":
 			for y in range(0, ts, 4):
 				for x in ts:

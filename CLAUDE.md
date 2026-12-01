@@ -34,6 +34,9 @@ Obsidian vault: `~/Dropbox/Obsidian/infinite-pixel-rpg/`. This repo is the "how"
   and `--zoom=1` (whole-town shots).
 - `godot --headless --path . res://tools/world_preview.tscn -- --seed=N --out=/abs/map.png`
   renders the world map and prints stats (for tuning world gen).
+- `tools/route_sim.sh [--seeds=1,2,3 --days=30 --day-only --no-upgrade --gold=N --log=oracle]`: headless
+  trading bots (oracle, known, loop, random) play the real economy and compare gold per day. Use it to
+  check a tuning or economy change doesn't create a dominant route (see `tools/route_sim.gd`).
 - `godot --path . -s res://tools/font_preview.gd -- --out=/abs/p.png`: renders the UI font at
   several sizes (to check it stays crisp after changing `UiKit.FONT_PATH`).
 - Run the game: `godot --path .` (add `-- --new` to ignore the save).

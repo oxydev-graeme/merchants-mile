@@ -2,9 +2,32 @@
 
 Update this at the end of every session: what changed, what's next, known issues.
 
-## Current version: v0.10 "town life" (2026-11-29)
+## Current version: v0.11 "HD" (2026-12-01)
 
 ### What works
+- **HD graphics and real sound** (session 15, v0.11 in progress): all world art redrawn by Codex
+  at 1.5x density in `art/hd/` (24 px per tile; engine draws it at the same world size via
+  `HdTexture` and 2/3-scaled tile layers, so no gameplay change). Terrain borders get edge shading
+  (`blend.edge`, per-tile `"edge"`): a worn, shaded verge on roads, wet rim and foam line on sand.
+  Sounds replaced with CC0/CC-BY recordings (`audio/CREDITS.md`): random variations per id,
+  footsteps by surface (tiles.json `"step"`), creature-specific alerts, thunder delayed by
+  distance, a rain loop under the weather, positional campfire crackle. Musical cues still synth.
+- **Detail and randomness** (session 15): seeded ground decals (road cracks, puddles, wheel ruts,
+  cracked and mossy cobbles, leaves, toadstools, shells, bones, lily pads...), bridge rails, shoreline
+  foam and water glints, wind sway on trees and grass, chips/dust/ripples/kicked-up leaves, chimney
+  smoke, glowing windows at night, random roofs and clothes, random prop shades, birds that take off,
+  falling leaves, butterflies, fireflies, cloud shadows, distant animal calls, HD rain, new icons,
+  Pack items and ground pickups. See ART_SPEC "Detail and randomness".
+- **Route sim** (`tools/route_sim.sh`, session 14): headless bots play the real economy for N
+  days and compare strategies. First results (3 seeds, 30 days): see "Sim findings" below.
+- **Market buttons stay put** (session 14): every market column has a fixed width and the
+  buttons have fixed labels (Buy, Max next to the buy price; Sell, All next to the sell price).
+  What a button would do ("Buy as many as you can afford and carry: 36 for 722 gold...") shows
+  in the footer line while it's hovered or focused. Smoke-tested: a trade moves nothing.
+- **Plain-English standing**: "Your standing here: Stranger. 15 more reputation to reach Known."
+  on its own line, with a tooltip on how reputation is earned and what each rank gives. Town size
+  reads "a village (0 of 60 prosperity to grow into a town)".
+- **Rain splashes stay on the ground** where they land instead of sliding with the camera.
 - **Town buildings** (v0.10): every service is its own building round the square: market stall,
   notice board, inn, tavern, smithy, trading house (Traders), workshop yard (Workshop), and a stable
   where the town sells animals (else that lot is a house). Walk up and press E: the town window
@@ -194,6 +217,23 @@ Update this at the end of every session: what changed, what's next, known issues
 - **Tests**: 844 unit checks + ~52 smoke checks, all passing (`tools/test.sh`). A test that
   crashes before its first check now counts as a failure.
 
+### Sim findings (2026-12-01, seeds 1-3, 30 days, buys transport when it can)
+| strategy | gold/day, walks at night | gold/day, day travel only |
+|---|---|---|
+| oracle (sees every live price) | 1,216 | 824 |
+| known (only prices it has seen) | 256 | 398 |
+| loop (one fixed 2-town route) | 109 | 150 |
+| random | 6 | 5 |
+- **No money pump.** The oracle's best route is only 7-22% of its profit; deep markets punish
+  hauling the same goods again, so a fixed loop earns 9-18% of the oracle. Reading the market pays.
+- **Information is worth roughly half the profit** (known is 21-48% of oracle): stale prices,
+  rumours and maps matter.
+- **Walking at night earns ~50% more** for the oracle and costs it nothing here, because the sim
+  ignores mobs. Whether night danger costs more than that is the open question for pillar 3.
+- **Gold has nowhere to go.** The oracle has an ox wagon (the top transport) by day 3-5 and ends
+  on 23,000-40,000 gold from 200. Progression in transport ends inside the first hour of play.
+- **Random trading loses or breaks even**: you have to think to earn.
+
 ### Next steps (suggested order)
 0. **Playtest v0.9** (Graeme): walk the wilds and see whether places are too rare or too common
    (config "sites"), pick glowcaps at night (`find glowcap`, `time 23`), take a bounty, sit out
@@ -290,6 +330,12 @@ Update this at the end of every session: what changed, what's next, known issues
 - The exported build won't include unimported PNGs: open the project in the editor once before exporting.
 
 ## Session log
+- **2026-12-01 (session 14)**: `RouteSim` (tools/route_sim.gd, route_sim_main.gd, route_sim.sh,
+  route_sim.tscn) with `test_route_sim`. Market tab: fixed `MARKET_COLS` widths, `_trade_button`,
+  footer quote line (`_show_quote` / `quote_text`), smoke check that buttons don't move through a
+  trade. `Standing.sentence` / `explain`, reworded `Standing.summary` and `Prosperity.summary`.
+  `WeatherLayer` splashes stored in world coordinates. Title screen guards `_update_layers` after
+  teardown (the "sky" script error in every `--shot`).
 - **2026-11-29 (session 13)**: v0.10 from Graeme's second "new features" note: `TownLayout.SERVICE_BUILDINGS`,
   `TownNode.services/service_near`, `TradeWindow.open(town, tab)` + Smithy tab, `Visuals` stand-ins,
   `Errands` + errand quest + `TalkWindow` + chatter.json, `Gear`, `Danger`, regrowth in `GameState._regrow`,

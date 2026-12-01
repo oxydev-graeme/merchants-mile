@@ -7,8 +7,14 @@ extends RefCounted
 ##   art/items/<good_id>.png    inventory sprites (32x32); fall back to the icon at 2x
 ##   art/tiles/<tile_id>.png    64x16 (4 variants) or 16x16 tiles, used by TilePalette
 ## Dropping a file in is enough; see docs/ART_SPEC.md.
+##
+## HD art: a file at art/hd/<same path> wins over art/<path>. HD art is drawn at
+## config "art.density" (1.5: 24 px per 16 px tile) and its textures report their size in world
+## units (HdTexture), so game code, layouts and colliders never see the difference.
+## Icons and Pack items are UI art and stay at their own sizes.
 
 const ART_DIR := "res://art/"
+const HD_DIR := "res://art/hd/"
 
 static var _cache: Dictionary = {}
 
@@ -35,11 +41,31 @@ static func _texture_from(path: String) -> Texture2D:
 	return tex
 
 
+## Art pixels per world pixel for HD art (art/hd/).
+static func density() -> float:
+	return maxf(1.0, Content.cfg_f("art.density", 1.5))
+
+
+## World art (sprites, sheets, props): art/hd/<rel> sized to world units, else art/<rel>, else null.
+static func _art_texture(rel: String) -> Texture2D:
+	var key := "art:" + rel
+	if _cache.has(key):
+		return _cache[key]
+	var tex: Texture2D
+	var img := load_image(HD_DIR + rel)
+	if img:
+		tex = HdTexture.wrap(ImageTexture.create_from_image(img), density())
+	else:
+		tex = _texture_from(ART_DIR + rel)
+	_cache[key] = tex
+	return tex
+
+
 ## Static sprite for an entity id. `fallback` supplies "color" and "size" for the placeholder.
 ## A visuals.json entry with "stand_in" borrows that sprite until its own art exists (new town
 ## buildings look like a house rather than a grey box).
 static func sprite(id: String, fallback: Dictionary = {}) -> Texture2D:
-	var tex := _texture_from(ART_DIR + "sprites/" + id + ".png")
+	var tex := _art_texture("sprites/" + id + ".png")
 	if tex:
 		return tex
 	var entry := fallback if not fallback.is_empty() else Content.get_entry("visuals", id)
@@ -50,17 +76,17 @@ static func sprite(id: String, fallback: Dictionary = {}) -> Texture2D:
 
 ## True if art/sprites/<id>.png exists (so callers can skip greybox extras).
 static func has_sprite(id: String) -> bool:
-	return _texture_from(ART_DIR + "sprites/" + id + ".png") != null
+	return _art_texture("sprites/" + id + ".png") != null
 
 
 ## The sprite's PNG if there is one, else null (no placeholder).
 static func sprite_or_null(id: String) -> Texture2D:
-	return _texture_from(ART_DIR + "sprites/" + id + ".png")
+	return _art_texture("sprites/" + id + ".png")
 
 
 ## Optional walk sheet, or null.
 static func walk_sheet(id: String) -> Texture2D:
-	return _texture_from(ART_DIR + "sprites/" + id + "_walk.png")
+	return _art_texture("sprites/" + id + "_walk.png")
 
 
 static func icon(good_id: String) -> Texture2D:
@@ -76,8 +102,95 @@ static func item(good_id: String) -> Texture2D:
 	return _texture_from(ART_DIR + "items/" + good_id + ".png")
 
 
-static func tile_image(tile_id: String) -> Image:
-	return load_image(ART_DIR + "tiles/" + tile_id + ".png")
+## A tile's art at `art_ts` px per tile (HD art as drawn; older 16 px art scaled up by nearest
+## neighbour so the two can mix while art is being redrawn), or null.
+static func tile_image(tile_id: String, art_ts: int = 0) -> Image:
+	var img := load_image(HD_DIR + "tiles/" + tile_id + ".png")
+	if img:
+		return img
+	img = load_image(ART_DIR + "tiles/" + tile_id + ".png")
+	var ts := Content.cfg_i("world.tile_size", 16)
+	if img and art_ts > 0 and img.get_height() != art_ts:
+		img.convert(Image.FORMAT_RGBA8)
+		img.resize(img.get_width() * art_ts / ts, img.get_height() * art_ts / ts, Image.INTERPOLATE_NEAREST)
+	return img
+
+
+## A dropped good on the ground: art/hd/pickups/<good>.png (18x18 HD, 12 world px), or null.
+static func pickup(good_id: String) -> Texture2D:
+	var key := "pickup:" + good_id
+	if _cache.has(key):
+		return _cache[key]
+	var img := load_image(HD_DIR + "pickups/" + good_id + ".png")
+	var tex: Texture2D = HdTexture.wrap(ImageTexture.create_from_image(img), density()) if img else null
+	_cache[key] = tex
+	return tex
+
+
+static var _json: Dictionary = {}
+
+static func _hd_json(name: String) -> Dictionary:
+	if not _json.has(name):
+		var d: Variant = null
+		var path := HD_DIR + name
+		if FileAccess.file_exists(path):
+			d = JSON.parse_string(FileAccess.get_file_as_string(path))
+		_json[name] = d if d is Dictionary else {}
+	return _json[name]
+
+
+## Where smoke leaves a building, in world px from its bottom-centre anchor (art/hd/anchors.json).
+static func chimneys(id: String) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	var tex := sprite_or_null(id)
+	var e: Dictionary = _hd_json("anchors.json").get(id, {})
+	if tex == null or e.is_empty():
+		return out
+	var d := density()
+	for c in e.get("chimneys", []):
+		out.append(Vector2(float(c[0]) / d - tex.get_width() / 2.0, float(c[1]) / d - tex.get_height()))
+	return out
+
+
+## A random look for a sprite (art/hd/swaps.json: clothes, roofs), or null if it has none.
+## Each swappable part keeps its own colours about a third of the time. `seed_value` makes it
+## stable per instance (the same house keeps its roof).
+static func swap_material(id: String, seed_value: int) -> ShaderMaterial:
+	var parts: Dictionary = _hd_json("swaps.json").get(id.trim_suffix("_walk"), {})
+	if parts.is_empty():
+		return null
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var from: Array[Color] = []
+	var to: Array[Color] = []
+	for part in parts:
+		var e: Dictionary = parts[part]
+		var alts: Array = e.get("to", [])
+		var pick := rng.randi() % (alts.size() + 1)
+		if pick >= alts.size():
+			continue  # keeps its own colours
+		var src: Array = e.get("from", [])
+		var dst: Array = alts[pick]
+		for i in mini(src.size(), 12 - from.size()):
+			from.append(Color.html(str(src[i])))
+			to.append(Color.html(str(dst[mini(i, dst.size() - 1)])))
+	if from.is_empty():
+		return null
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://src/shaders/palette_swap.gdshader")
+	var fa := PackedColorArray(from)
+	var ta := PackedColorArray(to)
+	fa.resize(12)
+	ta.resize(12)
+	m.set_shader_parameter("from_cols", fa)
+	m.set_shader_parameter("to_cols", ta)
+	m.set_shader_parameter("count", from.size())
+	return m
+
+
+## Pixels per tile in the tile atlas (HD density).
+static func art_tile_size() -> int:
+	return roundi(Content.cfg_i("world.tile_size", 16) * density())
 
 
 ## One variant of a big prop (data/props.json). art/sprites/<id>.png is a horizontal strip of
@@ -90,7 +203,7 @@ static func prop(id: String, variant: int) -> Texture2D:
 	var sz: Array = e.get("size", [16, 16])
 	var w := int(sz[0])
 	var h := int(sz[1])
-	var sheet := _texture_from(ART_DIR + "sprites/" + id + ".png")
+	var sheet := _art_texture("sprites/" + id + ".png")
 	var tex: Texture2D
 	if sheet:
 		var n := maxi(1, sheet.get_width() / w)

@@ -61,13 +61,13 @@ static func next_threshold(town_id: String) -> float:
 	return float(th[k])
 
 
-## "a village (prosperity 34 of 60 to grow)".
+## "a village (34 of 60 prosperity to grow into a town)".
 static func summary(town_id: String) -> String:
 	var nxt := next_threshold(town_id)
 	var s := "a %s" % size_name(town_id)
 	if nxt < 0.0:
 		return s + " (as large as it gets)"
-	return s + " (prosperity %d of %d to grow)" % [int(points(town_id)), int(nxt)]
+	return s + " (%d of %d prosperity to grow into a %s)" % [int(points(town_id)), int(nxt), band_name(band(town_id) + 1)]
 
 
 ## Goods sold into a town's market. Only what the town actually uses counts.

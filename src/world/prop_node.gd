@@ -5,6 +5,9 @@ extends Node2D
 ## data); ChunkManager makes and frees these as chunks stream. The base (footprint, or the
 ## smaller "collider" from props.json) is solid on physics layer 1.
 
+## One material shared by every swaying prop; ChunkManager feeds it the wind each frame.
+static var sway_material: ShaderMaterial
+
 var info: Dictionary   ## from WorldModel: prop, anchor, size, variant, nudge
 var entry: Dictionary  ## the props.json entry
 var fades := false     ## canopy turns see-through when the player is behind it
@@ -27,6 +30,17 @@ func setup(p: Dictionary, w: WorldModel) -> void:
 	_height = _sprite.texture.get_height()
 	_half_w = _sprite.texture.get_width() / 2.0
 	_sprite.offset = Vector2(0, -_height / 2.0)
+	if bool(entry.get("sway", false)):
+		if sway_material == null:
+			sway_material = ShaderMaterial.new()
+			sway_material.shader = load("res://src/shaders/sway_prop.gdshader")
+			sway_material.set_shader_parameter("hd", 1.0 / Visuals.density())
+		_sprite.material = sway_material
+	# No two trees quite alike: a slight random shade per prop (seeded by its spot, so it's stable).
+	var j := Content.cfg_f("props_tint_jitter", 0.07)
+	var k := WorldModel.hash2(a.x, a.y, 4242)
+	var warm := WorldModel.hash2(a.x, a.y, 4243) - 0.5
+	_sprite.self_modulate = Color(1.0 - j * k * (0.5 - warm * 0.6), 1.0 - j * k * 0.5, 1.0 - j * k * (0.5 + warm * 0.8))
 	add_child(_sprite)
 
 	var body := StaticBody2D.new()

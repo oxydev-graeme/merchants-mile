@@ -36,9 +36,15 @@ func setup(p_id: int, p_good: String, p_rest: Vector2, from: Vector2, delay: flo
 	_shadow.position = Vector2(0, 1)
 	add_child(_shadow)
 	_sprite = Sprite2D.new()
-	_sprite.texture = Visuals.icon(good)
-	_sprite.scale = Vector2(0.75, 0.75)  # 16x16 icons at 12 px: smaller than the player, still legible
-	_sprite.offset = Vector2(0, -8)
+	var hd := Visuals.pickup(good)
+	if hd:  # HD pickup art: 12 world px, already the right size, with its own tiny shadow
+		_sprite.texture = hd
+		_sprite.offset = Vector2(0, -hd.get_height() / 2.0)
+		_shadow.visible = false
+	else:
+		_sprite.texture = Visuals.icon(good)
+		_sprite.scale = Vector2(0.75, 0.75)  # 16x16 icons at 12 px: smaller than the player, still legible
+		_sprite.offset = Vector2(0, -8)
 	add_child(_sprite)
 	visible = _delay <= 0.0
 

@@ -1,0 +1,3 @@
+Redrew all 27 terrain sheets from scratch at 24 px per tile, with four variants each. The [side-by-side contact sheet](/C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/hd/contact_sheet_run1.png) compares the old and new art at equal display size. Ford uses the legacy engine fallback for its comparison.
+
+All 108 variants passed [verification](/C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/hd/_work/run1/verify.py). I reviewed the terrain in 3×3 repeats and mixed layouts, and checked the objects over their usual ground. Live Godot gameplay remains untested. The redraw and review are documented in the [HD art log](/C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/hd/ART_LOG.md).

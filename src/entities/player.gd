@@ -222,11 +222,26 @@ func _physics_process(delta: float) -> void:
 
 
 func _on_step() -> void:
-	var on_paved := GameState.world.is_paved(GameState.world.tile_of(global_position))
+	var t := GameState.world.tile_of(global_position)
+	var on_paved := GameState.world.is_paved(t)
 	# Paving rings a little brighter than earth.
-	Sfx.play("step", -4.0 if on_paved else -8.0, 0.15)
-	if _sprinting and not on_paved:
-		_dust()
+	var ground := str(Content.ids("tiles")[GameState.world.ground_at(t.x, t.y)])
+	Sfx.play_step(str(Content.get_entry("tiles", ground).get("step", "")), -4.0 if on_paved else -6.0)
+	var surface := str(Content.get_entry("tiles", ground).get("step", ""))
+	match surface:
+		"water":
+			FxLayer.ripple(global_position)
+		"sand":
+			FxLayer.dust(global_position, Color(0.9, 0.82, 0.62, 0.6), 2 if not _sprinting else 4)
+		"dirt":
+			if _sprinting or randf() < 0.35:
+				FxLayer.dust(global_position, Color(0.72, 0.6, 0.45, 0.55), 2 if not _sprinting else 4)
+		"leaves":
+			if randf() < 0.3:
+				FxLayer.leaves(global_position)
+		_:
+			if _sprinting and not on_paved:
+				_dust()
 
 
 ## A couple of pixels of kicked-up dust behind the feet.

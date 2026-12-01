@@ -4,6 +4,24 @@ Sounds work like art: **drop a file in, no code changes.** `Sfx` (src/autoload/s
 `audio/<id>.ogg`, then `audio/<id>.wav`; if neither exists it synthesises a placeholder in code,
 so the game always has sound. Volumes are in `config.json` → `audio`. F8 mutes.
 
+**Real sounds (v0.11):** every id below now has recorded sounds from free CC0 and CC-BY packs
+(Kenney, OpenGameArt). Sources and the CC-BY credits that must ship with a release are in
+`audio/CREDITS.md`.
+
+- **Variations:** `audio/<id>_1.ogg`, `<id>_2.ogg` ... (up to 12): `Sfx.play` picks one at random,
+  never the same one twice running, plus a little pitch jitter.
+- **Footsteps by surface:** each ground tile has a `"step"` in tiles.json (grass, dirt, stone, wood,
+  sand, water, leaves); `Sfx.play_step(surface)` plays `step_<surface>_N`, else the generic `step`.
+- **Creature alerts:** `alert_<mob_id>_N` if present (wolf, night_hound, ghoul, bog_lurker,
+  sand_scorpion), else `alert`. All share the alert cooldown.
+- **Thunder** comes 0.15 to 3 s after the flash, quieter the later it comes (a distant strike).
+- **Rain:** `ambience_rain` loops under the weather, faded by the weather layer's rain amount
+  (config `audio.rain_db`). **Campfires** crackle (`fire_loop`, positional, `audio.fire_db`) while lit.
+- **Distant calls** (`AmbientLife`): every 14-34 s a call fitting where you are and the time:
+  `call_bird`, `call_crow`, `call_owl`, `call_howl`, `call_frog`, `call_gull`, `call_dog` (towns).
+  Birds taking off play `wingflap`. Missing ids are simply skipped (no synth fallback).
+- Musical cues (quest_done, quest_failed, dawn, death) stay synthesised for now.
+
 Hear the placeholders (writes one .wav per id):
 `godot --headless --path . -s res://tools/sound_preview.gd -- --out=/abs/dir`
 

@@ -58,6 +58,7 @@ const TESTS := [
 	"test_town_services",
 	"test_errands",
 	"test_map_zoom",
+	"test_route_sim",
 ]
 
 var _failures := 0
@@ -367,13 +368,13 @@ func test_slip_between_rocks() -> void:
 	check(water.size() == 4, "water keeps a full-tile square")
 	check(rock.size() == 8, "a rock has a smaller octagon")
 	# Two rocks touching at a corner: the gap across the diagonal must fit the player's box.
-	var t := float(Content.cfg_i("world.tile_size", 16))
+	var t := float(ts.tile_size.x)  # polygons are in atlas px (HD density)
 	var n := Vector2(1, 1).normalized()
 	var reach := -INF
 	for p in rock:
 		reach = maxf(reach, p.dot(n))
 	var gap := Vector2(t, t).dot(n) - 2.0 * reach
-	var player_w := (8.0 + 6.0) / sqrt(2.0)  # Player's 8x6 box across the diagonal
+	var player_w := (8.0 + 6.0) / sqrt(2.0) * t / Content.cfg_i("world.tile_size", 16)  # Player's 8x6 box across the diagonal
 	check(gap > player_w + 0.5, "the player fits between rocks touching at a corner (gap %.1f, needs %.1f)" % [gap, player_w])
 
 
@@ -1992,3 +1993,24 @@ func test_map_zoom() -> void:
 	c.zoom_at(0.1, Vector2(100, 100))
 	check(c.zoom == 1.0 and c.pan == Vector2.ZERO, "can't zoom out past the whole map")
 	c.free()
+
+
+## tools/route_sim.gd: the bots run on the real GameState and play by its rules.
+func test_route_sim() -> void:
+	var oracle := RouteSim.new()
+	oracle.seed_value = 4242
+	var r := oracle.run(2)
+	check(int(r.trips) > 0, "the oracle bot travels")
+	check(int(r.worth) > Content.cfg_i("player.start_gold", 200), "the oracle bot makes money in two days")
+	check(GameState.gold() >= 0, "the bot never goes into debt")
+	check(GameState.cargo().is_empty(), "the bot sells up at the end")
+	var a: String = GameState.world.towns[0].id
+	var b := str(TradingHouse.path(a, GameState.world.towns[1].id).get("towns", [a, a])[1])
+	var load := oracle.load_for(a, b, "market")
+	check(not load.is_empty() and int(load.profit) == int(load.sales) - int(load.cost) - int(load.tolls), "a load's profit is sales less cost and tolls")
+	var careful := RouteSim.new()
+	careful.seed_value = 4242
+	careful.day_only = true
+	var d := careful.run(2)
+	check(float(d.night_share) < 0.2, "day-only bot stays off the road at night (%.0f%%)" % (float(d.night_share) * 100.0))
+	check(int(d.inn) >= 1, "day-only bot sleeps at the inn")
