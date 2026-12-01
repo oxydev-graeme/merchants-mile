@@ -9,6 +9,9 @@ extends RefCounted
 ## Night is dangerous: each leg that runs through the dark risks the cargo, less with a guard.
 ## They draw a daily wage (and the guard's) from their stake, or from your purse if it runs dry.
 ## Tuning in config.json "traders".
+## Ships you own (Fleet) are traders too ("kind": "ship"): the same route, trading, wages and
+## position, but their legs are sea lanes and their risks are Fleet.leg_risk's. A stop may say
+## "wh": unload into your warehouse there instead of selling, and load from it before buying.
 ##
 ## A trader is a plain Dictionary (saved as JSON):
 ##   {"id", "name", "route": [{"town", "buy" (good or ""), "max" (price)}], "stop" (index of the
@@ -29,10 +32,14 @@ static func load_traders(list: Array) -> Array:
 	for e in list:
 		if typeof(e) != TYPE_DICTIONARY:
 			continue
+		var ship := str(e.get("kind", "")) == "ship"
 		var ok := true
 		for s in e.get("route", []):
 			ok = ok and GameState.world.town_by_id.has(str(s.get("town", "")))
-		if not ok or e.get("route", []).size() < 2:
+		if ship:
+			ok = ok and Content.has("ships", str(e.get("cls", ""))) and GameState.world.town_by_id.has(str(e.get("from", ""))) \
+				and GameState.world.town_by_id.has(str(e.get("to", "")))
+		if not ok or (not ship and e.get("route", []).size() < 2):
 			continue
 		var tr: Dictionary = e.duplicate(true)
 		for k in ["id", "stop", "stake", "capital", "profit", "losses", "trips"]:
@@ -46,6 +53,15 @@ static func load_traders(list: Array) -> Array:
 		tr.cargo = cg
 		for s in tr.route:
 			s.max = int(s.get("max", 0))
+			s.wh = bool(s.get("wh", false))
+		if ship:
+			tr.hull = float(tr.get("hull", 100.0))
+			for k in ["insured", "recall", "fishing", "guard"]:
+				tr[k] = bool(tr.get(k, false))
+			tr["mend"] = bool(tr.get("mend", true))
+			if tr.route.size() < 2:
+				tr.route = []
+				tr.state = "moored"
 		out.append(tr)
 	return out
 
@@ -103,6 +119,24 @@ static func path(a: String, b: String) -> Dictionary:
 
 static func travel_hours(a: String, b: String) -> float:
 	return float(path(a, b).get("length", 0.0)) / maxf(1.0, Content.cfg_f("traders.speed_tiles_per_hour", 36.0))
+
+
+## The way a trader goes from a to b: by road, or by sea for a ship. {"points", "length"} or {}.
+static func leg_path(tr: Dictionary, a: String, b: String) -> Dictionary:
+	if Fleet.is_ship(tr):
+		return SeaLanes.route(a, b, Fleet.coastal_only(tr))
+	return path(a, b)
+
+
+static func leg_hours(tr: Dictionary, a: String, b: String) -> float:
+	if Fleet.is_ship(tr):
+		return float(leg_path(tr, a, b).get("length", 0.0)) / maxf(1.0, Fleet.speed(tr))
+	return travel_hours(a, b)
+
+
+## Daily cost of a trader (wage and guard) or a ship (crew, mooring, marines).
+static func wage_of(tr: Dictionary) -> int:
+	return Fleet.upkeep(tr) if Fleet.is_ship(tr) else wage(bool(tr.guard))
 
 
 # --- Hiring ---------------------------------------------------------------------
@@ -197,6 +231,8 @@ static func dismiss(tr: Dictionary) -> int:
 static func tick(now: float = GameClock.total_hours) -> void:
 	for tr in GameState.traders.duplicate():
 		for _i in 32:
+			if not GameState.traders.has(tr) or str(tr.state) == "moored":
+				break
 			if str(tr.state) == "rest" and now >= float(tr.depart):
 				_depart(tr)
 			elif str(tr.state) == "road" and now >= float(tr.arrive):
@@ -208,11 +244,13 @@ static func tick(now: float = GameClock.total_hours) -> void:
 ## Each morning: wages. From the stake first, then your purse; with neither, they quit.
 static func on_day() -> void:
 	for tr in GameState.traders.duplicate():
-		var w := wage(bool(tr.guard))
+		var w := wage_of(tr)
 		if int(tr.capital) >= w:
 			tr.capital = int(tr.capital) - w
 		elif GameState.gold() >= w:
 			GameState.add_gold(-w)
+		elif Fleet.is_ship(tr):
+			Fleet.unpaid(tr)
 		else:
 			_note(tr, "Quit: unpaid.")
 			GameState.traders.erase(tr)
@@ -222,24 +260,57 @@ static func on_day() -> void:
 
 static func _depart(tr: Dictionary) -> void:
 	var n: int = tr.route.size()
-	var here := str(tr.route[int(tr.stop)].town)
+	var ship := Fleet.is_ship(tr)
+	if ship and (bool(tr.get("recall", false)) or n < 2):
+		Fleet.moor(tr, str(tr.from))
+		return
+	var here := str(tr.from) if ship else str(tr.route[int(tr.stop)].town)
 	var nxt := (int(tr.stop) + 1) % n
 	var there := str(tr.route[nxt].town)
+	if ship and (Ports.is_closed(here) or Ports.is_closed(there)):
+		tr.depart = float(tr.depart) + 6.0  # the harbour is shut: wait for it to open
+		return
+	if ship and bool(tr.get("insured", false)):
+		var prem := Fleet.premium(tr, float(Fleet.leg_lanes(tr, here, there).danger))
+		if int(tr.capital) >= prem:
+			tr.capital = int(tr.capital) - prem
+		else:
+			GameState.add_gold(-mini(prem, GameState.gold()))
 	tr.from = here
 	tr.to = there
 	tr.stop = nxt
 	tr.state = "road"
-	tr.arrive = float(tr.depart) + travel_hours(here, there)
+	tr.arrive = float(tr.depart) + leg_hours(tr, here, there)
 
 
 static func _arrive(tr: Dictionary) -> void:
 	var town := str(tr.to)
 	tr.trips = int(tr.trips) + 1
-	_risk(tr)
+	if Fleet.is_ship(tr):
+		if not Fleet.leg_risk(tr):
+			return  # she sank
+		for li in Fleet.leg_lanes(tr, str(tr.from), town).lanes:
+			Ports.sea().sailed[int(li)] = true
+		if bool(tr.get("recall", false)):
+			tr.state = "rest"
+			tr.from = town
+			Fleet.moor(tr, town)
+			return
+	else:
+		_risk(tr)
+	if Fleet.is_ship(tr):
+		Fleet.self_mend(tr, town)
+		if bool(tr.get("recall", false)):
+			tr.state = "rest"
+			tr.from = town
+			Fleet.moor(tr, town)
+			return
+		if float(tr.hull) < Content.cfg_f("sea.low_hull", 40.0) and not Ports.has(town, "shipyard"):
+			_note(tr, "Hull at %d%%: she needs a shipyard." % roundi(float(tr.hull)))
 	_trade_at(tr, town)
 	tr.state = "rest"
 	tr.from = town
-	tr.depart = float(tr.arrive) + Content.cfg_f("traders.rest_hours", 2.0)
+	tr.depart = float(tr.arrive) + Content.cfg_f("sea.ship_rest_hours" if Fleet.is_ship(tr) else "traders.rest_hours", 2.0)
 	Events.traders_changed.emit()
 
 
@@ -283,8 +354,63 @@ static func _risk(tr: Dictionary) -> void:
 static func _trade_at(tr: Dictionary, town: String) -> void:
 	var stop: Dictionary = tr.route[int(tr.stop)]
 	var buy := str(stop.get("buy", ""))
+	if buy == CAPTAIN:
+		_captain_trade(tr, town)
+		return
+	var wh := _warehouse_at(tr, town, stop)
+	var stored := 0
+	if wh != "":
+		stored = _unload(tr, town, buy, wh == "bond")
 	var sold := _sell_all(tr, town, buy)
+	var loaded := 0
+	if wh != "" and buy != "":
+		loaded = _load(tr, town, buy, wh == "bond")
 	var bought := _buy(tr, town, buy, int(stop.get("max", 0)))
+	GameState.record_prices(town)
+	var home := int(tr.capital) - int(tr.stake)
+	if home > 0:
+		tr.capital = int(tr.stake)
+		tr.profit = int(tr.profit) + home
+		GameState.add_gold(home)
+		GameState.stats.trader_profit = int(GameState.stats.get("trader_profit", 0)) + home
+	var parts: Array = []
+	if stored > 0:
+		parts.append("left %d in your warehouse" % stored)
+	if loaded > 0:
+		parts.append("loaded %d %s from your warehouse" % [loaded, str(Content.get_entry("goods", buy).get("name", "")).to_lower()])
+	if sold > 0:
+		parts.append("sold for %d" % sold)
+	if bought > 0:
+		parts.append("bought %d %s" % [bought, str(Content.get_entry("goods", buy).get("name", "")).to_lower()])
+	if home > 0:
+		parts.append("sent %d home" % home)
+	_note(tr, "%s: %s." % [GameState.town_name(town), ", ".join(parts) if not parts.is_empty() else "nothing worth doing"])
+
+
+## A ship's stop with "buy": "*" leaves it to the captain: sell everything, then fill the hold
+## with whatever the next port on the route is known to pay well for (your known prices there,
+## which her own calls keep fresh), dearest margin per unit of hold first, reckoning how each
+## unit bought here and sold there moves both prices. Never buys below sea.captain_margin.
+const CAPTAIN := "*"
+
+
+static func _captain_trade(tr: Dictionary, town: String) -> void:
+	var sold := _sell_all(tr, town, "")
+	var nxt := str(tr.route[(int(tr.stop) + 1) % tr.route.size()].town)
+	var cap := Fleet.hold(tr) if Fleet.is_ship(tr) else Content.cfg_f("traders.capacity", 80.0)
+	var plan := captain_load(town, nxt, cap - cargo_weight(tr), int(tr.capital), Fleet.is_ship(tr) and Ports.has(nxt, "customs"))
+	var m: Market = GameState.markets[town]
+	var n := 0
+	for g in plan.buys:
+		for i in int(plan.buys[g]):
+			var p := m.buy_price(g)
+			if int(tr.capital) < p:
+				break
+			m.apply_buy(g, 1)
+			tr.capital = int(tr.capital) - p
+			tr.cargo[g] = int(tr.cargo.get(g, 0)) + 1
+			tr.paid[g] = int(tr.paid.get(g, 0)) + p
+			n += 1
 	GameState.record_prices(town)
 	var home := int(tr.capital) - int(tr.stake)
 	if home > 0:
@@ -295,16 +421,110 @@ static func _trade_at(tr: Dictionary, town: String) -> void:
 	var parts: Array = []
 	if sold > 0:
 		parts.append("sold for %d" % sold)
-	if bought > 0:
-		parts.append("bought %d %s" % [bought, str(Content.get_entry("goods", buy).get("name", "")).to_lower()])
+	if n > 0:
+		parts.append("loaded %d units for %s (expects %d profit)" % [n, GameState.town_name(nxt), int(plan.profit)])
 	if home > 0:
 		parts.append("sent %d home" % home)
-	_note(tr, "%s: %s." % [GameState.town_name(town), ", ".join(parts) if not parts.is_empty() else "nothing worth doing"])
+	_note(tr, "%s: %s." % [GameState.town_name(town), ", ".join(parts) if not parts.is_empty() else "nothing worth carrying to " + GameState.town_name(nxt)])
+
+
+## What a captain would load at `a` for `b`: {"buys": {g: n}, "cost", "profit"} by your known
+## prices at b (nothing if you've never seen b's market). `duty`: b charges import duty.
+static func captain_load(a: String, b: String, room: float, money: int, duty: bool) -> Dictionary:
+	var out := {"buys": {}, "cost": 0, "profit": 0}
+	var kp: Dictionary = GameState.known_prices.get(b, {})
+	if kp.is_empty():
+		return out
+	var ma: Market = GameState.markets[a]
+	var mb: Market = GameState.markets[b]
+	var seen: Dictionary = kp.get("stock", {})
+	var min_margin := Content.cfg_f("sea.captain_margin", 0.12)
+	var duty_rate := Content.cfg_f("sea.duty_rate", 0.1) if duty else 0.0
+	var sa := {}
+	var sb := {}
+	for g in ma.goods():
+		var e := Content.get_entry("goods", g)
+		if not seen.has(g) or not mb.stock.has(g) or e.get("quest_item", false) or Perish.is_perishable(g):
+			continue
+		sa[g] = float(ma.stock[g])
+		sb[g] = float(seen[g])
+	while true:
+		var pick := ""
+		var best := 0.0
+		var pb_pick := 0
+		var ps_pick := 0
+		for g in sa:
+			if float(sa[g]) < 1.0:
+				continue
+			var wt := float(Content.get_entry("goods", g).get("weight", 1.0))
+			var pb := ma.buy_price_at(g, sa[g])
+			if pb > money or wt > room + 0.0001:
+				continue
+			var ps := mb.sell_price_at(g, sb[g]) - ceili(float(Content.get_entry("goods", g).get("base_price", 0)) * duty_rate)
+			if float(ps) < pb * (1.0 + min_margin):
+				continue
+			var score := float(ps - pb) / maxf(wt, 0.1)
+			if score > best:
+				best = score
+				pick = g
+				pb_pick = pb
+				ps_pick = ps
+		if pick == "":
+			break
+		sa[pick] = float(sa[pick]) - 1.0
+		sb[pick] = float(sb[pick]) + 1.0
+		money -= pb_pick
+		room -= float(Content.get_entry("goods", pick).get("weight", 1.0))
+		out.buys[pick] = int(out.buys.get(pick, 0)) + 1
+		out.cost = int(out.cost) + pb_pick
+		out.profit = int(out.profit) + ps_pick - pb_pick
+	return out
+
+
+## Which of your warehouses a stop uses ("bond", "wh" or ""): a stop marked "wh" at a port where
+## you rent one (a ship at a customs port uses the bonded one if you rent it: no duty).
+static func _warehouse_at(tr: Dictionary, town: String, stop: Dictionary) -> String:
+	if not bool(stop.get("wh", false)):
+		return ""
+	if Fleet.is_ship(tr) and Ports.has_warehouse(town, true):
+		return "bond"
+	return "wh" if Ports.has_warehouse(town) else ""
+
+
+## Put the cargo (except the good bought here) into the warehouse. Returns units stored.
+static func _unload(tr: Dictionary, town: String, keep: String, bond: bool) -> int:
+	var n := 0
+	for g in tr.cargo.keys():
+		if g == keep:
+			continue
+		var k := Ports.put(town, g, int(tr.cargo[g]), bond)
+		if k <= 0:
+			continue
+		var have := int(tr.cargo[g])
+		tr.paid[g] = int(tr.paid.get(g, 0)) - roundi(float(tr.paid.get(g, 0)) * k / maxf(1.0, have))
+		tr.cargo[g] = have - k
+		if int(tr.cargo[g]) <= 0:
+			tr.cargo.erase(g)
+			tr.paid.erase(g)
+		n += k
+	return n
+
+
+## Load the stop's good from the warehouse, as much as fits. Returns units loaded.
+static func _load(tr: Dictionary, town: String, g: String, bond: bool) -> int:
+	var wt := maxf(0.01, float(Content.get_entry("goods", g).get("weight", 1.0)))
+	var cap := Fleet.hold(tr) if Fleet.is_ship(tr) else Content.cfg_f("traders.capacity", 80.0)
+	var room := floori((cap - cargo_weight(tr) + 0.0001) / wt)
+	var n := Ports.pull(town, g, mini(room, int(Ports.warehouse_goods(town, bond).get(g, 0))), bond)
+	if n > 0:
+		tr.cargo[g] = int(tr.cargo.get(g, 0)) + n
+	return n
 
 
 static func _sell_all(tr: Dictionary, town: String, keep: String) -> int:
 	var m: Market = GameState.markets[town]
 	var earned := 0
+	var duty := Fleet.is_ship(tr) and Ports.has(town, "customs")
 	for g in tr.cargo.keys():
 		if g == keep or not m.stock.has(g):
 			continue
@@ -312,6 +532,10 @@ static func _sell_all(tr: Dictionary, town: String, keep: String) -> int:
 		for i in n:
 			earned += m.sell_price(g)
 			m.apply_sell(g, 1)
+		if duty:  # landed at a port city: import duty
+			var d := Ports.duty_due({g: n})
+			earned -= d
+			GameState.stats.duty_paid = int(GameState.stats.get("duty_paid", 0)) + d
 		Prosperity.note_supply(town, g, n)
 		tr.cargo.erase(g)
 		tr.paid.erase(g)
@@ -324,7 +548,7 @@ static func _buy(tr: Dictionary, town: String, g: String, max_price: int) -> int
 		return 0
 	var m: Market = GameState.markets[town]
 	var wt := maxf(0.01, float(Content.get_entry("goods", g).get("weight", 1.0)))
-	var room := Content.cfg_f("traders.capacity", 80.0) - cargo_weight(tr)
+	var room := (Fleet.hold(tr) if Fleet.is_ship(tr) else Content.cfg_f("traders.capacity", 80.0)) - cargo_weight(tr)
 	var n := 0
 	while room + 0.0001 >= wt and m.available(g) >= 1:
 		var p := m.buy_price(g)
@@ -349,7 +573,7 @@ static func cargo_weight(tr: Dictionary) -> float:
 static func _note(tr: Dictionary, line: String) -> void:
 	var log_lines: Array = tr.get("log", [])
 	log_lines.append("%s  %s" % [GameClock.time_string(), line])
-	tr.log = log_lines.slice(maxi(0, log_lines.size() - 5))
+	tr.log = log_lines.slice(maxi(0, log_lines.size() - (8 if Fleet.is_ship(tr) else 5)))
 
 
 # --- Reading --------------------------------------------------------------------
@@ -357,6 +581,13 @@ static func _note(tr: Dictionary, line: String) -> void:
 ## Where a trader is now, in world px (resting: on the town square; travelling: along the road).
 static func position(tr: Dictionary, now: float = GameClock.total_hours) -> Vector2:
 	var w := GameState.world
+	if Fleet.is_ship(tr):
+		if str(tr.state) != "road":
+			return Ports.quay_px(str(tr.from))
+		var r := leg_path(tr, str(tr.from), str(tr.to))
+		var span_s := maxf(0.01, float(tr.arrive) - float(tr.depart))
+		var at_s := SeaLanes.along(r.get("points", []), clampf((now - float(tr.depart)) / span_s, 0.0, 1.0) * float(r.get("length", 0.0)))
+		return w.tile_center(Vector2i.ZERO) + at_s * w.tile_size
 	if str(tr.state) == "rest":
 		return w.town_position(str(tr.from)) + Vector2.from_angle(int(tr.id) * 1.7) * w.tile_size * 2.5
 	var p := path(str(tr.from), str(tr.to))
@@ -370,10 +601,14 @@ static func position(tr: Dictionary, now: float = GameClock.total_hours) -> Vect
 
 
 static func route_text(tr: Dictionary) -> String:
+	if tr.route.is_empty():
+		return "no route"
 	return " -> ".join(tr.route.map(func(s): return GameState.town_name(str(s.town)))) + " -> (back)"
 
 
 static func status(tr: Dictionary) -> String:
+	if Fleet.is_ship(tr):
+		return Fleet.status(tr)
 	if str(tr.state) == "rest":
 		return "resting in %s, leaves in %d h" % [GameState.town_name(str(tr.from)), maxi(0, ceili(float(tr.depart) - GameClock.total_hours))]
 	return "on the road to %s, there in %d h" % [GameState.town_name(str(tr.to)), maxi(0, ceili(float(tr.arrive) - GameClock.total_hours))]

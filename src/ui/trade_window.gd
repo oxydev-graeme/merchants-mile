@@ -27,6 +27,10 @@ var _tavern: VBoxContainer
 var _workshop: VBoxContainer
 var _hire: VBoxContainer
 var _smithy: VBoxContainer
+var _harbour: HarbourPanel
+var _shipyard: ShipyardPanel
+var _warehouse: WarehousePanel
+var _customs: WarehousePanel
 var service := ""  ## the building this window was opened at ("" = every tab)
 var _repay: Button
 var _route: Array = []  ## the route being planned on the Traders tab: [{"town", "buy", "max"}]
@@ -102,6 +106,16 @@ func _ready() -> void:
 	_smithy.add_theme_constant_override("separation", 8)
 	_smithy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tab("Smithy").add_child(_smithy)
+	_harbour = HarbourPanel.new()
+	_tab("Harbour").add_child(_harbour)
+	_shipyard = ShipyardPanel.new()
+	_tab("Shipyard").add_child(_shipyard)
+	_warehouse = WarehousePanel.new()
+	_tab("Warehouse").add_child(_warehouse)
+	_customs = WarehousePanel.new()
+	_customs.customs = true
+	_tab("Customs").add_child(_customs)
+	Events.voyage_booked.connect(func(_plan): close())
 	var foot := HBoxContainer.new()
 	v.add_child(foot)
 	_hint = UiKit.label(HINT, 13, UiKit.MUTED)
@@ -122,7 +136,7 @@ func _tab(title: String) -> ScrollContainer:
 
 
 ## Tab names, in order (the --open debug flag picks by these).
-const TABS := ["Market", "Notices", "Stable", "Inn", "Tavern", "Workshop", "Traders", "Smithy"]
+const TABS := ["Market", "Notices", "Stable", "Inn", "Tavern", "Workshop", "Traders", "Smithy", "Harbour", "Shipyard", "Warehouse", "Customs"]
 
 
 ## Open at a building: `p_service` is a tab name from TABS (TownNode.SERVICES maps buildings to
@@ -147,11 +161,20 @@ func open(p_town_id: String, p_service: String = "") -> void:
 	_new_route()
 	_build_hire()
 	_build_smithy()
+	_harbour.show_town(town_id)
+	_shipyard.show_town(town_id)
+	_warehouse.show_town(town_id)
+	_customs.show_town(town_id)
 	_refresh()
 	visible = true
 	get_tree().paused = true
+	var lv := Ports.level(town_id)
+	var need := {"Harbour": "jetty", "Shipyard": "shipyard", "Warehouse": "harbour", "Customs": "customs"}
 	for i in TABS.size():
-		_tabs.set_tab_hidden(i, service != "" and TABS[i] != service)
+		var hide: bool = service != "" and TABS[i] != service
+		if need.has(TABS[i]) and not lv.get(need[TABS[i]], false):
+			hide = true  # a port too small for it (or no harbour at all)
+		_tabs.set_tab_hidden(i, hide)
 	_tabs.current_tab = 0 if service == "" else maxi(0, TABS.find(service))
 	_tabs.tabs_visible = service == ""
 	var first: Button = _rows.values()[0].buy if not _rows.is_empty() else null

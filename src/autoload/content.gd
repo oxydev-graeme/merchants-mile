@@ -7,7 +7,7 @@ extends Node
 ## See docs/ADDING_CONTENT.md.
 
 const DATA_DIR := "res://data/"
-const COLLECTIONS: Array[String] = ["tiles", "biomes", "goods", "town_types", "mobs", "quests", "visuals", "transports", "structures", "market_events", "props", "sites"]
+const COLLECTIONS: Array[String] = ["tiles", "biomes", "goods", "town_types", "mobs", "quests", "visuals", "transports", "structures", "market_events", "props", "sites", "ships"]
 const SINGLES: Array[String] = ["config", "names", "chatter"]
 const REQUIRED_TILES: Array[String] = ["road", "bridge", "town_floor"]
 

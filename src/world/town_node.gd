@@ -10,9 +10,11 @@ const NO_COLLISION := ["bench", "planter"]
 ## Which building offers which part of the town window (TradeWindow.TABS). Walk up to one and
 ## press E. Titles are what the HUD tag and the window header call them.
 const SERVICES := {"market_stall": "Market", "notice_board": "Notices", "inn": "Inn", "tavern": "Tavern",
-	"smithy": "Smithy", "stable": "Stable", "workshop_hall": "Workshop", "trading_house": "Traders"}
+	"smithy": "Smithy", "stable": "Stable", "workshop_hall": "Workshop", "trading_house": "Traders",
+	"harbour_master": "Harbour", "shipyard": "Shipyard", "warehouse": "Warehouse", "customs_house": "Customs"}
 const TITLES := {"Market": "The market", "Notices": "The notice board", "Inn": "The inn", "Tavern": "The tavern",
-	"Smithy": "The smithy", "Stable": "The stable", "Workshop": "Workshop yard", "Traders": "The trading house"}
+	"Smithy": "The smithy", "Stable": "The stable", "Workshop": "Workshop yard", "Traders": "The trading house",
+	"Harbour": "The harbour master", "Shipyard": "The shipyard", "Warehouse": "The harbour warehouse", "Customs": "The customs house"}
 ## px round a building's sprite that counts as at its door. Building bases block whole tiles, so
 ## the first tile you can stand on in front of one can be up to ~27 px below the sprite.
 const SERVICE_REACH := 30.0
@@ -23,6 +25,9 @@ var _villagers: Array[Villager] = []
 var _windows: Array[Sprite2D] = []      ## lit-window overlays (art/hd/sprites/<id>_night.png)
 var _chimneys: Array[Vector3] = []      ## local x, y, next-puff timer
 var _unshaded: CanvasItemMaterial
+var _harbour: Node2D                    ## moored ships, fishing boats and the lighthouse (rebuilt when the fleet moves)
+var _beacon: PointLight2D
+var _boats: Array[Sprite2D] = []
 
 
 func setup(t: Dictionary, world: WorldModel) -> void:
@@ -35,6 +40,8 @@ func setup(t: Dictionary, world: WorldModel) -> void:
 func _ready() -> void:
 	_build()
 	Events.town_changed.connect(_on_town_changed)
+	Events.traders_changed.connect(_build_harbour)
+	Events.fleet_changed.connect(_build_harbour)
 
 
 func _on_town_changed(tid: String) -> void:
@@ -51,10 +58,12 @@ func rebuild() -> void:
 	_villagers.clear()
 	_windows.clear()
 	_chimneys.clear()
+	_harbour = null
 	_build()
 
 
 func _build() -> void:
+	_build_harbour()
 	var layout: Dictionary = town.get("layout", {})
 	for b in layout.get("buildings", []):
 		_add_building(shown_id(town, str(b[0])), b[1])
@@ -81,6 +90,56 @@ func _build() -> void:
 			v.add_to_group("villagers")
 			add_child(v)
 			_villagers.append(v)
+
+
+## What floats by the pier: your ships moored or resting here, a couple of fishing boats, and the
+## lighthouse at the pier's end if you built one (lit after dark).
+func _build_harbour() -> void:
+	var h: Dictionary = town.get("harbour", {})
+	if h.is_empty():
+		return
+	if _harbour != null:
+		_harbour.queue_free()
+	_boats.clear()
+	_beacon = null
+	_harbour = Node2D.new()
+	_harbour.name = "Harbour"
+	_harbour.y_sort_enabled = true
+	add_child(_harbour)
+	var moor: Array = h.get("moor", [])
+	var k := 0
+	if GameState.has_game():
+		for tr in Fleet.ships_in(str(town.id)):
+			if k >= moor.size():
+				break
+			_add_boat(str(Fleet.def_of(tr).get("sprite", "ship_cog")), moor[k])
+			k += 1
+	var decor := 1 if Ports.has(str(town.id), "harbour") else 2
+	for i in decor:
+		if k >= moor.size():
+			break
+		_add_boat("fishing_boat", moor[k])
+		k += 1
+	if GameState.has_game() and Ports.sea().lights.has(str(town.id)):
+		var lh := Sprite2D.new()
+		lh.texture = Visuals.sprite("lighthouse")
+		lh.offset = Vector2(0, -lh.texture.get_height() / 2.0)
+		lh.position = h.light
+		_harbour.add_child(lh)
+		_beacon = Lights.make(Content.cfg_f("towns.lamp_radius", 64.0) * 3.0, Color("#ffe8a0"))
+		_beacon.position = (h.light as Vector2) + Vector2(0, -lh.texture.get_height() + 6.0)
+		_harbour.add_child(_beacon)
+
+
+func _add_boat(id: String, at: Vector2) -> void:
+	var b := Sprite2D.new()
+	b.texture = Visuals.sprite(id)
+	b.offset = Vector2(0, -b.texture.get_height() / 2.0)
+	b.position = at + Vector2(0, b.texture.get_height() * 0.4)
+	b.set_meta("y", b.position.y)
+	b.set_meta("phase", WorldModel.hash2(int(at.x), int(at.y), 31) * TAU)
+	_harbour.add_child(b)
+	_boats.append(b)
 
 
 ## How many townsfolk walk this town's streets (they're numbered 0..n-1; Errands names them).
@@ -235,6 +294,11 @@ func _process(_delta: float) -> void:
 		var want := 0.0 if late else smoothstep(0.3, 0.75, dark)
 		wnd.modulate.a = want * (0.92 + 0.08 * sin(t * 5.0 + ph * 3.0))
 	_puff_smoke(_delta)
+	for b in _boats:  # moored boats ride the swell
+		if is_instance_valid(b):
+			b.position.y = float(b.get_meta("y")) + sin(t * 1.3 + float(b.get_meta("phase"))) * 0.8
+	if _beacon:
+		_beacon.energy = dark * 1.6 * (0.85 + 0.15 * sin(t * 2.0))
 	# Most townsfolk go indoors after dark; a couple stay out.
 	for i in _villagers.size():
 		_villagers[i].indoors = dark > 0.6 and i >= 1 + _villagers.size() / 4

@@ -18,6 +18,8 @@ func _process(delta: float) -> void:
 		return
 	var show := Content.cfg_f("traders.show_within_tiles", 40.0) * GameState.world.tile_size
 	for tr in GameState.traders:
+		if Fleet.is_ship(tr):
+			continue  # ships are drawn moored in their port (TownNode), not walking the roads
 		var id := int(tr.id)
 		var pos := TradingHouse.position(tr)
 		var near := pos.distance_to(player.global_position) < show

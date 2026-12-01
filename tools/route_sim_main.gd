@@ -10,6 +10,10 @@ func _ready() -> void:
 		var kv := a.trim_prefix("--").split("=", true, 1)
 		args[kv[0]] = kv[1] if kv.size() > 1 else "true"
 	var seeds: Array = str(args.get("seeds", "1,2,3")).split(",")
+	if args.has("fleet"):
+		_fleet(seeds, int(args.get("days", "30")))
+		get_tree().quit()
+		return
 	var days := int(args.get("days", "30"))
 	var strategies: Array = str(args.get("strategies", ",".join(RouteSim.STRATEGIES))).split(",")
 	var log_strategy := str(args.get("log", ""))
@@ -38,6 +42,20 @@ func _ready() -> void:
 				print("    ", l)
 	_summary(all, strategies)
 	get_tree().quit()
+
+
+## --fleet: one ship of each class on the best loop and on a lazy one, per seed.
+func _fleet(seeds: Array, days: int) -> void:
+	print("Fleet sim: %d days, seeds %s. Gold home per day net of upkeep, and days to pay her price back." % [days, ",".join(seeds)])
+	for s in seeds:
+		print("\n== seed %s" % s)
+		for cls in Content.ids("ships"):
+			for lazy in [false, true]:
+				var sim := RouteSim.new()
+				sim.seed_value = int(s)
+				var r := sim.fleet_run(str(cls), days, lazy)
+				print("%-8s %-5s %8.1f/d  payback %6s  %s%s" % [cls, "lazy" if lazy else "best", float(r.per_day), ("%.0f d" % float(r.payback)) if float(r.payback) < 9999.0 else "never",
+					r.route, "  SANK" if r.sank else ""])
 
 
 func _summary(all: Array, strategies: Array) -> void:

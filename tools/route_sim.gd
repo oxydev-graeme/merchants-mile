@@ -12,10 +12,14 @@ extends RefCounted
 ##   known   uses only prices it has seen (stale ones too), explores when nothing pays
 ##   loop    picks the best two-town round trip on day 1 and repeats it forever, never rethinking
 ##   random  walks to a random neighbouring town with whatever is cheapest here (the floor)
+##   oracle_sea  the oracle with passage too (does the sea ever beat the road?)
+##   sea     plays like known, but may also book passage (Ports) where a lane beats the road,
+##           paying fare, freight and duty and taking the voyage's chances
+## fleet_run() is separate: it buys one ship and gives her a route, to measure her payback.
 ## If `loop` earns close to `oracle`, one route is as good as thinking: there are no decisions.
 ## Run it with tools/route_sim.sh.
 
-const STRATEGIES := ["oracle", "known", "loop", "random"]
+const STRATEGIES := ["oracle", "known", "loop", "random", "sea", "oracle_sea"]
 
 var strategy := "oracle"
 var seed_value := 1
@@ -41,6 +45,8 @@ var trips := 0
 var empty_trips := 0
 var hours_road := 0.0
 var hours_night := 0.0
+var voyages := 0
+var sea_spent := 0
 var tolls := 0
 var waited := 0.0
 var inn_nights := 0
@@ -85,7 +91,7 @@ func result(days: int) -> Dictionary:
 		"worth": worth, "per_day": float(worth - _gold0) / maxf(1.0, days),
 		"trips": trips, "empty": empty_trips, "road_h": hours_road,
 		"night_share": hours_night / maxf(0.01, hours_road), "tolls": tolls, "waited": waited,
-		"inn": inn_nights,
+		"inn": inn_nights, "voyages": voyages, "sea_spent": sea_spent,
 		"routes": routes.size(), "top_route": top_key,
 		"top_share": float(top) / maxf(1.0, total_pos), "upgrades": upgrades,
 	}
@@ -102,6 +108,12 @@ func _step() -> void:
 			_wait(6.0)
 		return
 	var to: String = plan.to
+	if bool(plan.get("sea", false)):
+		var g0 := GameState.gold()
+		for g in plan.get("buys", {}):
+			GameState.buy(_here, g, int(plan.buys[g]))
+		_voyage(to, g0 - GameState.gold())
+		return
 	if day_only and not _fits_daylight(travel_hours(_here, to)):
 		_sleep()
 		return
@@ -114,9 +126,9 @@ func _step() -> void:
 
 func _choose() -> Dictionary:
 	match strategy:
-		"oracle":
+		"oracle", "oracle_sea":
 			return _best_from_here("market")
-		"known":
+		"known", "sea":
 			return _best_from_here("known")
 		"loop":
 			return _loop_step()
@@ -138,6 +150,10 @@ func _best_from_here(mode: String) -> Dictionary:
 			continue
 		if best.is_empty() or float(load.rate) > float(best.rate):
 			best = load
+		if strategy.ends_with("sea"):
+			var sl := load_for(_here, str(to), mode, [], true)
+			if not sl.is_empty() and int(sl.profit) > 0 and (best.is_empty() or float(sl.rate) > float(best.rate)):
+				best = sl
 	if not best.is_empty():
 		return best
 	if day_only and GameClock.darkness_at(fposmod(GameClock.hour_f() + 2.0, 24.0)) > 0.5:
@@ -212,9 +228,17 @@ func _plan_loop() -> void:
 ## "known": the stock the player last saw there. `allowed` limits the goods ([] = any).
 ## {} if `to` is out of range; else {"to", "buys": {g: qty}, "cost", "sales", "tolls",
 ## "profit", "hours", "rate"}.
-func load_for(from: String, to: String, mode: String, allowed: Array = []) -> Dictionary:
+func load_for(from: String, to: String, mode: String, allowed: Array = [], by_sea: bool = false) -> Dictionary:
 	var hours := travel_hours(from, to)
-	if hours <= 0.0 or hours > max_leg_hours:
+	var fixed := 0
+	var dep := {}
+	if by_sea:
+		dep = _passage(from, to)
+		if dep.is_empty():
+			return {}
+		hours = float(dep.depart) - GameClock.total_hours + float(dep.hours)
+		fixed = int(dep.fare) + (int(dep.animal) if GameState.transport_id() != "" else 0)
+	if hours <= 0.0 or hours > max_leg_hours * (2.0 if by_sea else 1.0):
 		return {}
 	hours += stop_hours
 	var ma: Market = GameState.markets[from]
@@ -223,6 +247,10 @@ func load_for(from: String, to: String, mode: String, allowed: Array = []) -> Di
 	var toll_rate := Content.cfg_f("tolls.bridge_per_weight", 0.1) * bridges_between(from, to)
 	if Tolls.gated(to) and not Standing.is_at_least(to, Standing.HONOURED):
 		toll_rate += Content.cfg_f("tolls.gate_per_weight", 0.15)
+	var duty_rate := 0.0
+	if by_sea:
+		toll_rate = Content.cfg_f("sea.freight_per_weight_per_100", 0.1) * float(GameState.world.lanes[int(dep.lane)].length) / 100.0
+		duty_rate = Content.cfg_f("sea.duty_rate", 0.1) if Ports.has(to, "customs") else 0.0
 	var sa := {}
 	var sb := {}
 	for g in ma.goods():
@@ -251,6 +279,7 @@ func load_for(from: String, to: String, mode: String, allowed: Array = []) -> Di
 			if pb > money or wt > room + 0.0001:
 				continue
 			var ps := floori(mb.sell_price_at(g, sb[g]) * Perish.mult_at(g, hours))
+			ps -= ceili(float(Content.get_entry("goods", g).get("base_price", 0)) * duty_rate)
 			var score := (ps - pb - wt * toll_rate) / maxf(wt, 0.1)
 			if score > pick_score:
 				pick = g
@@ -269,9 +298,43 @@ func load_for(from: String, to: String, mode: String, allowed: Array = []) -> Di
 		sales += pick_sell
 		buys[pick] = int(buys.get(pick, 0)) + 1
 	var toll := 0 if weight < 0.5 else maxi(1, ceili(weight * toll_rate)) if toll_rate > 0.0 else 0
-	var profit := sales - cost - toll
-	return {"to": to, "buys": buys, "cost": cost, "sales": sales, "tolls": toll,
-		"profit": profit, "hours": hours, "rate": float(profit) / hours}
+	var profit := sales - cost - toll - fixed
+	return {"to": to, "buys": buys, "cost": cost, "sales": sales, "tolls": toll + fixed,
+		"profit": profit, "hours": hours, "rate": float(profit) / hours, "sea": by_sea}
+
+
+## The next passage from a to b (a direct lane between two harbours), or {}.
+func _passage(a: String, b: String) -> Dictionary:
+	for dep in Ports.departures(a):
+		if str(dep.to) == b:
+			return dep
+	return {}
+
+
+## Book and sail a passage (paying the pirates off if they come), then arrive as by road.
+func _voyage(to: String, cost: int) -> void:
+	var dep := _passage(_here, to)
+	var g0 := GameState.gold()
+	var plan := Ports.book(_here, dep, {"animal": true, "insure": false, "bond": false})
+	if plan.has("why"):
+		_wait(2.0)
+		return
+	var h0 := GameClock.total_hours
+	Events.player_left_town.emit(_here)
+	GameState.current_town_id = ""
+	var res := Ports.sail(plan, "tribute")
+	var spent := g0 - GameState.gold()
+	sea_spent += spent
+	hours_road += GameClock.total_hours - h0
+	voyages += 1
+	trips += 1
+	_pending = {"key": "%s ~ %s" % [GameState.town_name(_here), GameState.town_name(to)], "cost": cost, "tolls": spent}
+	_recent.push_front(_here)
+	_recent.resize(mini(_recent.size(), 3))
+	_here = str(res.to)
+	if verbose:
+		lines.append("d%d sailed to %s: %s" % [GameClock.day(), GameState.town_name(_here), str(res.text)])
+	_arrive(_here)
 
 
 func _affordable(town: String, g: String) -> int:
@@ -436,6 +499,89 @@ func _neighbours(town: String) -> Array:
 		elif str(r.b) == town:
 			out.append(str(r.a))
 	return out
+
+
+# --- Fleet ----------------------------------------------------------------------------
+
+## Buy one ship of class `cls` at the best shipyard and give her the best two-port loop by live
+## prices (or, with `lazy`, the first route that will do), then let `days` pass. The player
+## does nothing else. {"cls", "route", "per_day" (gold home per day, net of upkeep), "payback"
+## (days to earn her price back), "sank"}.
+func fleet_run(cls: String, days: int, lazy: bool = false) -> Dictionary:
+	GameState.new_game(seed_value)
+	var d := Content.get_entry("ships", cls)
+	var yards: Array = GameState.world.towns.filter(func(t): return Ports.has(str(t.id), "shipyard") and Fleet.can_moor(cls, str(t.id)) and not SeaLanes.neighbours(GameState.world, str(t.id)).is_empty())
+	if yards.is_empty():
+		return {"cls": cls, "route": "no shipyard", "per_day": 0.0, "payback": INF, "sank": false}
+	var best := {}
+	var coastal := bool(d.get("coastal_only", false))
+	var hold := float(d.hold)
+	for y in yards:
+		var home := str(y.id)
+		for t in GameState.world.towns:
+			var other := str(t.id)
+			if other == home or not Ports.has(other, "harbour"):
+				continue
+			var r := SeaLanes.route(home, other, coastal)
+			if r.is_empty():
+				continue
+			var hours := 2.0 * (float(r.length) / float(d.speed) + Content.cfg_f("sea.ship_rest_hours", 3.0))
+			GameState.record_prices(home)
+			GameState.record_prices(other)
+			var ab := TradingHouse.captain_load(home, other, hold, 999999, Ports.has(other, "customs"))
+			var ba := TradingHouse.captain_load(other, home, hold, 999999, Ports.has(home, "customs"))
+			var score := (float(ab.profit) + float(ba.profit)) / hours if not lazy else 1.0
+			if best.is_empty() or score > float(best.score):
+				best = {"home": home, "other": other, "ab": TradingHouse.CAPTAIN, "ba": TradingHouse.CAPTAIN, "score": score}
+			if lazy:
+				break
+		if lazy and not best.is_empty():
+			break
+	if best.is_empty():
+		return {"cls": cls, "route": "nowhere to sail", "per_day": 0.0, "payback": INF, "sank": false}
+	var home := str(best.home)
+	Standing.add(home, 60.0)
+	GameState.player.gold = 999999
+	Fleet.buy(home, cls)
+	var tr: Dictionary = Fleet.ships()[-1]
+	var stake := maxi(Content.cfg_i("sea.ship_min_stake", 200), int(float(d.hold) * 6.0))
+	var top := func(town: String, g: String) -> int:  # what the UI suggests: today's price plus 15%
+		return 0 if g == "" or g == TradingHouse.CAPTAIN else roundi(GameState.markets[town].buy_price(g) * 1.15)
+	var route := [{"town": home, "buy": str(best.ab), "max": top.call(home, str(best.ab)), "wh": false},
+		{"town": str(best.other), "buy": str(best.ba), "max": top.call(str(best.other), str(best.ba)), "wh": false}]
+	if lazy:
+		var m: Market = GameState.markets[home]
+		route[0].buy = m.goods()[0]
+		route[0].max = 999
+		route[1].buy = ""
+	var why := Fleet.set_route(tr, home, route, stake, false)
+	var g0 := GameState.gold()
+	for h in days * 24:  # an hour at a time, so markets recover between calls
+		GameClock.advance(1.0)
+	var alive := GameState.traders.has(tr)
+	var net := GameState.gold() - g0 + (int(tr.capital) - stake if alive else -stake)
+	if alive and verbose:
+		for l in tr.log:
+			lines.append(str(l))
+	var per_day := float(net) / days
+	return {"cls": cls, "route": "%s <> %s (%s / %s)%s" % [GameState.town_name(home), GameState.town_name(str(best.other)), route[0].buy, route[1].buy, " " + why if why != "" else ""],
+		"per_day": per_day, "payback": float(d.price) / per_day if per_day > 0.0 else INF, "sank": not alive}
+
+
+## The good with the best margin from a to b by live prices: [good, margin per unit of hold].
+func _best_good(a: String, b: String) -> Array:
+	var ma: Market = GameState.markets[a]
+	var mb: Market = GameState.markets[b]
+	var best := ""
+	var best_m := 0.0
+	for g in ma.goods():
+		if not mb.stock.has(g) or ma.available(g) < 5:
+			continue
+		var m := float(mb.sell_price(g) - ma.buy_price(g)) / maxf(0.25, float(Content.get_entry("goods", g).get("weight", 1.0)))
+		if m > best_m:
+			best_m = m
+			best = g
+	return [best, best_m]
 
 
 func _nearest(prefer_unvisited: bool) -> String:

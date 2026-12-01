@@ -20,6 +20,7 @@ var plots: Dictionary = {}         ## town_id -> {"id" (workshop structure or ""
 var traders: Array = []            ## hired traders (TradingHouse)
 var sites: Dictionary = {}         ## site id -> {"seen", "looted", "prayed"}: ruins, shrines, wrecks (Sites)
 var explored := PackedByteArray()  ## 1 per chunk the player has seen or bought a map of (Fog)
+var sea: Dictionary = {}           ## charts, sailed lanes, stabled animals, warehouses, lighthouses, havens, wrecks (Ports)
 var player_px := Vector2.INF      ## the player's position this frame (set by main; not saved)
 var _next_ground_id := 1
 
@@ -65,6 +66,8 @@ func new_game(seed_value: int = -1) -> void:
 	Mining.reset()
 	Pedlars.reset()
 	TradingHouse.reset()
+	SeaLanes.reset()
+	sea = {}
 	_build_markets()
 	var start: Dictionary = world.towns[0]
 	player = {
@@ -127,6 +130,8 @@ func _on_day(day: int) -> void:
 	market_events.on_day(day, near)
 	Prosperity.on_day()
 	TradingHouse.on_day()
+	Fleet.on_day()
+	Ports.on_day()
 
 
 ## Hear the news in a town (on entering it, or when something starts while you're there).
@@ -889,6 +894,7 @@ func to_save() -> Dictionary:
 		"traders": traders.duplicate(true),
 		"sites": sites.duplicate(true),
 		"explored": Fog.to_save(),
+		"sea": sea.duplicate(true),
 	}
 
 
@@ -975,6 +981,16 @@ func from_save(d: Dictionary) -> void:
 	for sid in sd:
 		if world.site_by_id.has(str(sid)) and typeof(sd[sid]) == TYPE_DICTIONARY:
 			sites[str(sid)] = sd[sid]
+	SeaLanes.reset()
+	sea = d.get("sea", {}) if typeof(d.get("sea", {})) == TYPE_DICTIONARY else {}
+	var sailed := {}
+	for k in sea.get("sailed", {}):  # JSON keys come back as strings
+		sailed[int(k)] = true
+	sea["sailed"] = sailed
+	sea["claims"] = int(sea.get("claims", 0))
+	for e in sea.get("wrecks", []):
+		if typeof(e) == TYPE_DICTIONARY:
+			Ports.register_wreck(e)
 	traders = TradingHouse.load_traders(d.get("traders", []))
 	quests = QuestSystem.new()
 	quests.from_save(d.get("quests", {}))

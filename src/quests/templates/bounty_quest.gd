@@ -11,6 +11,9 @@ func generate(ctx: Dictionary) -> Dictionary:
 	var w: WorldModel = ctx.world
 	var rng: RandomNumberGenerator = ctx.rng
 	var town: Dictionary = ctx.town
+	var pirates := _pirates(w, town, rng)
+	if not pirates.is_empty():
+		return pirates
 	var roads: Array = w.roads.filter(func(r): return r.a == town.id or r.b == town.id)
 	if roads.is_empty():
 		return {}
@@ -45,6 +48,33 @@ func generate(ctx: Dictionary) -> Dictionary:
 	}
 
 
+## At a port city near an uncleared pirate haven: sometimes a bounty on the pirates themselves.
+## Their lair is the cove; clearing it makes the sea lanes round it safe for a while (Ports).
+func _pirates(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	if not GameState.has_game() or not Ports.has(str(town.id), "customs") or rng.randf() > float(param("pirate_chance", 0.5)):
+		return {}
+	var reach := Content.cfg_f("sea.haven_radius_tiles", 260.0) * 3.0
+	for s in Ports.havens():
+		if Vector2(s.tile).distance_to(Vector2(town.tile)) > reach:
+			continue
+		var need := rng.randi_range(int(param("min_kills", 3)) + 1, int(param("max_kills", 5)) + 1)
+		var days := rng.randi_range(int(param("min_days", 3)) + 2, int(param("max_days", 5)) + 3)
+		var near := w.nearest_town(w.tile_center(s.tile))
+		return {
+			"title": "Bounty: the pirates of %s" % str(near.get("town", {}).get("name", "the coast")),
+			"reward_gold": int(round(float(param("base_reward", 30)) * 3.0 + need * float(param("reward_per_kill", 14)) * 2.0)),
+			"duration_hours": days * 24,
+			"data": {"mob": "pirate", "need": need, "killed": 0, "lair": [s.tile.x, s.tile.y], "road_to": str(near.get("town", {}).get("id", town.id)), "cove": str(s.id)},
+		}
+	return {}
+
+
+func complete(q: Dictionary) -> void:
+	if q.get("data", {}).has("cove"):
+		Ports.clear_haven(str(q.data.cove))
+		Events.message.emit("With the cove cleared, the lanes round it will be safe for %d days." % Content.cfg_i("sea.bounty_safe_days", 10))
+
+
 ## A creature that lives where the lair is, preferring ones about by day.
 func _pick_mob(biome: String, rng: RandomNumberGenerator) -> String:
 	var day: Array = []
@@ -77,6 +107,9 @@ func can_complete(q: Dictionary, town_id: String) -> bool:
 
 func describe(q: Dictionary) -> String:
 	var mdef := Content.get_entry("mobs", str(q.data.mob))
+	if q.data.has("cove"):
+		return "Pirates working out of a cove near %s are taking ships on the lanes. Kill %d of them at the cove (marked on the map) and come back to %s%s. Clear it and the lanes round it stay safe for a while." % [
+			GameState.town_name(str(q.data.road_to)), int(q.data.need), GameState.town_name(str(q.town_id)), " (%d done)" % int(q.data.killed) if str(q.get("state", "")) == "active" else ""]
 	var when := " They come out after dark." if str(mdef.get("active", "always")) == "night" else ""
 	var done := " (%d done)" % int(q.data.killed) if str(q.get("state", "")) == "active" else ""
 	return "%s are harrying the road from %s to %s. Kill %d near their lair (marked on the map) and come back to %s%s.%s" % [

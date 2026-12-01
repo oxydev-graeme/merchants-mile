@@ -21,6 +21,10 @@ src/
                  map_renderer, day_night, vignette, town_node
   economy/       market.gd (per-town supply/demand pricing), market_events.gd (shortages, gluts, news)
   entities/      player, mob, mob_spawner, sprite_animator, pack_follower, pathfinder, click_marker
+  sea/           sea_gen (world-gen stage: islands, harbour towns, harbours, lanes, coves),
+                 harbour (the quay, pier and harbour buildings), sea_lanes (lanes, routes by sea),
+                 ports (runtime: levels, passage, voyages, customs, warehouses, insurance,
+                 lighthouses, havens, wrecks), fleet (ships you own; they run through TradingHouse)
   building/      structure_node (view), structure_layer (syncs nodes), build_mode (placement)
   quests/        quest_system, quest_template (base class), templates/*.gd
   ui/            hud, trade_window, map_window, journal_window, build_window, storage_window,
@@ -343,3 +347,22 @@ project in the editor once so PNGs are imported.
 | World features (ruins, dungeons) | a new stage in `WorldGen.generate` + overrides/objects |
 | Market events (shortages, festivals) | data only (`market_events.json`); a new kind of effect = `MarketEvents.apply_modifiers` + `Market.add_modifier` |
 | Controller support | `Controls.BINDINGS` (add joypad events) |
+
+## The sea (v0.12)
+- **World gen**: `SeaGen.add` runs after `Sites.place`, from its own RNG. Islands are
+  `WorldModel.isles` entries that `elevation()` blends in, so they're as pure as the rest of the
+  terrain. Town harbours are `town.harbour` (planned once, cached) plus buildings appended to
+  `town.layout.buildings`; `WorldGen.relayout_town` re-lays them after growth. Lanes live in
+  `WorldModel.lanes` / `lanes_of` and are never saved.
+- **What a port has** is `Harbour.level_for(town, band)`: flags jetty / harbour / shipyard /
+  customs. `Ports.has(town_id, "customs")` reads it at the town's current band. The town window
+  hides the Harbour, Shipyard, Warehouse and Customs tabs a port doesn't have.
+- **Passage** is `Ports.book` -> `Events.voyage_booked` -> `VoyageWindow` (the card) ->
+  `Ports.sail` (advances the clock, applies the card, customs) -> `Events.player_sailed` ->
+  `main._on_sailed` (teleport to `Ports.quay_px`).
+- **Ships** are `GameState.traders` entries with `"kind": "ship"`. `TradingHouse` asks `Fleet`
+  for anything that differs (leg by sea, hold, upkeep, `leg_risk`, `self_mend`). State
+  "moored" = in port with no route. A sinking calls `Ports.add_wreck`, which adds a runtime
+  shipwreck site (`GameState.sea.wrecks`, re-registered on load, `Events.site_added`).
+- **State**: `GameState.sea` (charts, sailed lanes, stabled animals, warehouses, bond, lights,
+  cleared havens, claims, wrecks). Save v11.

@@ -289,6 +289,34 @@ Graeme's second "new features" list.
 - **Trees and rocks regrow** slowly and out of sight: a finite world with permanent felling would
   strip the land round the towns you use most.
 
+## 2026-12-01 (session 17): the sea (by Claude, from the vault plan "Ports and Shipping")
+Graeme took every recommendation in the plan: islands yes, voyages as a fast-forward, ships can
+be lost (rarely, insured, wreck left as salvage), no ship combat, the animal sails or waits in the
+stable, Trusted to buy a ship, harbour towns as well as grown ports. Decided while building:
+- **The sea comes last in world gen, from its own RNG**, after `Sites.place`, so old worlds keep
+  their towns, roads and site ids. Islands are smooth swells raised out of open sea (the continent
+  fills most of the map and natural islands are rare and tiny); harbour towns are extra towns, not
+  re-typed ones, so no existing town changes type.
+- **Harbour towns go where islands need them.** One on the mainland coast nearest each island
+  with no day-one passage port within 40 chunks; without this every island got a lane to the one
+  harbour town, up to 6,000 tiles away.
+- **Lanes are capped** (2,600 tiles, half again to an island): a lane round half the continent is
+  what the road is for.
+- **A ship is a hired trader** (`traders` with `"kind": "ship"`), as the plan said: one system,
+  one save list, one journal.
+- **Captain's choice orders.** Market depth means one good per stop fills ~20-60 units before the
+  price runs 15% up, so a cog's 700-unit hold was mostly empty and every ship lost money. The
+  captain fills the hold across all goods by your known prices at the next port. Caravans keep
+  one good per stop.
+- **Ships mend themselves at shipyards** (below 70% hull) from their purse, then yours, and moor
+  rather than sail on a failing hull with no money. Hull wear is per 100 tiles, not per leg.
+- **Prices from the sim**, not the plan's placeholders: smack 800, coaster 1,200, cog 3,800,
+  carrack 7,000; crews cut to match what two ports can actually trade.
+- **Reputation at sea: no.** Ship arrivals feed a town's prosperity (as caravans do), not your
+  standing (`sea.fleet_standing` false), so standing still means showing up yourself.
+- **Section 8 extras**: fishing (a moored smack), ship names and a captain's log built; charters
+  and shares in a voyage not built.
+
 ## 2026-11-29 (session 13): click to use, forgiving roads (by Claude)
 - **Click to use, alongside E.** In a crowd E picks whoever is nearest, so a click on a
   townsperson or a service building walks up and opens that one. Same walk-up-then-act pattern

@@ -229,6 +229,10 @@ func _rail_at(x: int, y: int, g: int) -> int:
 	var r := _bridge_rows
 	var a := ""
 	var b := ""
+	if g == r.get("pier", -2) or g == r.get("pier_end", -2):  # a pier is railed like a bridge
+		g = r.bridge
+	elif g == r.get("pier_ew", -2):
+		g = r.bridge_ew
 	if g == r.bridge:
 		a = "w" if not _deck_or_land(x - 1, y) else ""
 		b = "e" if not _deck_or_land(x + 1, y) else ""
@@ -263,7 +267,8 @@ func _init_decals() -> void:
 		_decals[i] = list
 	_bridge_rows = {"road": Content.index_of("tiles", "road"), "bridge": Content.index_of("tiles", "bridge"),
 		"bridge_ew": Content.index_of("tiles", "bridge_ew"), "ruts_h": Content.index_of("tiles", "decal_ruts_h"),
-		"ruts_v": Content.index_of("tiles", "decal_ruts_v")}
+		"ruts_v": Content.index_of("tiles", "decal_ruts_v"), "pier": Content.index_of("tiles", "pier"),
+		"pier_ew": Content.index_of("tiles", "pier_ew"), "pier_end": Content.index_of("tiles", "pier_end")}
 	for n in ["w", "e", "n", "s", "we", "ns"]:
 		_bridge_rows["rail_" + n] = Content.index_of("tiles", "bridge_rail_" + n)
 

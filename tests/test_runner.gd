@@ -60,6 +60,7 @@ const TESTS := [
 	"test_errands",
 	"test_map_zoom",
 	"test_route_sim",
+	"test_sea",
 ]
 
 var _failures := 0
@@ -115,8 +116,9 @@ func test_world_connected() -> void:
 		parent[find.call(r.a)] = find.call(r.b)
 	var roots := {}
 	for t in w.towns:
-		roots[find.call(t.id)] = true
-	check(roots.size() == 1, "all towns connected by roads (%d groups)" % roots.size())
+		if not t.get("island", false):  # islands are reached by sea (SeaLanes)
+			roots[find.call(t.id)] = true
+	check(roots.size() == 1, "all mainland towns connected by roads (%d groups)" % roots.size())
 
 
 func test_town_tiles_walkable() -> void:
@@ -2048,3 +2050,84 @@ func test_route_sim() -> void:
 	var d := careful.run(2)
 	check(float(d.night_share) < 0.2, "day-only bot stays off the road at night (%.0f%%)" % (float(d.night_share) * 100.0))
 	check(int(d.inn) >= 1, "day-only bot sleeps at the inn")
+
+
+func test_sea() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var isles := w.towns.filter(func(t): return t.get("island", false))
+	check(isles.size() >= 3, "the sea has islands (%d)" % isles.size())
+	check(not w.lanes.is_empty(), "there are sea lanes (%d)" % w.lanes.size())
+	for t in isles:
+		var served := false
+		for nb in SeaLanes.neighbours(w, str(t.id)):
+			var o: Dictionary = w.town_by_id[str(nb.to)]
+			served = served or (not o.get("island", false) and Ports.has(str(o.id), "harbour"))
+		check(served, "%s has passage to the mainland from day one" % t.name)
+		check(Ports.has(str(t.id), "harbour"), "%s has a harbour" % t.name)
+	check(w.towns.filter(func(t): return str(t.id).begins_with("harb_")).size() >= 1, "there's at least one harbour town")
+	# Same seed, same sea.
+	var w2 := WorldGen.generate(4242)
+	check(w2.lanes.size() == w.lanes.size() and w2.towns.size() == w.towns.size(), "the sea is a pure function of the seed")
+	# Harbour levels follow size.
+	var fp: Array = w.towns.filter(func(t): return str(t.type) == "fishing_port" and not (t.get("harbour", {}) as Dictionary).is_empty())
+	if not fp.is_empty():
+		var tid := str(fp[0].id)
+		check(Ports.has(tid, "jetty") and not Ports.has(tid, "harbour"), "a fishing port starts with only a jetty")
+		Prosperity.set_band(tid, 3)
+		check(Ports.has(tid, "harbour") and Ports.has(tid, "customs"), "grown to a city, it's a port city")
+	# Passage: a departure from a harbour to an island.
+	var isle: Dictionary = isles[0]
+	var from := ""
+	for nb in SeaLanes.neighbours(w, str(isle.id)):
+		if Ports.has(str(nb.to), "harbour"):
+			from = str(nb.to)
+	var deps := Ports.departures(from)
+	check(not deps.is_empty(), "the harbour master has sailings")
+	var dep: Dictionary = deps.filter(func(d): return str(d.to) == str(isle.id))[0]
+	check(float(dep.depart) > GameClock.total_hours and int(dep.fare) > 0, "a sailing has a time and a fare")
+	GameState.player.gold = 1000
+	GameState.add_cargo("grain", 20)
+	var cost := Ports.passage_cost(dep, {"animal": true})
+	var plan := Ports.book(from, dep, {"animal": true})
+	check(not plan.has("why") and GameState.gold() == 1000 - cost, "booking a passage takes the fare and freight (%d)" % cost)
+	var h0 := GameClock.total_hours
+	var res := Ports.sail(plan, "tribute")
+	check(str(res.to) == str(isle.id) and GameClock.total_hours > h0 + float(dep.hours) * 0.5, "the voyage takes time and lands on the island")
+	check(Ports.sea().sailed.has(int(dep.lane)), "a sailed lane goes on the map")
+	# Customs: duty by value.
+	check(Ports.duty_due({"pearls": 10}) == ceili(900 * Content.cfg_f("sea.duty_rate", 0.1)), "duty is a share of value")
+	# Ships: buy, route, a leg, a sinking that leaves a wreck.
+	var yard := ""
+	for t in w.towns:
+		if Ports.has(str(t.id), "shipyard") and not SeaLanes.neighbours(w, str(t.id)).is_empty():
+			yard = str(t.id)
+			break
+	check(yard != "", "somewhere has a shipyard")
+	check(Fleet.buy(yard, "cog") != "", "a stranger can't buy a ship")
+	Standing.add(yard, 60.0)
+	GameState.player.gold = 50000
+	check(Fleet.buy(yard, "cog") == "", "a Trusted trader buys a cog")
+	var tr: Dictionary = Fleet.ships()[0]
+	check(Fleet.in_port(tr) == yard and str(tr.state) == "moored", "she starts moored at the yard")
+	var other := ""
+	for t in w.towns:
+		if str(t.id) != yard and Ports.has(str(t.id), "harbour") and not SeaLanes.route(yard, str(t.id), false).is_empty():
+			other = str(t.id)
+			break
+	GameState.record_prices(other)
+	var why := Fleet.set_route(tr, yard, [{"town": yard, "buy": "*"}, {"town": other, "buy": "*"}], 500, true)
+	check(why == "", "a route of two ports with the captain's choice (%s)" % why)
+	GameClock.advance(24.0 * 3)
+	check(int(tr.trips) > 0 or not GameState.traders.has(tr), "she sails her route")
+	if GameState.traders.has(tr):
+		var data := GameState.to_save()
+		check(data.traders.any(func(e): return str(e.get("kind", "")) == "ship"), "ships are saved with the traders")
+		Fleet._sink(tr, "test", Fleet.leg_lanes(tr, yard, other))
+		check(not GameState.traders.has(tr), "a sunk ship is gone")
+	var wreck := w.site_by_id.has("sunk_0")
+	check(wreck or Ports.sea().wrecks.is_empty(), "her cargo washes up as a wreck when there's a beach")
+	var saved := GameState.to_save()
+	GameState.from_save(saved)
+	check(GameState.sea.get("sailed", {}).has(int(dep.lane)), "the sea's state survives a save")
+	check(GameState.world.site_by_id.has("sunk_0") == wreck, "runtime wrecks come back on load")

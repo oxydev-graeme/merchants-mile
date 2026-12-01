@@ -14,7 +14,7 @@ extends Node2D
 ##
 ## Command-line options (after `--`), used for screenshots and testing:
 ##   --new (ignore the save and start a new world)  --seed=N  --hour=H  --town=I (start at the I-th town)  --offset=X,Y (tiles from there)
-##   --mobs=N (spawn N mobs nearby)  --open=trade|map|journal|notices|stable|inn|tavern|workshop|traders|build|storage|camp_workshop|pack|menu|settings|controls|load|save_slots|pedlar|smuggler
+##   --mobs=N (spawn N mobs nearby)  --open=harbour|shipyard|warehouse|customs|voyage|trade|map|journal|notices|stable|inn|tavern|workshop|traders|build|storage|camp_workshop|pack|menu|settings|controls|load|save_slots|pedlar|smuggler
 ##   --build=id@dx,dy+id@dx,dy (place structures, tiles from the player, materials free)  --place=id (enter build mode)
 ##   --event=id[@I] (start a market event in the start town, or the I-th town, and hear of it)
 ##   --cmd="tp 100 200;give stone 5" (run console commands)  --zoom=Z (camera zoom; 3 is normal)
@@ -39,6 +39,7 @@ var console: Console
 var pedlars: PedlarLayer
 var pedlar_window: PedlarWindow
 var talk_window: TalkWindow
+var voyage_window: VoyageWindow
 var traders: TraderLayer
 var workshop_window: WorkshopWindow
 var build_mode: BuildMode
@@ -209,6 +210,13 @@ func _ready() -> void:
 	ui.add_child(pedlar_window)
 	talk_window = TalkWindow.new()
 	ui.add_child(talk_window)
+	voyage_window = VoyageWindow.new()
+	ui.add_child(voyage_window)
+	Events.player_sailed.connect(_on_sailed)
+	Events.site_added.connect(func(site: Dictionary):
+		var sn := SiteNode.new()
+		sn.setup(site, GameState.world)
+		entities.add_child(sn))
 	console = Console.new()
 	console.main = self
 	ui.add_child(console)
@@ -662,6 +670,14 @@ func teleport(pos: Vector2) -> void:
 	Fog.reveal(pos, Content.cfg_f("fog.sight_tiles", 40.0))
 
 
+## Off the boat: onto the far port's quay, with the world loaded round you.
+func _on_sailed(town_id: String) -> void:
+	GameState.player.last_town = town_id
+	teleport(Ports.quay_px(town_id))
+	if not _args.has("shot") and bool(Settings.get_value("autosave")):
+		SaveSystem.save_game(player.global_position, false)
+
+
 func _load_game() -> void:
 	if SaveSystem.load_game():
 		get_tree().paused = false
@@ -817,6 +833,19 @@ func _run_debug_args() -> void:
 				tid = w.nearest_town(player.global_position).town.id
 			trade.open(tid)
 			trade._tabs.current_tab = {"trade": 0, "notices": 1, "stable": 2, "inn": 3, "tavern": 4, "workshop": 5, "traders": 6, "smithy": 7}[str(_args.open)]
+		"harbour", "shipyard", "warehouse", "customs":
+			var ptid := GameState.current_town_id
+			if ptid == "":
+				ptid = w.nearest_town(player.global_position).town.id
+			trade.open(ptid, str(_args.open).capitalize())
+		"voyage":
+			var vt := GameState.current_town_id
+			var deps := Ports.departures(vt) if vt != "" else []
+			if not deps.is_empty():
+				var vp := Ports.book(vt, deps[0], {"animal": true})
+				vp["event"] = {"id": "pirates"}
+				if not vp.has("why"):
+					voyage_window.open(vp)
 		"map":
 			map_window.open(player.global_position)
 		"journal":

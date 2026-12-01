@@ -203,6 +203,21 @@ Events available in `on_event`: `mob_killed {mob_id, position}`, `entered_town {
   The states themselves (rain, darkening, fog, creature sight) are in `Weather.STATES`.
 - `sites`: `count`, `spacing_tiles`. Bounty tuning is in quests.json `bounty.params`.
 
+## A ship: `data/ships.json`
+`{ "id", "name", "price", "hold", "speed" (tiles/h), "crew" (gold/day), "mooring" (gold/day),
+"coastal_only" (true: coastal lanes only), "moor": "customs" (only port cities), "fish_per_day"
+(a smack that fishes while moored), "sprite" (moored sprite id), "description" }`. Prices and
+upkeep should come out of `tools/route_sim.sh --fleet`: payback 20-30 days on a good loop, a lazy
+route losing money.
+
+## Ports and island towns: `town_types.json`
+`"harbour": true` marks a harbour-town type (placed by SeaGen, never by the main pass: give it
+`"rarity": 0`); `"island": true` an island-port type. Both need `"coastal": true`. Goods only
+islands make: give them `"island": true` and a low `target_stock`; foreign goods (`"foreign": true`)
+come in only with the merchant fleet event (`"stock_add"`). Sea tuning lives in config "sea".
+Market events can filter by `"port": "harbour"|"customs"`, add stock with `"stock_add"`, raise
+demand with `"wants"` and shut a harbour with `"closes_harbour": true`.
+
 ## Places of interest: `data/sites.json`
 `{"id", "name", "weight", "biomes": [...] or "near_road": true, "size", "color", "map_color",
 "action": "search" | "pray", "loot": {good: [min, max]}, "chance": {good: [p, min, max]},

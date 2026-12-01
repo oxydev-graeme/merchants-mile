@@ -16,6 +16,15 @@
       "size": [24, 18], "color": "#7a6a50", "map_color": "#a0c070", "action": "search",
       "loot": { "timber": [1, 3], "torch": [1, 3] }, "chance": { "axe": [0.3, 1, 1], "pickaxe": [0.3, 1, 1], "pelts": [0.5, 1, 3], "herbs": [0.4, 1, 2] },
       "gold": [0, 10],
-      "desc": "A cold fire ring and a torn tent. Someone meant to come back." }
+      "desc": "A cold fire ring and a torn tent. Someone meant to come back." },
+    { "id": "shipwreck", "name": "Shipwreck", "weight": 0, "sea": true,
+      "size": [40, 24], "color": "#5a4028", "map_color": "#80b0d0", "action": "search",
+      "cargo": [2, 4], "cargo_qty": [3, 8], "gold": [10, 60],
+      "desc": "A hull broken on the shore, ribs to the sky. The sea brought her in; some of her cargo is still aboard." },
+    { "id": "pirate_cove", "name": "Pirate cove", "weight": 0, "sea": true,
+      "size": [32, 24], "color": "#3a2a2a", "map_color": "#d04040", "action": "search",
+      "loot": { "rope": [1, 3] }, "chance": { "brandy": [0.6, 2, 5], "silk": [0.4, 1, 3], "tobacco": [0.5, 2, 5], "pearls": [0.3, 1, 2] },
+      "gold": [30, 120], "night_wakes": ["ghoul", 3],
+      "desc": "A hidden landing with a lookout's fire pit and a rope ladder up the rocks. The ships that harry these lanes put in here." }
   ]
 }

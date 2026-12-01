@@ -26,6 +26,12 @@
       "biomes": ["desert"],
       "hp": 25, "speed": 50, "damage": 10, "attack_cooldown": 1.0, "reach": 12,
       "sight_day": 50, "sight_night": 70, "give_up_seconds": 2.5,
-      "color": "#b5733a", "size": [12, 9] }
+      "color": "#b5733a", "size": [12, 9] },
+    { "id": "pirate", "name": "Pirate", "active": "always", "spawn_weight": 0,
+      "biomes": [],
+      "hp": 45, "speed": 58, "damage": 10, "attack_cooldown": 1.1, "reach": 14,
+      "sight_day": 90, "sight_night": 110, "give_up_seconds": 4.0,
+      "color": "#3a2a3a", "size": [12, 16],
+      "drops": [ { "good": "brandy", "qty": 1, "chance": 0.3 }, { "good": "rope", "qty": 1, "chance": 0.4 } ] }
   ]
 }

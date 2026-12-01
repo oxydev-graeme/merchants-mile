@@ -48,6 +48,8 @@ Hear the placeholders (writes one .wav per id):
 | creak | the last cut: a tree starts to go | groaning wood |
 | thud | a felled tree hits the ground | heavy thump, leaves settling |
 | pickup | something flies into your pack | tiny soft two-note blip |
+| harbour_bell | you step ashore after a voyage | two strokes of a ship's bell |
+| rigging | the voyage card opens | creaking timbers and rope |
 | ambience_day | looped, fades with daylight | light wind + occasional birds |
 | ambience_night | looped, fades in at dusk | stronger wind + crickets |
 

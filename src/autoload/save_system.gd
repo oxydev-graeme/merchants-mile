@@ -7,7 +7,7 @@ extends Node
 ## the file older builds wrote). Saving, autosaves and loading all use the current slot; the
 ## title and the Esc menu pick which one that is.
 
-const VERSION := 10
+const VERSION := 11
 const MAX_SLOTS := 8
 
 var slot: int = 1
@@ -164,5 +164,9 @@ func _migrate(data: Dictionary) -> Dictionary:
 		# their stock already reads right.
 		data.game.player["paid"] = {}
 		v = 10
+	if v < 11:  # v11: the sea (ports, passage, ships, warehouses). Ships live in "traders" with
+		# "kind": "ship"; everything else in "sea". Islands and harbour towns appear in old worlds.
+		data.game["sea"] = {}
+		v = 11
 	data.version = v
 	return data

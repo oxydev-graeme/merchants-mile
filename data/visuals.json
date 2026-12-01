@@ -24,6 +24,16 @@
     { "id": "smithy",        "color": "#5a4a44", "size": [40, 40], "stand_in": "house_c" },
     { "id": "stable",        "color": "#9a7040", "size": [40, 40], "stand_in": "house_c" },
     { "id": "trading_house", "color": "#7a5a8a", "size": [32, 32], "stand_in": "house" },
-    { "id": "workshop_hall", "color": "#6a6a5a", "size": [32, 32], "stand_in": "house_b" }
+    { "id": "workshop_hall", "color": "#6a6a5a", "size": [32, 32], "stand_in": "house_b" },
+    { "id": "harbour_master", "color": "#4a6a8a", "size": [32, 32], "stand_in": "house_b" },
+    { "id": "shipyard",      "color": "#6a5030", "size": [48, 36], "stand_in": "house_c" },
+    { "id": "warehouse",     "color": "#7a6448", "size": [40, 32], "stand_in": "house_c" },
+    { "id": "customs_house", "color": "#8a7a5a", "size": [40, 36], "stand_in": "inn" },
+    { "id": "lighthouse",    "color": "#e8e0d0", "size": [16, 44] },
+    { "id": "ship_smack",    "color": "#7a5a3a", "size": [24, 20] },
+    { "id": "ship_coaster",  "color": "#6a4a2a", "size": [32, 26] },
+    { "id": "ship_cog",      "color": "#5a3a20", "size": [40, 34] },
+    { "id": "ship_carrack",  "color": "#4a2e18", "size": [52, 42] },
+    { "id": "fishing_boat",  "color": "#8a6a48", "size": [18, 12] }
   ]
 }

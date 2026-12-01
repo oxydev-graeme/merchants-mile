@@ -41,6 +41,13 @@ const HELP := [
 	"fog [clear]                    how much of the map you've explored; clear hides it all again",
 	"errand                         take an errand from someone in the nearest town (finds one)",
 	"danger                         the country's danger level here",
+	"find port                      teleport onto the quay of the nearest harbour",
+	"lanes                          sea lanes from the nearest port: length, danger, coastal or open",
+	"sail <port>                    sail from the nearest port to one of its lane neighbours (free, no card)",
+	"ship <smack|coaster|cog|carrack>   buy a ship at the nearest port (free, standing waived)",
+	"fleet                          list your ships",
+	"sink                           sink your first ship (her cargo washes up as a wreck)",
+	"chart                          know every sea lane (all charts)",
 	"clear                          clear this log",
 ]
 const MAX_LINES := 400  ## kept in the scrollback; the panel shows what fits and scrolls
@@ -234,7 +241,67 @@ func run(text: String) -> String:
 			return ""
 		"tp", "teleport", "goto":
 			return _tp(a.slice(1))
+		"lanes":
+			var lt := _nearest_port(true)
+			if lt == "":
+				return "No port in this world."
+			var rows: Array[String] = ["Lanes from %s (%s):" % [GameState.town_name(lt), Ports.level_name(lt)]]
+			for nb in SeaLanes.neighbours(w, lt):
+				var ln: Dictionary = w.lanes[int(nb.lane)]
+				rows.append("  %-14s %5d tiles  danger %.1f  %s  %s" % [GameState.town_name(str(nb.to)), int(ln.length), Ports.lane_danger(int(nb.lane)),
+					"coastal" if ln.coastal else "open sea", "harbour" if Ports.has(str(nb.to), "harbour") else "jetty"])
+			return "
+".join(rows)
+		"sail":
+			var from := _nearest_port(false)
+			if from == "" or a.size() < 2:
+				return "sail <port>  (from the nearest harbour)"
+			var q := " ".join(a.slice(1)).to_lower()
+			for nb in SeaLanes.neighbours(w, from):
+				if GameState.town_name(str(nb.to)).to_lower().begins_with(q):
+					var li := int(nb.lane)
+					var plan := {"from": from, "to": str(nb.to), "lanes": [li], "depart": GameClock.total_hours, "hours": Ports.voyage_hours(li),
+						"insured": false, "bond": false, "ship": "", "smuggle": false, "event": {}}
+					var res := Ports.sail(plan)
+					main.teleport(Ports.quay_px(str(res.to)))
+					return str(res.text)
+			return "No lane from %s to '%s'. Try: lanes" % [GameState.town_name(from), q]
+		"ship":
+			var sp := _nearest_port(false)
+			var cls := a[1] if a.size() > 1 else "cog"
+			if sp == "" or not Content.has("ships", cls):
+				return "ship <%s>" % "|".join(Content.ids("ships"))
+			Standing.add(sp, maxf(0.0, 60.0 - Standing.points(sp)))
+			GameState.player.gold = GameState.gold() + int(Content.get_entry("ships", cls).price)
+			Prosperity.set_band(sp, maxi(Prosperity.band(sp), 3 if cls == "carrack" else 2))
+			var level := Ports.level(sp)
+			if not level.get("shipyard", false):
+				Prosperity.set_band(sp, 3)
+			var why := Fleet.buy(sp, cls)
+			return why if why != "" else "The %s is moored at %s." % [Fleet.ships()[-1].name, GameState.town_name(sp)]
+		"fleet":
+			if Fleet.ships().is_empty():
+				return "You own no ships."
+			return "
+".join(Fleet.ships().map(func(t): return "%s (%s): %s; %s" % [t.name, t.cls, Fleet.status(t), TradingHouse.route_text(t)]))
+		"sink":
+			if Fleet.ships().is_empty():
+				return "You own no ships."
+			var st: Dictionary = Fleet.ships()[0]
+			var nm := str(st.name)
+			Fleet._sink(st, "been sunk by the console", Fleet.leg_lanes(st, str(st.from), str(st.to)))
+			return "The %s is gone. Wrecks: %d." % [nm, Ports.sea().wrecks.size()]
+		"chart":
+			for li in w.lanes.size():
+				Ports.sea().sailed[li] = true
+			return "All %d sea lanes are on your map." % w.lanes.size()
 		"find":
+			if a.size() >= 2 and a[1] == "port":
+				var fp := _nearest_port(false)
+				if fp == "":
+					return "No harbour in this world."
+				main.teleport(Ports.quay_px(fp))
+				return "On the quay at %s (%s)." % [GameState.town_name(fp), Ports.level_name(fp)]
 			if a.size() >= 2 and a[1] == "trader":
 				if GameState.traders.is_empty():
 					return "You have no hired traders."
@@ -483,6 +550,21 @@ func run(text: String) -> String:
 		"seed":
 			return "Seed %d." % w.world_seed
 	return "Unknown command '%s'. Type help." % cmd
+
+
+## The nearest town with a harbour (or, with `jetty`, any harbour quarter at all), or "".
+func _nearest_port(jetty: bool) -> String:
+	var w := GameState.world
+	var best := ""
+	var best_d := INF
+	for t in w.towns:
+		if not Ports.has(str(t.id), "jetty" if jetty else "harbour"):
+			continue
+		var d := w.town_position(t.id).distance_to(main.player.global_position)
+		if d < best_d:
+			best_d = d
+			best = str(t.id)
+	return best
 
 
 func _tp(a: Array) -> String:

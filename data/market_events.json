@@ -29,6 +29,22 @@
       "town_types": ["mining_town"], "goods": ["iron_ore", "stone"], "all_goods": true,
       "days": [4, 7], "prod_mult": 0.1, "stock_mult": 0.4,
       "headline": "A mine has collapsed at {town}. Little {goods} will come out of it for a while.",
-      "ended": "The mine at {town} is working again." }
+      "ended": "The mine at {town} is working again." },
+    { "id": "merchant_fleet", "name": "Merchant fleet", "weight": 1.5, "effect": "cheap", "port": "customs",
+      "goods": ["tea", "porcelain", "indigo"], "all_goods": true,
+      "days": [1, 3], "stock_add": { "tea": 40, "porcelain": 25, "indigo": 35 },
+      "wants": { "grain": 20, "timber": 12, "cloth": 6, "salt": 8, "wine": 4 },
+      "headline": "A foreign merchant fleet has docked at {town}, selling {goods} cheap and buying local goods dear.",
+      "ended": "The foreign fleet has sailed from {town}." },
+    { "id": "harbour_closed", "name": "Harbour closed", "weight": 1, "effect": "scarce", "port": "harbour", "closes_harbour": true,
+      "goods": ["fish", "salt"], "all_goods": true,
+      "days": [1, 2], "prod_mult": 0.2, "stock_mult": 0.6,
+      "headline": "Storms have shut the harbour at {town}: no ships in or out, and little {goods}.",
+      "ended": "The harbour at {town} is open again." },
+    { "id": "fish_run", "name": "Fish run", "weight": 1, "effect": "cheap", "town_types": ["fishing_port", "harbour_town", "island_port", "pearl_isle"],
+      "goods": ["fish"], "all_goods": true,
+      "days": [2, 4], "prod_mult": 3.0, "stock_mult": 1.6,
+      "headline": "The shoals are running off {town}: {goods} by the cartload, going cheap.",
+      "ended": "The fish run at {town} is over." }
   ]
 }

@@ -78,6 +78,9 @@
     { "id": "bridge_rail_n", "layer": "object", "name": "Bridge rail", "color": "#7a5532", "pattern": "rail_n" },
     { "id": "bridge_rail_s", "layer": "object", "name": "Bridge rail", "color": "#7a5532", "pattern": "rail_s" },
     { "id": "bridge_rail_we", "layer": "object", "name": "Bridge rail", "color": "#7a5532", "compose": ["bridge_rail_w", "bridge_rail_e"] },
-    { "id": "bridge_rail_ns", "layer": "object", "name": "Bridge rail", "color": "#7a5532", "compose": ["bridge_rail_n", "bridge_rail_s"] }
+    { "id": "bridge_rail_ns", "layer": "object", "name": "Bridge rail", "color": "#7a5532", "compose": ["bridge_rail_n", "bridge_rail_s"] },
+    { "id": "pier", "step": "wood", "name": "Pier", "color": "#6e4a2c", "pattern": "planks", "art_as": "bridge" },
+    { "id": "pier_ew", "step": "wood", "name": "Pier", "color": "#6e4a2c", "pattern": "planks_v", "art_rotated": "bridge" },
+    { "id": "pier_end", "step": "wood", "name": "Pier head", "color": "#5e3e24", "pattern": "planks", "art_as": "bridge" }
   ]
 }

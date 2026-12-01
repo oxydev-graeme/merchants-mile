@@ -147,6 +147,27 @@
   "smugglers": { "chance": 0.55, "arrive_hours": [0, 3], "goods": 2, "qty": [3, 8], "price": [0.55, 0.75],
     "buys_at": 0.45, "fence_per_day": 12, "fence_jitter": 0.1, "show_within_tiles": 16 },
   "knowledge": { "stale_days": 4, "range_per_day": 0.08, "max_range": 0.5 },
+  "sea": {
+    "lane_link_chunks": 70, "lane_max_tiles": 2600, "extra_lane_chance": 0.35, "deep_cost": 1.6, "port_search_chunks": 3,
+    "harbour_towns": [1, 3], "harbour_town_spacing_chunks": 10, "island_port_reach_chunks": 40,
+    "islands": [3, 6], "island_radius_chunks": [3, 5], "island_gap_chunks": 3, "island_offshore_chunks": [4, 34],
+    "quay_max_tiles": 56, "pier_tiles": 6, "open_water_chunks": 3, "coastal_lane_max_open": 0.25,
+    "packet_speed": 90, "departures": [1, 2], "city_departures": [2, 3], "first_hour": 6, "last_hour": 20,
+    "fare_base": 10, "fare_per_100_tiles": 12, "freight_per_weight_per_100": 0.1,
+    "animal_fee_per_capacity": 0.3, "stabling_per_day": 3,
+    "chart_price": 60, "chart_radius_tiles": 900,
+    "duty_rate": 0.1, "customs_search_chance": 0.4, "bond_rent_per_day": 4, "warehouse_rent_per_day": 3, "warehouse_capacity": 400,
+    "event_chance": 0.45, "storm_cargo_loss": [0.03, 0.08], "tribute_share": 0.15, "run_escape": 0.55, "run_loss_share": 0.35,
+    "delay_hours": [3, 8], "early_hours": [1, 3],
+    "hull_wear_per_100": [0.15, 0.35], "mend_below": 70, "captain_margin": 0.12, "storm_hull": [4, 12], "repair_per_point": 2, "repair_rope_per_10": 1, "repair_tar_per_10": 1,
+    "ship_rest_hours": 3, "ship_max_stops": 4, "ship_min_stake": 200, "max_ships": 4,
+    "pirate_chance": 0.02, "pirate_per_danger": 0.02, "pirate_share": [0.3, 0.6], "marines_per_day": 6, "marines_cut": 0.7, "convoy_cut": 0.5,
+    "storm_cargo_share": [0.05, 0.15], "low_hull": 40, "wreck_hull": 20, "wreck_chance_storm": 0.35, "wreck_chance_pirates": 0.04,
+    "insurance_rate": 0.03, "insurance_per_danger": 0.015, "insurance_per_claim": 0.01, "insurance_payout": 0.8, "insure_hull_rate": 0.004,
+    "wreck_salvage": 0.4, "haven_count": [1, 2], "haven_radius_tiles": 260, "bounty_safe_days": 10,
+    "lighthouse_gold": 600, "lighthouse_goods": { "stone": 20, "timber": 15 }, "lighthouse_radius_tiles": 700, "lighthouse_cut": 0.5,
+    "smuggle_catch": 0.2, "fleet_standing": false
+  },
   "market_events": { "daily_chances": [0.8, 0.4], "max_active": 6, "start_events": 3,
     "news_radius_tiles": 700, "near_player_weight": 3 }
 }

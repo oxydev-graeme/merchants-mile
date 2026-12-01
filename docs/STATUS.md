@@ -2,9 +2,47 @@
 
 Update this at the end of every session: what changed, what's next, known issues.
 
-## Current version: v0.11 "HD" (2026-12-01)
+## Current version: v0.12 "Ports and shipping" (2026-12-01)
 
 ### What works
+- **The sea** (session 17, from the vault plan "Ports and Shipping", all recommendations taken;
+  save v11). Code in `src/sea/`: `SeaGen` (world-gen stage), `Harbour` (the quay), `SeaLanes`,
+  `Ports` (runtime), `Fleet` (your ships). Everything below is greybox until Codex draws it.
+  - **Ports**: every coastal town has a harbour quarter: a quay road down to the shore, a plank
+    pier, and buildings round it shown by level: harbour master (jetty: any coastal town),
+    warehouse (harbour: band 2+, a fishing port once grown, harbour towns and islands from the
+    start), shipyard (harbour towns, band 3+), customs house (band 3+). New town type
+    **harbour town** (rope, tar, salt); 1 to 3 per world, one on the coast nearest each island.
+  - **Sea lanes**: A* over sea chunks between pier tips, Kruskal plus extras, capped at 2,600
+    tiles (3,900 to an island) so nothing sails round half the continent. "Coastal" lanes (little
+    open water) are the only ones a smack or coaster may sail. Shown dashed on the map once you
+    buy a harbour master's sea chart or sail them; ports have a blue ring.
+  - **Islands**: 3 to 6 per world raised out of open sea, each with an island port (island port:
+    coffee, dyes; pearl isle: pearls, amber) that wants grain, timber, cloth, tools. Each has a
+    lane to a mainland port selling passage from day one, and a wreck on its beach.
+  - **Passage** (Harbour tab): a timetable (1-2 sailings a day per lane, 2-3 from port cities),
+    fare by distance, freight by weight, a fee for your animal or leave it in the harbour stable
+    (3 a day). Booking fast-forwards to the sailing and through the voyage; one event card at most
+    (storm, pirates: pay or run, becalmed, fair winds, stowaway, sick sailor, a bottle with a
+    rumour of a wreck or cove). Port cities charge import duty by value (10%) and may search for
+    contraband; you can insure the cargo there, or land it into bond.
+  - **Ships** (Shipyard tab, Trusted): smack 800, coaster 1,200, cog 3,800, carrack 7,000
+    (ships.json). A ship is a hired trader with `"kind": "ship"`: route of 2-4 ports, a purse,
+    crew and mooring paid daily, marines, insurance (Customs tab), hull that wears by distance
+    and in storms, mended at any shipyard she calls at from her purse (then yours); a captain
+    with no money to mend her moors rather than sink her. She can sink (storm on a bad hull,
+    rarely pirates): her cargo washes up as a wreck site. **Captain's choice** orders fill the
+    hold with whatever the next port is known to pay for (a 700-unit hold can't be filled from one
+    good: market depth). Sail on your own ship for free, animal included, and land quietly on a
+    beach at night past a customs house. A smack moored with no route fishes.
+  - **Warehouses** (Warehouse tab): rent by the day at any harbour; ships told "use mine" unload
+    into it and load from it. **Bonded warehouse** at port cities: no duty until goods leave it.
+  - **The sea comes alive**: market events merchant fleet (tea, porcelain, indigo cheap; buys
+    local goods dear), harbour closed, fish run. 1-2 pirate coves raise sea danger nearby; a port
+    city's notice board can post a **pirate bounty** (new mob: pirate) that clears the cove for 10
+    days. **Lighthouses** (Harbour tab, Honoured): cut storm and night risk on lanes round them.
+  - Console: `find port`, `lanes`, `sail <port>`, `ship <class>`, `fleet`, `sink`, `chart`.
+    Shots: `--open=harbour|shipyard|warehouse|customs|voyage`.
 - **Save slots** (session 16): up to 8 saved games side by side (`user://save_N.json`; the old
   `save_1.json` is slot 1, so nothing to migrate). Title: Continue (newest save), New world (first
   empty slot; when all 8 are full, pick one to replace), Load game (newest first, Delete asks twice).
@@ -241,7 +279,19 @@ Update this at the end of every session: what changed, what's next, known issues
   on 23,000-40,000 gold from 200. Progression in transport ends inside the first hour of play.
 - **Random trading loses or breaks even**: you have to think to earn.
 
+### Sea sim findings (2026-12-01, `route_sim.sh --fleet`, seeds 1-5, 30 days, 2-port loops)
+- **Ships pay back in 13-66 days on the best loop** (cog 15-66 d where it has a good coast; smack
+  13-25 d; carrack 30-43 d). Two seeds have no coast worth a cog. Never under 10 days.
+- **A lazy route loses money on every seed** (one good bought at any price, sold anywhere): -30
+  to -100 a day.
+- **Passage doesn't dominate.** Adding passage to the oracle and known bots changed nothing in 30
+  days on seeds 1-3: on the one mainland pair with passage both ends (634 tiles) the road earns 50
+  gold/h, the sea 30. Passage pays to and from the islands (7 to 125 gold/h per leg).
+
 ### Next steps (suggested order)
+00. **Playtest the sea** (Graeme): `find port`, book a passage, buy a chart; `ship cog` then
+   give her captain's-choice orders and `wait 48`; rent a warehouse; take a pirate bounty at a
+   port city. Tune config "sea" and ships.json. Then Codex art for the harbour (ART_SPEC round 13).
 0. **Playtest v0.9** (Graeme): walk the wilds and see whether places are too rare or too common
    (config "sites"), pick glowcaps at night (`find glowcap`, `time 23`), take a bounty, sit out
    a storm with a wagon (`weather storm`). Tune config "weather", "sites", the bounty params in
@@ -275,6 +325,17 @@ Update this at the end of every session: what changed, what's next, known issues
 9. Scale the world to ~1,000 chunks, then thread chunk generation if it stutters.
 
 ### Known issues / rough edges
+- (v0.12) Old worlds gain islands, harbour towns and harbour quarters; the town a new harbour
+  town's road joins is laid out again (its houses move). Towns and sites otherwise stay put.
+- (v0.12) The pier and harbour buildings are greybox stand-ins; ships at sea aren't drawn in the
+  world yet (only moored ones, and on the map).
+- (v0.12) Sea danger reuses land danger by distance from the start, so most lanes read Perilous
+  or Deadly. Pirates in passage scale from danger 2 up.
+- (v0.12) Hired caravans can't take captain's-choice orders (ships only).
+- (v0.12, pre-existing) `test_pedlars` fails on seed 777: a pedlar walking the road centreline
+  between Highby and its neighbour passes a tile that's a tree in the unmodified world too (the
+  2-wide road is laid on one side of the line). The extra towns only changed which pedlar is
+  sampled there.
 - (v0.10) At night the person you owe an errand may be indoors: their tag says so; come back in
   the morning.
 - (v0.10) Half-step zooms (2.5, 3.5, 4.5) can shimmer slightly on pixel art; whole numbers are crisp.
@@ -337,6 +398,14 @@ Update this at the end of every session: what changed, what's next, known issues
 - The exported build won't include unimported PNGs: open the project in the editor once before exporting.
 
 ## Session log
+- **2026-12-01 (session 17)**: v0.12 the sea. `src/sea/` (SeaGen, Harbour, SeaLanes, Ports,
+  Fleet), `WorldModel.isles/lanes/lanes_of` (island swells in `elevation()`), `WorldGen._lay_one_road`
+  and `SeaGen.add` after `Sites.place`, `Harbour.lay_out` in `relayout_town`, `TownLayout` keeps
+  `occupied`. TradingHouse: `kind: "ship"`, `leg_path/leg_hours/wage_of`, warehouse stops, captain's
+  choice (`CAPTAIN`, `captain_load`). UI: HarbourPanel, ShipyardPanel, WarehousePanel (also the
+  Customs tab), VoyageWindow; map lanes, ports, ships; journal ships. Market events: `port` filter,
+  `stock_add`, `wants`. Pirate bounty in BountyQuest. `tile_palette` "art_as". Save v11 (`sea`).
+  RouteSim strategies `sea`, `oracle_sea` and `--fleet`. `test_sea` (36 checks).
 - **2026-12-01 (session 14)**: `RouteSim` (tools/route_sim.gd, route_sim_main.gd, route_sim.sh,
   route_sim.tscn) with `test_route_sim`. Market tab: fixed `MARKET_COLS` widths, `_trade_button`,
   footer quote line (`_show_quote` / `quote_text`), smoke check that buttons don't move through a

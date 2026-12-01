@@ -1,0 +1,16 @@
+{
+  "ships": [
+    { "id": "smack", "name": "Fishing smack", "price": 800, "hold": 60, "speed": 80, "crew": 3, "mooring": 1, "coastal_only": true,
+      "fish_per_day": 8, "sprite": "ship_smack",
+      "description": "A one-masted boat with a crew of four. Keeps to the coast. Moored with no route, it fishes and lands its catch every morning." },
+    { "id": "coaster", "name": "Coaster", "price": 1200, "hold": 300, "speed": 90, "crew": 6, "mooring": 2, "coastal_only": true,
+      "sprite": "ship_coaster",
+      "description": "A broad-beamed trader for the coastal lanes. Nearly four ox wagons of hold; never out of sight of land." },
+    { "id": "cog", "name": "Cog", "price": 3800, "hold": 700, "speed": 75, "crew": 12, "mooring": 3,
+      "sprite": "ship_cog",
+      "description": "A deep, slow, high-sided ship that will cross open water. The workhorse of the island trade." },
+    { "id": "carrack", "name": "Carrack", "price": 7000, "hold": 1600, "speed": 95, "crew": 24, "mooring": 6, "moor": "customs",
+      "sprite": "ship_carrack",
+      "description": "Three masts and a hold like a warehouse. Fast across open water. Only a port city's harbour is deep enough to moor her." }
+  ]
+}

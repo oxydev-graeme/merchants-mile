@@ -60,3 +60,9 @@ signal toll_paid(amount: int)
 signal contraband_seized(units: int)
 signal gear_broke(good: String)          ## a tool or weapon wore out (Gear)
 signal villager_talked(town_id: String, index: int)
+
+# The sea (Ports, Fleet)
+signal voyage_booked(plan: Dictionary)   ## a passage or a sailing on your own ship: the voyage card shows it
+signal player_sailed(town_id: String)    ## the voyage is over: put the player on that port's quay
+signal site_added(site: Dictionary)      ## a place appeared at runtime (a ship sank and washed up)
+signal fleet_changed()                   ## a ship was bought, sold, repaired, routed or sank

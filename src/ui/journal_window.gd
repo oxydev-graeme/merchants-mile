@@ -69,18 +69,32 @@ func _trading_house() -> void:
 		h.add_theme_constant_override("separation", 12)
 		var v := VBoxContainer.new()
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		v.add_child(UiKit.label("%s%s  ·  %s" % [tr.name, " (with a guard)" if tr.guard else "", TradingHouse.status(tr)], 15))
+		var ship := Fleet.is_ship(tr)
+		var title := "%s%s  ·  %s" % [tr.name, " (with a guard)" if tr.guard else "", TradingHouse.status(tr)]
+		if ship:
+			title = "The %s, a %s%s  ·  %s" % [tr.name, str(Fleet.def_of(tr).get("name", "")).to_lower(), ", marines aboard" if tr.guard else "", Fleet.status(tr)]
+		v.add_child(UiKit.label(title, 15))
 		var cargo: Array = []
 		for g in tr.cargo:
 			cargo.append("%d %s" % [int(tr.cargo[g]), str(Content.get_entry("goods", g).get("name", g)).to_lower()])
-		var d := UiKit.label("%s\nStake %d (holding %d gold%s) · Sent home %d (%.0f a day) · Lost to robbers %d" % [
-			TradingHouse.route_text(tr), int(tr.stake), int(tr.capital), (", carrying " + ", ".join(cargo)) if not cargo.is_empty() else "",
-			int(tr.profit), TradingHouse.profit_per_day(tr), int(tr.losses)], 13, UiKit.MUTED)
+		var d := UiKit.label("%s\n%s %d (holding %d gold%s) · Sent home %d (%.0f a day) · Lost to %s %d · Costs %d a day%s" % [
+			TradingHouse.route_text(tr), "Purse" if ship else "Stake", int(tr.stake), int(tr.capital), (", carrying " + ", ".join(cargo)) if not cargo.is_empty() else "",
+			int(tr.profit), TradingHouse.profit_per_day(tr), "the sea" if ship else "robbers", int(tr.losses), TradingHouse.wage_of(tr),
+			" · Insured" if ship and bool(tr.get("insured", false)) else ""], 13, UiKit.MUTED)
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(d)
 		if not tr.get("log", []).is_empty():
 			v.add_child(UiKit.label(str(tr.log[-1]), 12, UiKit.MUTED))
 		h.add_child(v)
+		if ship:
+			if not tr.route.is_empty() and not bool(tr.get("recall", false)):
+				var rb := UiKit.button("Bring her in", func():
+					Fleet.recall(tr)
+					open(_player_pos))
+				rb.tooltip_text = "She moors at the next port she reaches and sends her purse home. Sell or refit her at a shipyard."
+				h.add_child(rb)
+			_list.add_child(h)
+			continue
 		var label := "Dismiss (+%d)" % int(tr.capital)
 		var b := UiKit.button(label, func():
 			TradingHouse.dismiss(tr)

@@ -277,6 +277,10 @@ func synth(id: String) -> AudioStreamWAV:
 			buf = _mix(_mix(_noise(rng, 0.25, 0.4, 2500.0), _sweep(70.0, 32.0, 2.2, 0.5, false)), _noise(rng, 2.4, 0.35, 180.0))
 		"chest":  # a lid knock
 			buf = _mix(_tones([[220.0, 0.0, 0.08]], 0.25), _noise(rng, 0.04, 0.2, 1200.0))
+		"harbour_bell":  # a ship's bell: two strokes, a bright partial over a long hum
+			buf = _mix(_tones([[987.8, 0.0, 1.1], [987.8, 0.45, 1.1]], 0.22), _tones([[2470.0, 0.0, 0.3], [2470.0, 0.45, 0.3]], 0.08))
+		"rigging":  # a ship's timbers and rigging creaking
+			buf = _mix(_sweep(210.0, 160.0, 0.5, 0.12, true), _noise(rng, 0.4, 0.08, 1400.0))
 		"ambience_day":
 			buf = _ambience(rng, false)
 			loop = true

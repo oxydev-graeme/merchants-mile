@@ -205,6 +205,11 @@ static func use(site: Dictionary) -> Dictionary:
 ## What searching this site yields: good -> qty, plus "gold". Fixed per site (seeded).
 static func loot_for(site: Dictionary) -> Dictionary:
 	var d := def_of(site)
+	if site.has("goods"):  # a ship that sank: what's left of her own cargo (Ports.add_wreck)
+		var gs: Dictionary = (site.goods as Dictionary).duplicate()
+		if int(site.get("gold", 0)) > 0:
+			gs["gold"] = int(site.gold)
+		return gs
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([GameState.world.world_seed, site.id, "loot"])
 	var out := {}

@@ -60,6 +60,8 @@ static func strip(row: int) -> Image:
 	var out := Image.create_empty(ts * VARIANTS, ts, false, Image.FORMAT_RGBA8)
 	var art := Visuals.tile_image(id, ts)
 	var tile_e := Content.get_entry("tiles", id)
+	if art == null and tile_e.has("art_as"):  # e.g. a pier borrows the bridge's planks until it has its own
+		art = Visuals.tile_image(str(tile_e.art_as), ts)
 	if art == null and tile_e.has("art_rotated"):  # e.g. bridge_ew = bridge turned 90 degrees
 		var src := Visuals.tile_image(str(tile_e.art_rotated), ts)
 		if src:

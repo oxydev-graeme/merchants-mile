@@ -43,6 +43,15 @@
       "desc": "A pattern-welded steel blade. Deadly enough for the far country, and it holds an edge twice as long as iron." },
     { "id": "letter", "name": "Letter", "base_price": 0, "weight": 0.1, "color": "#e8dcc0", "tradeable": false, "quest_item": true,
       "desc": "A folded, sealed letter someone in town asked you to carry. Hand it to the person it's addressed to." },
-    { "id": "parcel",   "name": "Parcel",   "base_price": 0,  "weight": 2,   "color": "#c4a46a", "tradeable": false, "quest_item": true, "desc": "A sealed parcel for a courier job. Not yours to sell." }
+    { "id": "parcel",   "name": "Parcel",   "base_price": 0,  "weight": 2,   "color": "#c4a46a", "tradeable": false, "quest_item": true, "desc": "A sealed parcel for a courier job. Not yours to sell." },
+    { "id": "rope",     "name": "Rope",     "base_price": 9,  "weight": 1,   "color": "#c8a868", "target_stock": 12, "desc": "Coils of tarred hemp from the harbour towns' ropewalks. Ships eat it: every repair at a shipyard needs rope." },
+    { "id": "tar",      "name": "Tar",      "base_price": 12, "weight": 2,   "color": "#2e2620", "target_stock": 12, "desc": "Pine tar in sealed kegs, boiled down in the harbour towns. Caulks a hull; shipyards won't mend one without it." },
+    { "id": "coffee",   "name": "Coffee",   "base_price": 30, "weight": 1,   "color": "#5a3a22", "target_stock": 4, "island": true, "desc": "Roasted beans in sacking from the island plantations. Nobody on the mainland can grow it; cities and bazaars drink it by the potful." },
+    { "id": "dyes",     "name": "Dyes",     "base_price": 40, "weight": 0.5, "color": "#b03050", "target_stock": 4, "island": true, "desc": "Cakes of crimson and saffron dye pressed from island plants and shells. Weavers pay handsomely; the mainland has nothing like them." },
+    { "id": "pearls",   "name": "Pearls",   "base_price": 90, "weight": 0.1, "color": "#eae4dc", "target_stock": 3, "island": true, "desc": "Sea pearls in a twist of cloth, dived for off the islands. Almost weightless, and worth a fortune in a city." },
+    { "id": "amber",    "name": "Amber",    "base_price": 50, "weight": 0.25, "color": "#e09a30", "target_stock": 4, "island": true, "desc": "Lumps of honey-coloured amber washed up on island beaches. Jewellers in the cities and bazaars buy every piece." },
+    { "id": "tea",      "name": "Tea",      "base_price": 38, "weight": 0.5, "color": "#6a7a3a", "target_stock": 2, "foreign": true, "desc": "Bricks of pressed tea from somewhere beyond the ocean. Only a foreign merchant fleet brings it; cities and monasteries pay well." },
+    { "id": "porcelain", "name": "Porcelain", "base_price": 70, "weight": 2, "color": "#e8eef4", "target_stock": 2, "foreign": true, "desc": "Fine white bowls and jars packed in straw, from beyond the ocean. Fragile, heavy and adored by city households." },
+    { "id": "indigo",   "name": "Indigo",   "base_price": 45, "weight": 0.5, "color": "#2a3a8a", "target_stock": 2, "foreign": true, "desc": "Blue dye cakes from far over the sea. Foreign fleets sell it; weavers will pay almost anything." }
   ]
 }

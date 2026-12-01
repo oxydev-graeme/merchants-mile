@@ -2,7 +2,7 @@ extends SceneTree
 ## Writes every synthesised placeholder sound to a folder as .wav, to listen to or replace.
 ## godot --headless --path . -s res://tools/sound_preview.gd -- --out=/abs/dir
 const IDS := ["coin", "step", "swing", "hit", "hurt", "mob_die", "alert", "death",
-	"quest_done", "quest_failed", "dawn", "ambience_day", "ambience_night"]
+	"quest_done", "quest_failed", "dawn", "ambience_day", "ambience_night", "harbour_bell", "rigging"]
 
 
 func _process(_d: float) -> bool:

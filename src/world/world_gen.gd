@@ -11,6 +11,7 @@ extends RefCounted
 ## If a seed gives too few towns, the next seed is tried (the model records the seed used).
 ##   4b. fords: a slow crossing or two per river, well away from the (tolled) bridges
 ##   5. sites (Sites.place): ruins, shrines, wrecks, abandoned camps, from their own RNG
+##   6. the sea (SeaGen.add): islands, harbour towns, harbour quarters, sea lanes, pirate coves
 ## New world features (dungeons, landmarks) belong here as another stage.
 
 const MAX_ATTEMPTS := 10
@@ -32,7 +33,8 @@ static func generate(seed_value: int, bands: Dictionary = {}) -> WorldModel:
 			break
 		push_warning("WorldGen: seed %d gave only %d towns, retrying" % [w.world_seed, w.towns.size()])
 	_rasterize(w, bands)
-	Sites.place(w)  # last, from its own RNG: ruins, shrines, wrecks, abandoned camps
+	Sites.place(w)  # from its own RNG: ruins, shrines, wrecks, abandoned camps
+	SeaGen.add(w, bands)  # last, from its own RNG: islands, harbour towns, harbours, sea lanes, coves
 	w.clear_prop_cache()  # props rolled before roads and plazas existed may sit on them
 	return w
 
@@ -57,6 +59,7 @@ static func relayout_town(w: WorldModel, t: Dictionary, band: int) -> Array[Vect
 	w.clear_prop_cache()
 	t["layout"] = TownLayout.build(w, t, _town_rng(w, t), band)
 	t["radius"] = float(t.layout.radius)
+	Harbour.lay_out(w, t)
 	w.clear_prop_cache()
 	var out: Array[Vector2i] = []
 	out.assign(chunks.keys())
@@ -445,22 +448,25 @@ static func _line_plain(w: WorldModel, a: Vector2i, b: Vector2i, road: int) -> v
 
 # --- Rasterise roads and plazas into tile overrides ----------------------------
 
+## One road's tile points (jittered chunk centres between its towns), written into the ground.
+static func _lay_one_road(w: WorldModel, r: Dictionary) -> void:
+	var cs := w.chunk_size
+	var cells: Array = r.cells
+	var pts: Array = [w.town_by_id[r.a].tile]
+	for i in range(1, cells.size() - 1):
+		var c: Vector2i = cells[i]
+		var jx := int((WorldModel.hash2(c.x, c.y, w.world_seed + 77) - 0.5) * 8.0)
+		var jy := int((WorldModel.hash2(c.x, c.y, w.world_seed + 78) - 0.5) * 8.0)
+		pts.append(Vector2i(c.x * cs + cs / 2 + jx, c.y * cs + cs / 2 + jy))
+	pts.append(w.town_by_id[r.b].tile)
+	r["points"] = pts
+	_lay_road(w, pts, Content.index_of("tiles", "road"), Content.index_of("tiles", "bridge"))
+
+
 static func _rasterize(w: WorldModel, bands: Dictionary = {}) -> void:
 	_rasterize_rivers(w)
-	var cs := w.chunk_size
-	var road := Content.index_of("tiles", "road")
-	var bridge := Content.index_of("tiles", "bridge")
 	for r in w.roads:
-		var cells: Array = r.cells
-		var pts: Array = [w.town_by_id[r.a].tile]
-		for i in range(1, cells.size() - 1):
-			var c: Vector2i = cells[i]
-			var jx := int((WorldModel.hash2(c.x, c.y, w.world_seed + 77) - 0.5) * 8.0)
-			var jy := int((WorldModel.hash2(c.x, c.y, w.world_seed + 78) - 0.5) * 8.0)
-			pts.append(Vector2i(c.x * cs + cs / 2 + jx, c.y * cs + cs / 2 + jy))
-		pts.append(w.town_by_id[r.b].tile)
-		r["points"] = pts
-		_lay_road(w, pts, road, bridge)
+		_lay_one_road(w, r)
 	for t in w.towns:
 		# Remember the ground under the town before it's laid out, so it can be redone later at
 		# another size (relayout_town). Only the tiles that were overrides (roads, rivers) matter.

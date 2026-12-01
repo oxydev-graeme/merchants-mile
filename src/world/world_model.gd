@@ -28,6 +28,9 @@ var overrides: Dictionary = {}  ## chunk Vector2i -> {tile Vector2i -> tile inde
 var removed: Dictionary = {}    ## tile Vector2i -> game hour it grows back (INF: never): trees felled, rocks mined (saved)
 var regrowing: Dictionary = {}  ## tile Vector2i -> GameClock hour it fruits again: a picked bush shows its "bare" tile (saved)
 var _bare_of: Dictionary = {}   ## tile index -> its "bare" tile index (from the mine block), filled lazily
+var isles: Array = []          ## islands raised out of the sea after the main pass (SeaGen): [x, y, r2 (tiles), height]
+var lanes: Array = []          ## sea lanes between ports (SeaLanes): {a, b, cells, points, length, open, coastal}
+var lanes_of: Dictionary = {}  ## town id -> [lane index]
 
 ## Props (data/props.json) are big y-sorted things: large trees, boulders, crags. At most one per
 ## PROP_CELL x PROP_CELL block of tiles. The footprint is placed at a random spot in the block
@@ -114,7 +117,16 @@ func elevation(x: int, y: int) -> float:
 	var dy := absf(y / s * 2.0 - 1.0)
 	var d := maxf(dx, dy)
 	var edge := clampf((d - _edge_start) / (1.0 - _edge_start), 0.0, 1.0)
-	return _elev.get_noise_2d(x, y) + _land_bias - edge * edge * 1.6
+	var n := _elev.get_noise_2d(x, y)
+	var e := n + _land_bias - edge * edge * 1.6
+	for b in isles:  # an island: out at sea the ground rises toward low, rolling land
+		var ddx := float(x) - float(b[0])
+		var ddy := float(y) - float(b[1])
+		var d2 := ddx * ddx + ddy * ddy
+		if d2 < float(b[2]):
+			var k := clampf((1.0 - sqrt(d2 / float(b[2]))) * 2.4, 0.0, 1.0)
+			e = lerpf(e, float(b[3]) + n * 0.55, k * k * (3.0 - 2.0 * k))
+	return e
 
 
 func moisture(x: int, y: int) -> float:
@@ -302,7 +314,7 @@ func is_paved(t: Vector2i) -> bool:
 	if not is_override(t):
 		return false
 	var id := str(Content.entry_at("tiles", tile_at(t.x, t.y)).get("id", ""))
-	return id == "road" or id == "bridge" or id == "bridge_ew" or id == "town_floor" or id == "street"
+	return id == "road" or id == "bridge" or id == "bridge_ew" or id == "town_floor" or id == "street" or id.begins_with("pier")
 
 
 ## True if paved ground lies within `margin` px of world point `pos`. Movement uses this, not

@@ -110,6 +110,7 @@ static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator, b
 		queue.append(str(homes[rng.randi() % homes.size()]))
 	var clutter: Array = Content.get_entry("town_types", str(town.type)).get("clutter", ["barrel", "crates", "planter", "bench"])
 	var lots := _ring_lots(plaza_r, ts) + _lots(arms, ts)
+	var doors: Array[Rect2] = []  # the ground in front of each service building's door
 	var shown := buildings_for(band)
 	var keep: Array = out.buildings.duplicate()  # what this band shows
 	var placed := 0
@@ -120,6 +121,9 @@ static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator, b
 		var at := _ring_anchor(lot, id, ts) if lot.has("ring") else _lot_anchor(lot, id, ts)
 		if _place(out, occupied, id, at, w, center, false):
 			queue.pop_front()
+			if SERVICE_BUILDINGS.has(id):  # keep the ground in front of its door clear of clutter
+				var dw := float(Visuals.sprite(id).get_width())
+				doors.append(Rect2(at + Vector2(-dw / 2.0, -2.0), Vector2(dw, ts * 2.5)))
 			var visible := placed < shown
 			placed += 1
 			var bw := float(Visuals.sprite(id).get_width())
@@ -131,7 +135,8 @@ static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator, b
 			if rng.randf() < Content.cfg_f("towns.clutter_chance", 0.6) and not clutter.is_empty():
 				var cid := str(clutter[rng.randi() % clutter.size()])
 				var sgn := -1.0 if rng.randf() < 0.5 else 1.0
-				if _place(out, occupied, cid, at + Vector2(sgn * (bw / 2.0 + 7.0), -1.0), w, center, false) and visible:
+				var c_at := at + Vector2(sgn * (bw / 2.0 + 7.0), -1.0)
+				if not _blocks_door(doors, cid, c_at) and _place(out, occupied, cid, c_at, w, center, false) and visible:
 					keep.append(out.buildings[-1])
 	out["all_buildings"] = placed
 	out.buildings = keep
@@ -189,6 +194,7 @@ static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator, b
 	for arm in arms:
 		full = maxf(full, float(arm.length))
 	out["max_radius"] = full + 2.0  ## the safe zone at the largest band: nobody may build inside it
+	out["occupied"] = occupied  ## every lot at the largest band (local px): the harbour keeps clear of them
 	return out
 
 
@@ -209,6 +215,16 @@ static func _road_dirs(w: WorldModel, town: Dictionary) -> Array[Vector2i]:
 		var v := Vector2(next - (town.tile as Vector2i))
 		out.append(Vector2i(int(signf(v.x)), 0) if absf(v.x) > absf(v.y) else Vector2i(0, int(signf(v.y))))
 	return out
+
+
+## True if clutter `id` at `at` would stand in front of a service building's door.
+static func _blocks_door(doors: Array[Rect2], id: String, at: Vector2) -> bool:
+	var tex := Visuals.sprite(id)
+	var r := Rect2(at - Vector2(tex.get_width() / 2.0, tex.get_height()), tex.get_size())
+	for d in doors:
+		if d.intersects(r):
+			return true
+	return false
 
 
 ## Lots facing the square, round its edge (the inn and tavern go here first).

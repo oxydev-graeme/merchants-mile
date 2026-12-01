@@ -43,7 +43,7 @@ func _ready() -> void:
 
 func open(player_pos: Vector2) -> void:
 	_canvas.setup(GameState.world, player_pos)
-	_legend.text = "Hover a town or Left/Right to cycle · Yellow: prices you know (grey as they age) · Ringed: news (green: a glut) · Blue: your traders · Diamonds: places found · Gold !: an errand's person · Red cross: bounty · Coin: toll bridge · Blue tick: ford · %d%% of the land explored (taverns sell local maps) · Wheel or +/- zooms, drag pans, C centres on you, 0 shows it all · Esc/M closes" % roundi(Fog.explored_fraction() * 100.0)
+	_legend.text = "Hover a town or Left/Right to cycle · Yellow: prices you know (grey as they age) · Ringed: news (green: a glut) · Blue: your traders · Teal: your ships · Dashed: sea lanes you know (harbour masters sell charts) · Anchor ring: a port · Diamonds: places found · Gold !: an errand's person · Red cross: bounty · Coin: toll bridge · Blue tick: ford · %d%% of the land explored (taverns sell local maps) · Wheel or +/- zooms, drag pans, C centres on you, 0 shows it all · Esc/M closes" % roundi(Fog.explored_fraction() * 100.0)
 	_towns_sorted = GameState.world.towns.filter(func(t): return Fog.town_known(t.id))
 	_towns_sorted.sort_custom(func(a, b): return GameState.world.tile_center(a.tile).distance_to(player_pos) < GameState.world.tile_center(b.tile).distance_to(player_pos))
 	_sel = 0
@@ -136,6 +136,15 @@ func _show(town_id: String) -> void:
 	for e in GameState.market_events.events_in(town_id):
 		if GameState.market_events.is_heard(e):
 			lines.append("\nNews: " + GameState.market_events.headline(e) + " (about %d days left)" % GameState.market_events.days_left(e))
+	if Ports.has(town_id, "jetty"):
+		var sail: Array = []
+		for nb in SeaLanes.neighbours(w, town_id):
+			if Ports.known_lane(int(nb.lane)):
+				sail.append(GameState.town_name(str(nb.to)))
+		lines.append("
+%s%s." % [Ports.level_name(town_id).left(1).to_upper() + Ports.level_name(town_id).substr(1), (": ships sail to " + ", ".join(sail)) if not sail.is_empty() and Ports.has(town_id, "harbour") else ""])
+	if t.get("island", false):
+		lines.append("An island: reached only by sea.")
 	for tr in GameState.traders:
 		if str(tr.from) == town_id or str(tr.to) == town_id:
 			lines.append("\n%s: %s" % [tr.name, TradingHouse.status(tr)])
@@ -219,6 +228,13 @@ class MapCanvas:
 				draw_line(fp + Vector2(-3, 3), fp + Vector2(3, -3), Color.BLACK, 3.0)
 				draw_line(fp + Vector2(-3, 3), fp + Vector2(3, -3), Color("#9fe0ff"), 1.5)
 		draw_texture_rect(_fog, Rect2(pan, size * zoom), false)  # unexplored ground (Fog)
+		for li in world.lanes.size():  # sea lanes you've charted or sailed: dashed
+			if not Ports.known_lane(li):
+				continue
+			var lpts: Array = world.lanes[li].points
+			var lc := Color("#bfe6ff") if world.lanes[li].coastal else Color("#ffffff")
+			for k in lpts.size() - 1:
+				draw_dashed_line(_to(lpts[k]), _to(lpts[k + 1]), Color(lc, 0.8), 1.2, 4.0)
 		var font := ThemeDB.fallback_font
 		var me := GameState.market_events
 		for e in me.heard_events():  # news: an orange ring (green for a glut)
@@ -236,6 +252,8 @@ class MapCanvas:
 				col = Color("#9a927a")
 			if t.id == selected:
 				draw_circle(p, 8, Color(1, 1, 1, 0.35))
+			if Ports.has(str(t.id), "harbour"):  # a port: a blue ring
+				draw_arc(p, 6.5, 0, TAU, 16, Color("#5ab0ff"), 1.5)
 			draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), Color.BLACK)
 			draw_rect(Rect2(p - Vector2(3, 3), Vector2(6, 6)), col)
 			draw_string(font, p + Vector2(6, -4), str(t.name), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
@@ -267,8 +285,13 @@ class MapCanvas:
 				for dd in [Vector2(4, 4), Vector2(4, -4)]:
 					draw_line(lp - dd, lp + dd, Color.BLACK, 3.0)
 					draw_line(lp - dd, lp + dd, Color("#ff4040"), 1.5)
-		for tr in GameState.traders:  # your hired traders: blue dots
+		for tr in GameState.traders:  # your hired traders: blue dots; your ships: teal sails
 			var tp := _to(TradingHouse.position(tr) / world.tile_size)
+			if Fleet.is_ship(tr):
+				var tri := PackedVector2Array([tp + Vector2(0, -5), tp + Vector2(4, 3), tp + Vector2(-4, 3)])
+				draw_colored_polygon(tri, Color.BLACK)
+				draw_colored_polygon(PackedVector2Array([tp + Vector2(0, -3), tp + Vector2(2.5, 2), tp + Vector2(-2.5, 2)]), Color("#40e0c0"))
+				continue
 			draw_circle(tp, 4, Color.BLACK)
 			draw_circle(tp, 2.5, Color("#6ab0ff"))
 		var pp := _to(player_pos / world.tile_size)

@@ -279,18 +279,48 @@ Goods (icon 16x16 + Pack sprite 32x32): `steel_axe`, `steel_pickaxe` (the iron o
 bright blue-grey steel heads, clearly a tier above), `sword` (plain iron sword), `steel_sword`
 (brighter, longer blade with a fuller and a brass guard), `letter` (a folded letter with a red wax seal).
 
+## Round 13: the sea (v0.12; greybox and stand-ins meanwhile)
+Harbour buildings borrow house sprites until drawn (`"stand_in"`), so **keep each the size given**.
+
+Sprites (bottom-centre anchored):
+| id | Size | Stand-in | Description |
+|---|---|---|---|
+| harbour_master | 32x32 | house_b | A small office on the quay: a slate board of sailings by the door, a lamp, a flag on a short mast |
+| warehouse | 40x32 | house_c | A long timber store with a loading door, a hoist beam over it, sacks and barrels stacked outside |
+| shipyard | 48x36 | house_c | An open slipway shed with a half-built ribbed hull, timber stacked, a sawpit |
+| customs_house | 40x36 | inn | A sober stone building with a crest over the door, barred windows, scales on a bench outside |
+| lighthouse | 16x44 | (greybox) | A white stone tower with a red band and a lantern room; `lighthouse_night.png` with the lantern lit |
+| ship_smack / ship_coaster / ship_cog / ship_carrack | 24x20 / 32x26 / 40x34 / 52x42 | (greybox) | Moored ships seen from above at the town's angle: one mast, one broad mast, a high-sided cog, three masts. Sails furled; a sail that can sway in `Wind` is welcome |
+| fishing_boat | 18x12 | (greybox) | A small open boat with oars and nets |
+
+Tiles: `pier`, `pier_ew`, `pier_end` (they borrow the bridge planks until drawn: `"art_as"` / `"art_rotated"`).
+Goods (icon 16x16 + Pack sprite 32x32): `rope`, `tar`, `coffee`, `dyes`, `pearls`, `amber`, `tea`,
+`porcelain`, `indigo`. Mob: `pirate` (12x16, walk cycle welcome). Site: `shipwreck` (40x24),
+`pirate_cove` (32x24).
+
 ## Title
 
-`art/title/` holds seven native-resolution RGBA PNGs in the shared 32-colour palette:
+The title art uses the 48-colour [HD palette](../art/hd/PALETTE.md). All shipping PNGs are native-resolution RGBA.
 
 | File | Size | Use |
 |---|---:|---|
-| `logo.png` | 300x75 | Hand-placed gold pixel lettering with dark outline and a milestone on the rule |
-| `sky.png` | 640x360 | Opaque dusk bands, stars and moon |
-| `far.png` | 640x360 | Transparent distant ridges and trees |
-| `mid.png` | 640x360 | Transparent rolling country, road and town silhouettes |
-| `lights.png` | 640x360 | Transparent town windows and wayside lamps; flickers in engine |
-| `near.png` | 640x360 | Transparent grass, milestone and lantern post |
-| `caravan.png` | 128x32 | Two 64x32 frames using the ox wagon and hired trader walk art |
+| `logo.png` | 392x132 | Hand-drawn brass serifs, ribbon and engraved road motif |
+| `sky.png` | 1040x490 | Opaque dithered dusk, moon and halo |
+| `stars.png` | 1040x490 | Star field with altitude fade and twinkle in Godot |
+| `clouds.png` | 1040x490 | Drifting cloud banks with sunset-lit edges |
+| `far.png` | 1040x490 | Parallax snow ridges and atmospheric rock faces |
+| `mid.png` | 1040x490 | Fields, river, bridge, roads, town and camp |
+| `bridge_front.png` | 100x42 | Near timber railing and stone arch, drawn in front of travelers |
+| `lights.png` | 1040x490 | Registered HD night windows and lanterns |
+| `glow.png` | 1040x490 | Soft additive spill around the town and wayside lamps |
+| `near.png` | 1040x490 | Grass, flowers, rocks, waystone and foreground lamp |
+| `canopy.png` | 1040x490 | Swaying foreground trees |
+| `caravan.png` | 672x560 | Motion atlas with 12 columns and 14 rows of 56x40 cells |
 
-The five landscape layers tile left-to-right with equal edge columns. Godot draws them at whole-number scales, scrolls each at its own pace, and applies a small four-neighbour blur to far and near only. The mid layer and caravan remain sharp. `python art/_work/title_art.py` rebuilds the title art. `python art/_work/verify.py` checks dimensions, palette, transparency, seams and contact-sheet placements.
+The panorama has a 640x360 composition inside a larger painted area. Godot composites the visible area in a native-pixel viewport, then scales it by a whole number to fill the window. The wider framing uses painted overscan. The road runs to both edges of the painted area, with the foreground tree crowns positioned to leave both approaches visible at the window edges. The dirt road texture continues across the bridge deck, and the stone arch opens onto the river below it. Far and near layers use a four-neighbour blur. The logo uses 1x below 920 px window height and 2x on larger windows with room for it.
+
+The left menu derives its width, padding, spacing and button heights from the panorama scale. Its font sizes use whole multiples of UiKit's 12-pixel grid. Button labels use 24 px at 720p and 1080p and 36 px at 1440p. The tagline and version use 12 px at 720p and 1080p and 24 px at 1440p.
+
+The motion rows are player (8), ox wagon (6), pedlar (8), pack mule (6), hand cart (4), crow (12), gull (12), sparrow (12), leaves (4), smoke (6), butterfly (4), water glint (6), campfire (4), and hired trader (8). Cels are bottom-centred so the actors stay on the road. Sunset lighting, lamp spill, campfire flicker and the wordmark glint run in Godot. The textures are assembled offline.
+
+Run `python -B art/_work/title_art.py` with Pillow and NumPy to rebuild the art. Regenerate the sheet with `python -B art/_work/catalogue.py --title-only` and verify the title files and sheet placements with `python -B art/_work/verify.py --title-only`. The [wordmark comparison](../art/_work/title_wordmarks.png) is the native lettering at 2x over a shared backdrop.

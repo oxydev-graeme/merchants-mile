@@ -41,6 +41,8 @@ func effect_on(town_id: String, g: String) -> String:
 	for e in events_in(town_id):
 		if e.goods.has(g):
 			return str(def_of(e).get("effect", ""))
+		if def_of(e).get("wants", {}).has(g):  # a foreign fleet buys these dear
+			return "dear"
 	return ""
 
 
@@ -104,6 +106,8 @@ func _roll(rng: RandomNumberGenerator, day: int, near_pos: Vector2) -> Dictionar
 				continue
 			if def.has("town_types") and not def.town_types.has(str(t.type)):
 				continue
+			if def.has("port") and not Ports.has(str(t.id), str(def.port)):
+				continue
 			var goods := _goods_for(def, GameState.markets[t.id])
 			if not goods.is_empty():
 				options.append({"town": t, "goods": goods})
@@ -159,8 +163,9 @@ func start_event(ev: Dictionary) -> void:
 	active.append(ev)
 	var m: Market = GameState.markets[ev.town_id]
 	var sm := float(def_of(ev).get("stock_mult", 1.0))
+	var add: Dictionary = def_of(ev).get("stock_add", {})
 	for g in ev.goods:
-		m.stock[g] = maxf(0.0, float(m.stock[g]) * sm)
+		m.stock[g] = maxf(0.0, float(m.stock[g]) * sm) + float(add.get(g, 0.0)) * m.depth
 	apply_modifiers()
 	Events.market_event_started.emit(ev)
 
@@ -187,6 +192,9 @@ func apply_modifiers() -> void:
 		for g in e.goods:
 			var a := float(add.get(g, 0.0)) if typeof(add) == TYPE_DICTIONARY else float(add)
 			m.add_modifier(g, float(d.get("prod_mult", 1.0)), float(d.get("cons_mult", 1.0)), a)
+		var wants: Dictionary = d.get("wants", {})  # a foreign fleet buying local goods
+		for g in wants:
+			m.add_modifier(str(g), 1.0, 1.0, float(wants[g]))
 
 
 # --- News ----------------------------------------------------------------------
