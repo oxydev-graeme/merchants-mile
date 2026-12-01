@@ -172,3 +172,22 @@ Reviewed the [contact sheet](contact_sheet.png) at 4×, the services beside the 
 Drew the Merchant's Mile wordmark as hand-placed pixel glyphs in saffron and chaff, outlined in ink, with a milestone under the second line. Painted five 640x360 palette-limited landscape layers: dusk sky, distant ridges, a rolling road and lit town, window lights, and a foreground lantern post and milestone. Their edge columns match for horizontal tiling. The two-frame caravan reuses the ox wagon and hired trader walk art.
 
 Reviewed the title at 1280x720, 1920x1080 and 2560x1440. The wordmark, menu and road remain legible at each size, without bands or visible seams. The far and near layers use a restrained shader blur; the town lights flicker, the caravan walks along the road, and fireflies drift in front. The updated verifier passed all 152 game PNGs and seven title PNGs, including title dimensions, shared palette, horizontal seams and native-resolution contact-sheet placements. Godot's Vulkan renderer crashed on this machine, so visual captures used its OpenGL compatibility renderer.
+
+
+## Title round 2
+
+Built a native-pixel dusk panorama with a moon, drifting cloud banks, snow ridges, fields, a river crossing and a hillside town. The title recomposes the HD houses, inn, tavern, smithy, market stall, cobbles and night windows, plus the trees, roadside foliage, tent, bridge rails and road decals. The canopy, milestone and lantern frame the foreground. A translucent left-side menu leaves the road and town visible.
+
+Compared a brass ribbon with an engraved road against a slate guild sign with cart wheels. The brass design leaves more sky visible and keeps the motif clear of the lettering. The custom 392x132 wordmark drops in, bobs slightly and catches a slow sweep of light. Both concepts are on the [comparison sheet](_work/title_wordmarks.png).
+
+The merchant, pedlar and hired trader use the eight-frame HD walks. The ox wagon and pack mule use six frames, and the hired trader pulls the four-frame hand cart. The same atlas carries birds, smoke, leaves, butterflies, river glints and campfire flicker. Windows and lanterns strengthen over a 60-second dusk cycle. Godot composites the panorama in a native-resolution viewport and scales it by a whole number. The UI stays at window resolution.
+
+Rebuilt the [contact sheet](contact_sheet.png) and verified 11 title PNGs for size, HD palette, transparency, motion cels and board placement. Inspected OpenGL captures at 1280x720, 1920x1080, 2560x1440 and 3440x1440 after Vulkan lost its device at startup. Also checked the late-night lighting, walk cels, menu keyboard focus and mouse input. The headless unit and smoke suites both finished with zero failures.
+
+## Title round 3
+
+Redrew the river crossing as a stone arch with timber rails. The road's dirt and wheel tracks continue across the deck, and the river is visible beneath the arch. The near rail and masonry draw in front of the traveling sprites.
+
+Sized the left menu from the panorama scale, including the panel, spacing, button heights, tagline and version. Button text uses 36 px at 1440p, and the two smaller labels use 24 px. Repositioned foreground trees so the road stays visible at both sides of each window.
+
+Inspected the OpenGL captures at 1280x720, 1920x1080, 2560x1440 and 3440x1440. Regenerated the [contact sheet](contact_sheet.png) and verified all 12 title PNGs for HD palette, dimensions, transparency, motion cels and sheet placement.

@@ -145,7 +145,7 @@ def sheet():
     wild_y = workshops_y + 397
     services_y = wild_y + 690
     title_y = services_y + 664
-    im=blank(W,title_y+1580,'W')
+    im=blank(W,title_y+2130,'W')
     pen=ImageDraw.Draw(im)
     pen.fontmode='1'
     font_dir = Path(os.environ.get('FRONTIER_ART_FONT_DIR', '/usr/share/fonts/truetype/dejavu'))
@@ -432,31 +432,50 @@ def sheet():
                                    (x+offset,y+(64-size)//2))
         label = 'Iron sword' if name == 'sword' else name.replace('_',' ').capitalize()
         txt(x+97,y+70,label,small,'D','mt')
-    section(title_y+12, "Merchant's Mile title", 'NATIVE RESOLUTION   /   SEPARATE PARALLAX LAYERS')
-    title_positions = (
-        ('sky', 28, title_y+65), ('far', 692, title_y+65),
-        ('mid', 28, title_y+445), ('near', 692, title_y+445),
-        ('lights', 28, title_y+825), ('logo', 692, title_y+825),
-        ('caravan', 692, title_y+945),
-    )
-    for name, x, y in title_positions:
+    section(title_y+12, "Merchant's Mile title", 'HD PALETTE   /   DUSK PANORAMA')
+    layers = ('sky','stars','clouds','far','mid','lights','glow','near','canopy')
+    assets = {}
+    for name in layers + ('caravan','logo','bridge_front'):
         with Image.open(ROOT/'title'/f'{name}.png') as asset:
-            rect(im, (x,y,x+asset.width-1,y+asset.height-1), 'K')
-            im.alpha_composite(asset, (x,y))
-        txt(x,y-20,name,small,'D')
-    scene = blank(640,360)
-    for name in ('sky','far','mid','lights','near'):
-        with Image.open(ROOT/'title'/f'{name}.png') as layer:
-            scene.alpha_composite(layer)
-    with Image.open(ROOT/'title/caravan.png') as wagon:
-        scene.alpha_composite(wagon.crop((0,0,64,32)),(420,263))
-    with Image.open(ROOT/'title/logo.png') as logo:
-        scene.alpha_composite(logo,(170,20))
-    im.alpha_composite(scene,(28,title_y+1205))
-    txt(28,title_y+1197,'Composite at 1x',small,'D')
+            assets[name] = asset.copy()
+    for i, name in enumerate(layers):
+        x, y = 28 + 530*(i%2), title_y+65+264*(i//2)
+        rect(im, (x,y,x+519,y+244), 'K')
+        im.alpha_composite(assets[name].resize((520,245), Image.Resampling.NEAREST), (x,y))
+        txt(x,y-16,name+' at 0.5x',small,'D')
+    for name, x, y, label in (
+        ('caravan',28,title_y+1402,'Motion atlas'),
+        ('logo',725,title_y+1121,'Wordmark'),
+        ('bridge_front',960,title_y+1670,'Bridge foreground'),
+    ):
+        asset = assets[name]
+        rect(im, (x,y,x+asset.width-1,y+asset.height-1), 'K')
+        im.alpha_composite(asset,(x,y))
+        txt(x,y-16,label+' at 1x',small,'D')
+    scene = blank(1040,490)
+    for name in ('sky','stars','clouds','far','mid','near','glow','lights'):
+        scene.alpha_composite(assets[name])
+    for row,x,y in ((0,359,291),(1,396,289),(2,546,276),(3,575,275),(12,352,345)):
+        cel = assets['caravan'].crop((0,row*40,56,(row+1)*40))
+        scene.alpha_composite(cel,(200+x-28,65+y-38))
+    scene.alpha_composite(assets['bridge_front'],(382,354))
+    scene.alpha_composite(assets['canopy'])
+    scene.alpha_composite(assets['logo'],(324,65))
+    im.alpha_composite(scene.crop((200,65,840,425)),(710,title_y+1280))
+    txt(710,title_y+1264,'16:9 composition at 1x',small,'D')
+    motion_rows = ('Player','Ox wagon','Pedlar','Pack mule','Hand cart','Crow','Gull','Sparrow',
+                   'Leaves','Smoke','Butterfly','Water glint','Campfire','Hired trader')
+    for row, label in enumerate(motion_rows):
+        if row >= 7:
+            txt(725,title_y+1402+40*row,label,small,'D')
+    txt(28,title_y+1994,'Motion rows in order',small,'D')
+    txt(28,title_y+2016,', '.join(motion_rows),small,'D')
     return im
 
 if __name__=='__main__':
+    if sys.argv[1:] == ['--title-only']:
+        save(sheet(),'','contact_sheet')
+        raise SystemExit
     terrain.build()
     settlement.build()
     travellers.build()

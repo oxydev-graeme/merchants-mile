@@ -1,44 +1,148 @@
 class_name TitleScreen
 extends Control
-## Native-pixel dusk panorama with independently drifting, tiled layers.
+## A native-pixel valley with overscan for integer scaling and ultrawide framing.
 
 const SCENE_MAIN := "res://scenes/main.tscn"
-const NATIVE := Vector2i(640, 360)
+const STAGE_SIZE := Vector2(1040, 490)
+const ART_ORIGIN := Vector2(-200, -65)
+const FRAME_CENTER := Vector2(320, 180)
+const LOGO := preload("res://art/title/logo.png")
+const MOTION := preload("res://art/title/caravan.png")
+const TRACK := [
+	Vector2(-220, 399), Vector2(-135, 367), Vector2(-43, 333), Vector2(54, 314),
+	Vector2(146, 303), Vector2(214, 297), Vector2(285, 290), Vector2(366, 284),
+	Vector2(447, 280), Vector2(521, 283), Vector2(595, 279), Vector2(671, 267),
+	Vector2(750, 268), Vector2(863, 293),
+]
+const CHIMNEYS := [
+	Vector2(471, 135), Vector2(541, 122), Vector2(594, 139),
+	Vector2(478, 146), Vector2(528, 137), Vector2(555, 169), Vector2(352, 327),
+]
+const WATER := [
+	Vector2(246, 227), Vector2(254, 246), Vector2(243, 264),
+	Vector2(227, 319), Vector2(251, 339), Vector2(270, 353),
+]
+const FOLIAGE := [
+	Vector2(-17, 257), Vector2(609, 267), Vector2(662, 286), Vector2(374, 227),
+]
+const BUTTERFLIES := [Vector2(102, 339), Vector2(475, 318), Vector2(358, 349)]
+const BIRD_HEIGHTS := [86.0, 113.0, 129.0]
+const MOTION_ROWS := 14
+
 const BLUR := """
 shader_type canvas_item;
-render_mode unshaded;
+uniform bool sway = false;
+uniform float breeze = 0.0;
+varying vec4 tint;
+void vertex() {
+	tint = COLOR;
+}
 void fragment() {
-    vec4 center = texture(TEXTURE, UV);
-    vec4 around = (texture(TEXTURE, UV + vec2(TEXTURE_PIXEL_SIZE.x, 0.0))
-        + texture(TEXTURE, UV - vec2(TEXTURE_PIXEL_SIZE.x, 0.0))
-        + texture(TEXTURE, UV + vec2(0.0, TEXTURE_PIXEL_SIZE.y))
-        + texture(TEXTURE, UV - vec2(0.0, TEXTURE_PIXEL_SIZE.y))) * 0.25;
-    COLOR = mix(center, around, 0.32);
+	vec2 p = UV;
+	if (sway) {
+		float canopy = 1.0 - smoothstep(0.70, 0.88, p.y);
+		p.x += round(sin(breeze + p.x * 9.0 + p.y * 4.0) * canopy * 2.0)
+			* TEXTURE_PIXEL_SIZE.x;
+	}
+	vec2 dx = vec2(TEXTURE_PIXEL_SIZE.x, 0.0);
+	vec2 dy = vec2(0.0, TEXTURE_PIXEL_SIZE.y);
+	vec4 c = texture(TEXTURE, p);
+	vec4 a = texture(TEXTURE, p + dx);
+	vec4 b = texture(TEXTURE, p - dx);
+	vec4 d = texture(TEXTURE, p + dy);
+	vec4 e = texture(TEXTURE, p - dy);
+	float alpha = c.a * 0.68 + (a.a + b.a + d.a + e.a) * 0.08;
+	vec3 rgb = c.rgb * c.a * 0.68
+		+ (a.rgb*a.a + b.rgb*b.a + d.rgb*d.a + e.rgb*e.a) * 0.08;
+	COLOR = tint * vec4(rgb / max(alpha, 0.001), alpha);
+}
+"""
+const STARS := """
+shader_type canvas_item;
+uniform float elapsed = 0.0;
+uniform float night = 0.0;
+void fragment() {
+	vec2 patch = floor(UV * vec2(127.0, 89.0));
+	float phase = fract(sin(dot(patch, vec2(88.1, 73.7))) * 43758.5);
+	float twinkle = pow(0.5 + 0.5 * sin(elapsed * (1.1 + phase) + phase * 55.0), 3.0);
+	float altitude = 1.0 - smoothstep(0.17, 0.43, UV.y);
+	COLOR.a *= altitude * (0.37 + 0.39 * night + twinkle * 0.34);
+}
+"""
+const ADDITIVE := """
+shader_type canvas_item;
+render_mode blend_add, unshaded;
+"""
+const FIRE_GLOW := """
+shader_type canvas_item;
+render_mode blend_add, unshaded;
+uniform float strength = 0.7;
+void fragment() {
+	float light = pow(max(1.0 - length((UV - 0.5) * 2.0), 0.0), 2.5);
+	COLOR = vec4(0.83, 0.49, 0.20, light * strength);
 }
 """
 const VIGNETTE := """
 shader_type canvas_item;
 render_mode unshaded;
 void fragment() {
-    vec2 p = UV * 2.0 - 1.0;
-    float edge = smoothstep(0.42, 1.32, length(p * vec2(0.86, 1.0)));
-    COLOR = vec4(0.06, 0.055, 0.08, edge * 0.48);
+	vec2 p = UV * 2.0 - 1.0;
+	float edge = smoothstep(0.42, 1.43, length(p * vec2(0.92, 1.0)));
+	COLOR = vec4(0.08, 0.08, 0.14, edge * 0.34);
+}
+"""
+const GOLD_GLINT := """
+shader_type canvas_item;
+uniform float sweep = -0.2;
+void fragment() {
+	vec3 gold = COLOR.rgb;
+	float edge = abs(UV.x + 0.23 * UV.y - sweep);
+	float beam = 1.0 - smoothstep(0.008, 0.080, edge);
+	float metal = smoothstep(0.57, 0.92, gold.r) * smoothstep(0.40, 0.68, gold.g);
+	COLOR.rgb = mix(gold, vec3(1.0, 0.95, 0.78), beam * metal * 0.62);
 }
 """
 
 var _elapsed: float = 0.0
-var _bg_scale: int = 2
-var _rows: Dictionary = {}
-var _caravans: Array[TextureRect] = []
-var _caravan_atlas: AtlasTexture
+var _art_viewport: SubViewport
+var _backdrop: TextureRect
+var _stage: Node2D
+var _sky: Sprite2D
+var _clouds: Sprite2D
+var _far: Sprite2D
+var _land: Sprite2D
+var _bridge_front: Sprite2D
+var _near: Sprite2D
+var _canopy: Sprite2D
+var _windows: Sprite2D
+var _glows: Sprite2D
+var _star_material: ShaderMaterial
+var _canopy_material: ShaderMaterial
+var _fire_material: ShaderMaterial
+var _logo_material: ShaderMaterial
+var _player: Sprite2D
+var _wagon: Sprite2D
+var _pedlar: Sprite2D
+var _mule: Sprite2D
+var _cart: Sprite2D
+var _cart_trader: Sprite2D
+var _fire: Sprite2D
+var _birds: Array[Sprite2D] = []
+var _smoke: Array[Sprite2D] = []
+var _leaves: Array[Sprite2D] = []
+var _butterflies: Array[Sprite2D] = []
+var _water: Array[Sprite2D] = []
+var _fireflies: Array[ColorRect] = []
 var _logo: TextureRect
 var _menu_center: CenterContainer
 var _menu_panel: PanelContainer
+var _menu_content: VBoxContainer
+var _tagline: Label
+var _menu_spacer: Control
 var _new_button: Button
 var _modal_root: Control
 var _first_button: Button
 var _version: Label
-var _fireflies: Array[ColorRect] = []
 var _shot_viewport: SubViewport
 
 
@@ -57,20 +161,12 @@ func _ready() -> void:
 	if not args.is_empty() and shot_path.is_empty():
 		get_tree().change_scene_to_file(SCENE_MAIN)
 		return
-	clip_contents = true
 	_build_background()
 	_build_menu()
 	resized.connect(_layout)
 	if not shot_path.is_empty():
 		# Reparent after the engine finishes adding the current scene.
-		var capture_size: Vector2i = requested_size
-		var filename_parts: PackedStringArray = shot_path.get_file().get_basename().split("_")
-		var height_text: String = filename_parts[-1]
-		if height_text.is_valid_int():
-			var named_height: int = int(height_text)
-			if roundi(float(named_height) * 16.0 / 9.0) == requested_size.x:
-				capture_size.y = named_height
-		_prepare_capture_viewport.call_deferred(capture_size)
+		_prepare_capture_viewport.call_deferred(_capture_size(requested_size, shot_path))
 	_layout()
 	_first_button.grab_focus.call_deferred()
 	if not shot_path.is_empty():
@@ -95,71 +191,165 @@ func _make_shader(code: String) -> ShaderMaterial:
 	return material
 
 
+func _capture_size(window: Vector2i, path: String) -> Vector2i:
+	var args: PackedStringArray = OS.get_cmdline_args()
+	var resolution: int = args.find("--resolution")
+	if resolution >= 0 and resolution + 1 < args.size():
+		var explicit: Vector2i = _parse_resolution(args[resolution + 1])
+		if explicit != Vector2i.ZERO:
+			return explicit
+	var parts: PackedStringArray = path.get_file().get_basename().split("_")
+	var suffix: String = parts[-1]
+	var named: Vector2i = _parse_resolution(suffix)
+	if named != Vector2i.ZERO:
+		return named
+	# Preserve the short title_1440 naming convention when the desktop caps the height.
+	if suffix.is_valid_int() and roundi(int(suffix) * 16.0 / 9.0) == window.x:
+		window.y = int(suffix)
+	return window
+
+
+func _parse_resolution(text: String) -> Vector2i:
+	var parts: PackedStringArray = text.split("x")
+	if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
+		var result := Vector2i(int(parts[0]), int(parts[1]))
+		if result.x > 0 and result.y > 0:
+			return result
+	return Vector2i.ZERO
+
+
+func _layer(texture: Texture2D, material: ShaderMaterial = null, bounds := Rect2()) -> Sprite2D:
+	var layer := Sprite2D.new()
+	layer.texture = texture
+	layer.centered = false
+	layer.position = ART_ORIGIN
+	layer.material = material
+	if bounds.has_area():
+		layer.region_enabled = true
+		layer.region_rect = bounds
+		layer.position += bounds.position
+	_stage.add_child(layer)
+	return layer
+
+
+func _cel(row: int) -> Sprite2D:
+	var sprite := Sprite2D.new()
+	sprite.texture = MOTION
+	sprite.hframes = 12
+	sprite.vframes = MOTION_ROWS
+	sprite.frame_coords = Vector2i(0, row)
+	# Center the cell on its foot anchor rather than its texture center.
+	sprite.offset.y = -18
+	_stage.add_child(sprite)
+	return sprite
+
+
 func _build_background() -> void:
-	var blur: ShaderMaterial = _make_shader(BLUR)
-	for name: String in ["sky", "far", "mid", "lights", "near"]:
-		var row: Control = Control.new()
-		row.name = name.capitalize()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(row)
-		_rows[name] = row
-		for i: int in range(8):
-			var tile: TextureRect = TextureRect.new()
-			tile.texture = load("res://art/title/%s.png" % name)
-			tile.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-			tile.stretch_mode = TextureRect.STRETCH_SCALE
-			tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			if name == "far" or name == "near":
-				tile.material = blur
-			row.add_child(tile)
-		if name == "mid":
-			_caravan_atlas = AtlasTexture.new()
-			_caravan_atlas.atlas = load("res://art/title/caravan.png")
-			_caravan_atlas.region = Rect2(0, 0, 64, 32)
-			for i: int in range(8):
-				var caravan: TextureRect = TextureRect.new()
-				caravan.texture = _caravan_atlas
-				caravan.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-				caravan.stretch_mode = TextureRect.STRETCH_SCALE
-				caravan.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				row.add_child(caravan)
-				_caravans.append(caravan)
-	var vignette: ColorRect = ColorRect.new()
+	# Composite and shade the world once per native pixel. The interface is
+	# drawn directly into the window, independently of the panorama scale.
+	_art_viewport = SubViewport.new()
+	_art_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(_art_viewport)
+	_backdrop = TextureRect.new()
+	_backdrop.texture = _art_viewport.get_texture()
+	_backdrop.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_backdrop.stretch_mode = TextureRect.STRETCH_SCALE
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_backdrop)
+	_stage = Node2D.new()
+	_stage.name = "Panorama"
+	_stage.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_art_viewport.add_child(_stage)
+
+	_sky = _layer(preload("res://art/title/sky.png"))
+	_star_material = _make_shader(STARS)
+	_layer(preload("res://art/title/stars.png"), _star_material)
+	_clouds = _layer(preload("res://art/title/clouds.png"))
+	for i: int in range(6):
+		_birds.append(_cel(5 + i / 2))
+	_far = _layer(preload("res://art/title/far.png"), _make_shader(BLUR), Rect2(0, 154, 1040, 160))
+	_land = _layer(preload("res://art/title/mid.png"))
+	for i: int in range(WATER.size()):
+		_water.append(_cel(11))
+	_near = _layer(preload("res://art/title/near.png"), _make_shader(BLUR), Rect2(0, 292, 1040, 198))
+	_windows = _layer(preload("res://art/title/lights.png"))
+	_glows = _layer(preload("res://art/title/glow.png"), _make_shader(ADDITIVE))
+
+	_fire_material = _make_shader(FIRE_GLOW)
+	var firelight := ColorRect.new()
+	firelight.position = Vector2(310, 307)
+	firelight.size = Vector2(84, 48)
+	firelight.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	firelight.material = _fire_material
+	_stage.add_child(firelight)
+	_fire = _cel(12)
+	_fire.position = Vector2(352, 345)
+	for i: int in range(CHIMNEYS.size() * 3):
+		_smoke.append(_cel(9))
+	for i: int in range(BUTTERFLIES.size()):
+		_butterflies.append(_cel(10))
+	_mule = _cel(3)
+	_pedlar = _cel(2)
+	_cart = _cel(4)
+	_cart_trader = _cel(13)
+	_wagon = _cel(1)
+	_player = _cel(0)
+	_bridge_front = _layer(preload("res://art/title/bridge_front.png"))
+	_bridge_front.position = Vector2(182, 289)
+
+	_canopy_material = _make_shader(BLUR)
+	_canopy_material.set_shader_parameter("sway", true)
+	_canopy = _layer(preload("res://art/title/canopy.png"), _canopy_material, Rect2(0, 284, 1040, 196))
+	for i: int in range(FOLIAGE.size() * 3):
+		_leaves.append(_cel(8))
+	for i: int in range(23):
+		var fly := ColorRect.new()
+		fly.color = Color("#f0cd75")
+		fly.size = Vector2.ONE
+		fly.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_stage.add_child(fly)
+		_fireflies.append(fly)
+	var vignette := ColorRect.new()
 	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vignette.material = _make_shader(VIGNETTE)
 	add_child(vignette)
-	for i: int in range(11):
-		var fly: ColorRect = ColorRect.new()
-		fly.color = Color("#f0cd75")
-		fly.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(fly)
-		_fireflies.append(fly)
 
 
 func _build_menu() -> void:
 	_logo = TextureRect.new()
-	_logo.texture = load("res://art/title/logo.png")
+	_logo.texture = LOGO
 	_logo.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_logo.stretch_mode = TextureRect.STRETCH_SCALE
 	_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_logo_material = _make_shader(GOLD_GLINT)
+	_logo.material = _logo_material
 	add_child(_logo)
 	_menu_center = CenterContainer.new()
-	_menu_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_menu_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_menu_center)
-	_menu_panel = UiKit.panel(0.91)
-	_menu_panel.custom_minimum_size = Vector2(440, 0)
+	_menu_panel = UiKit.panel(0.87)
+	var panel_style := _menu_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	panel_style.bg_color = Color("#191e2be0")
+	panel_style.border_color = Color("#746959")
+	panel_style.border_width_top = 2
+	panel_style.border_width_bottom = 1
+	panel_style.border_width_left = 1
+	panel_style.border_width_right = 1
+	panel_style.shadow_color = Color("#18162080")
+	panel_style.shadow_offset = Vector2(3, 4)
+	panel_style.shadow_size = 3
 	_menu_center.add_child(_menu_panel)
-	var content: VBoxContainer = VBoxContainer.new()
-	content.add_theme_constant_override("separation", 8)
+	var content := VBoxContainer.new()
+	_menu_content = content
 	_menu_panel.add_child(content)
-	var tagline: Label = UiKit.label("Every road has its price.", UiKit.BODY, UiKit.GOLD)
-	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	content.add_child(tagline)
-	var spacer: Control = Control.new()
-	spacer.custom_minimum_size.y = 3
-	content.add_child(spacer)
+	_tagline = UiKit.label("Every road has its price.", UiKit.BODY, Color("#e6c991"))
+	_tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(_tagline)
+	_menu_spacer = Control.new()
+	content.add_child(_menu_spacer)
 	if SaveSystem.has_any_save():
 		_first_button = _add_button(content, "Continue", _continue_game)
 	_new_button = _add_button(content, "New world", _new_world)
@@ -169,73 +359,201 @@ func _build_menu() -> void:
 		_add_button(content, "Load game", _open_slots.bind("load"))
 	_add_button(content, "Settings", _open_settings)
 	_add_button(content, "Quit", _quit)
-	_version = UiKit.label("v0.11", UiKit.BODY, UiKit.MUTED)
+	_version = UiKit.label("v0.12", UiKit.BODY, UiKit.MUTED)
 	_version.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_version)
 
 
 func _add_button(parent: VBoxContainer, caption: String, action: Callable) -> Button:
-	var button: Button = UiKit.button(caption, action, 24)
-	button.custom_minimum_size = Vector2(0, 45)
+	var button: Button = UiKit.button(caption, action, UiKit.TITLE)
+	_button_style(button, &"normal", Color("#282c39ec"), Color("#596068"))
+	_button_style(button, &"hover", Color("#3f3c43f0"), Color("#a08a67"))
+	_button_style(button, &"pressed", Color("#463749"), Color("#d49a48"))
+	_button_style(button, &"focus", Color.TRANSPARENT, Color("#e6c991"))
 	button.focus_mode = Control.FOCUS_ALL
 	parent.add_child(button)
 	return button
 
 
+
+func _button_style(button: Button, state: StringName, fill: Color, border: Color) -> void:
+	var style := button.get_theme_stylebox(state).duplicate() as StyleBoxFlat
+	style.bg_color = fill
+	style.border_color = border
+	style.set_border_width_all(1)
+	button.add_theme_stylebox_override(state, style)
+
+
 func _layout() -> void:
+	if _stage == null:
+		return
 	var view: Vector2 = get_viewport_rect().size
-	_bg_scale = maxi(1, ceili(view.y / float(NATIVE.y)))
-	_logo.size = Vector2(300, 75) * _bg_scale
-	_logo.position = Vector2(roundf((view.x - _logo.size.x) * 0.5), roundf(view.y * 0.052))
-	_version.position = Vector2(19, view.y - 29)
-	_update_layers()
+	var scene_scale: int = maxi(1, maxi(roundi(view.y / 360.0),
+		ceili(maxf(view.x / STAGE_SIZE.x, view.y / STAGE_SIZE.y))))
+	var native_view: Vector2 = (view / scene_scale).ceil().max(Vector2(2, 2))
+	_art_viewport.size = Vector2i(native_view)
+	_stage.position = (native_view * 0.5 - FRAME_CENTER).round()
+	_backdrop.size = native_view * scene_scale
+	_backdrop.position = ((view - _backdrop.size) * 0.5).round()
+	var logo_scale: int = 2 if view.y >= 920 and view.x >= 930 else 1
+	_logo.size = LOGO.get_size() * logo_scale
+	_layout_menu(view, scene_scale)
+	_update_logo(view)
+
+
+func _layout_menu(view: Vector2, scene_scale: int) -> void:
+	var button_font: int = UiKit.FONT_PX * maxi(2, roundi(scene_scale * 0.75))
+	var small_font: int = UiKit.FONT_PX * maxi(1, roundi(scene_scale * 0.42))
+	var spacing: int = maxi(4, roundi(scene_scale * 5.0 / 3.0))
+	var panel_style := _menu_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	panel_style.set_content_margin_all(4 * scene_scale)
+	_menu_content.add_theme_constant_override("separation", spacing)
+	_menu_spacer.custom_minimum_size.y = spacing
+	_tagline.add_theme_font_size_override("font_size", small_font)
+	_version.add_theme_font_size_override("font_size", small_font)
+	for child: Node in _menu_content.get_children():
+		if child is Button:
+			child.add_theme_font_size_override("font_size", button_font)
+			child.custom_minimum_size.y = 14 * scene_scale
+
+	var menu_width: float = minf(view.x - 32.0, maxf(220.0, 103.0 * scene_scale))
+	_menu_panel.custom_minimum_size.x = menu_width
+	_menu_center.size = _menu_panel.get_combined_minimum_size()
+	var menu_center: Vector2 = Vector2(maxf(menu_width * 0.5 + 20.0, view.x * 0.174),
+		maxf(view.y * 0.514, _logo.size.y + 24.0 + _menu_center.size.y * 0.5))
+	_menu_center.position = (menu_center - _menu_center.size * 0.5).round()
+	_version.position = Vector2(6 * scene_scale, view.y - 5 * scene_scale
+		- _version.get_combined_minimum_size().y)
 
 
 func _process(delta: float) -> void:
 	_elapsed += delta
 	if get_tree().root.content_scale_factor != 1.0:
 		get_tree().root.content_scale_factor = 1.0
-	_update_layers()
+	if _stage == null:
+		return
+	_update_light()
+	_update_road()
+	_update_ambience()
+	_update_logo(get_viewport_rect().size)
 
 
-func _update_layers() -> void:
-	var view: Vector2 = get_viewport_rect().size
-	var tile_w: int = NATIVE.x * _bg_scale
-	var tile_h: int = NATIVE.y * _bg_scale
-	var top: int = roundi((view.y - tile_h) * 0.5)
-	var speeds: Dictionary = {"sky": 0.0, "far": 0.8, "mid": 2.3, "lights": 2.3, "near": 4.6}
-	for name: String in ["sky", "far", "mid", "lights", "near"]:
-		if not _rows.has(name):
-			return  # torn down already (a --shot or --new start skips the title)
-		var row: Control = _rows[name]
-		var offset: int = posmod(roundi(_elapsed * float(speeds[name]) * _bg_scale), tile_w)
-		var tiles: Array[Node] = row.get_children()
-		for i: int in range(8):
-			var tile: TextureRect = tiles[i] as TextureRect
-			tile.position = Vector2((i - 1) * tile_w - offset, top)
-			tile.size = Vector2(tile_w, tile_h)
-			tile.visible = tile.position.x < view.x and tile.position.x + tile_w > 0
-			if name == "lights":
-				tile.modulate.a = 0.78 + 0.22 * sin(_elapsed * 2.1 + float(i) * 1.7)
-	for i: int in range(_caravans.size()):
-		var world_x: float = fposmod(420.0 + _elapsed * 6.0, float(NATIVE.x))
-		var road_y: float = 286.0 + 9.0 * sin(TAU * world_x / 640.0 + 0.9) + 3.0 * sin(2.0 * TAU * world_x / 640.0 + 0.477)
-		var offset: int = posmod(roundi(_elapsed * 2.3 * _bg_scale), tile_w)
-		var caravan: TextureRect = _caravans[i]
-		caravan.position = Vector2((i - 1) * tile_w - offset + roundi(world_x * _bg_scale), top + roundi((road_y - 24.0) * _bg_scale))
-		caravan.size = Vector2(64, 32) * _bg_scale
-		caravan.visible = caravan.position.x < view.x and caravan.position.x + caravan.size.x > 0
-	_caravan_atlas.region.position.x = 64.0 if int(_elapsed * 4.0) % 2 else 0.0
-	# Fireflies float in front of the shallow-focus foreground.
-	var s: float = float(_bg_scale)
-	for i: int in range(11):
-		var x: float = fposmod(47.0 + i * 73.0 + sin(_elapsed * 0.43 + i) * 13.0, 640.0) * s
-		var y: float = (318.0 + sin(_elapsed * 0.8 + i * 1.9) * 12.0 + float(i % 3) * 4.0) * s
-		x = fposmod(x + view.x * 0.22, view.x)
+func _update_logo(view: Vector2) -> void:
+	var opening: float = smoothstep(0.0, 0.8, _elapsed)
+	var bob: float = sin(_elapsed * 1.2) * 1.5
+	_logo.position = Vector2(roundf((view.x - _logo.size.x) * 0.5),
+		roundf(view.y * 0.036 - 9.0 * (1.0 - opening) + bob))
+	_logo.modulate.a = opening
+	var sweep: float = fposmod(_elapsed + 1.2, 6.8) / 1.9 - 0.24
+	_logo_material.set_shader_parameter("sweep", sweep)
+
+
+func _update_light() -> void:
+	var night: float = 0.5 - 0.5 * cos(TAU * fposmod(_elapsed + 5.0, 60.0) / 60.0)
+	var land: Color = Color("#fff3f0").lerp(Color("#a0afd8"), night)
+	var sky: Color = Color.WHITE.lerp(Color("#9db0e6"), night)
+	_sky.modulate = sky
+	_clouds.modulate = sky
+	_far.modulate = sky
+	_land.modulate = land
+	_bridge_front.modulate = land
+	_near.modulate = land
+	_canopy.modulate = land * Color("#c3c7cc")
+	_player.modulate = land
+	_wagon.modulate = land
+	_pedlar.modulate = land
+	_mule.modulate = land
+	_cart.modulate = land
+	_cart_trader.modulate = land
+	_windows.modulate.a = 0.67 + night * 0.33
+	_glows.modulate.a = 0.52 + night * 0.48
+	_star_material.set_shader_parameter("elapsed", _elapsed)
+	_star_material.set_shader_parameter("night", night)
+	_canopy_material.set_shader_parameter("breeze", _elapsed * 0.68)
+	_clouds.position.x = ART_ORIGIN.x + roundf(sin(_elapsed * 0.047) * 25.0)
+	_far.position.x = ART_ORIGIN.x + roundf(sin(_elapsed * 0.045) * 9.0)
+	var flicker: float = sin(_elapsed * 9.3) * 0.08 + sin(_elapsed * 19.1) * 0.043
+	_fire_material.set_shader_parameter("strength", 0.58 + night * 0.26 + flicker)
+	_fire.frame_coords.x = int(_elapsed * 7.8) % 4
+
+
+func _road_y(x: float) -> float:
+	for i: int in range(1, TRACK.size()):
+		var a: Vector2 = TRACK[i - 1]
+		var b: Vector2 = TRACK[i]
+		if x <= b.x:
+			return lerpf(a.y, b.y, inverse_lerp(a.x, b.x, x))
+	var end: Vector2 = TRACK[-1]
+	return end.y
+
+
+func _walker(sprite: Sprite2D, x: float, lane: float, rate: float, count: int) -> void:
+	sprite.position = Vector2(roundf(x), roundf(_road_y(x) + lane))
+	sprite.frame_coords.x = int(_elapsed * rate) % count
+
+
+func _update_road() -> void:
+	var wagon_x: float = fposmod(369.0 + 9.1 * _elapsed + 270.0, 1200.0) - 270.0
+	var pedlar_x: float = fposmod(581.0 - 11.6 * _elapsed + 270.0, 1200.0) - 270.0
+	var cart_x: float = fposmod(-95.0 + 10.7 * _elapsed + 270.0, 1200.0) - 270.0
+	_walker(_wagon, wagon_x, 7.0, 5.9, 6)
+	_walker(_player, wagon_x - 37.0, 8.0, 7.5, 8)
+	_walker(_mule, pedlar_x + 29.0, -6.0, 6.8, 6)
+	_walker(_pedlar, pedlar_x, -5.0, 8.6, 8)
+	_walker(_cart, cart_x, 4.0, 6.7, 4)
+	_walker(_cart_trader, cart_x + 17.0, 5.0, 7.9, 8)
+
+
+func _update_ambience() -> void:
+	for i: int in range(_birds.size()):
+		var flock: int = i / 2
+		var flight: float = fposmod(_elapsed + 21.0 - flock * 11.0, 38.0)
+		var speed: float = 36.0 + flock * 5.0
+		var direction: float = -1.0 if flock == 1 else 1.0
+		var x: float = (-233.0 if direction > 0.0 else 874.0) + direction * flight * speed
+		var bird: Sprite2D = _birds[i]
+		bird.visible = x > -255.0 and x < 880.0
+		bird.flip_h = direction < 0.0
+		bird.position = Vector2(x - (i % 2) * 18.0, float(BIRD_HEIGHTS[flock]) + (i % 2) * 6.0
+			+ sin(flight * 1.1 + i * 0.5) * 3.0).round()
+		bird.frame_coords.x = int(flight * (8.0 + flock * 0.7) + i * 2.0) % 12
+	for i: int in range(_smoke.size()):
+		var outlet: Vector2 = CHIMNEYS[i / 3]
+		var age: float = fposmod(_elapsed / 4.8 + (i % 3) / 3.0 + i / 17.0, 1.0)
+		var puff: Sprite2D = _smoke[i]
+		puff.position = (outlet + Vector2(age * 28.0 + sin(age * 8.0 + i) * age * 4.0,
+			-age * 31.0 + 4.0)).round()
+		puff.frame_coords.x = mini(5, int(age * 6.0))
+		puff.modulate.a = smoothstep(0.0, 0.16, age) * (1.0 - age) * 0.64
+	for i: int in range(_water.size()):
+		var glint: Sprite2D = _water[i]
+		var time: float = fposmod(_elapsed + i * 0.81, 3.4)
+		glint.visible = time < 1.15
+		glint.position = WATER[i] + Vector2(roundf(time * 4.0), 1.0)
+		glint.frame_coords.x = mini(5, int(time * 5.3))
+		glint.modulate.a = 0.55
+	for i: int in range(_leaves.size()):
+		var leaf: Sprite2D = _leaves[i]
+		var origin: Vector2 = FOLIAGE[i / 3]
+		var fall: float = fposmod(_elapsed * 0.11 + i * 0.27, 1.0)
+		leaf.position = (origin + Vector2(fall * 34.0 + sin(fall * 16.0 + i) * 8.0,
+			fall * 73.0)).round()
+		leaf.frame_coords.x = int(_elapsed * 3.0 + i) % 4
+		leaf.modulate.a = sin(PI * fall) * 0.76
+	for i: int in range(_butterflies.size()):
+		var flutter: float = _elapsed * 0.83 + i * 2.3
+		var butterfly: Sprite2D = _butterflies[i]
+		butterfly.position = (BUTTERFLIES[i] + Vector2(sin(flutter) * 18.0,
+			cos(flutter * 1.6) * 7.0)).round()
+		butterfly.flip_h = cos(flutter) < 0.0
+		butterfly.frame_coords.x = int(_elapsed * 11.0 + i) % 4
+	for i: int in range(_fireflies.size()):
+		var phase: float = _elapsed * 0.63 + i * 3.14
+		var center_x: float = -98.0 + fposmod(i * 59.0, 884.0)
 		var fly: ColorRect = _fireflies[i]
-		fly.position = Vector2(roundf(x), roundf(y))
-		fly.size = Vector2(s, s)
-		fly.modulate.a = 0.65 + 0.3 * sin(_elapsed * 2.0 + i)
+		fly.position = Vector2(center_x + sin(phase) * 12.0,
+			314.0 + (i % 4) * 10.0 + cos(phase * 1.7) * 8.0).round()
+		fly.modulate.a = pow(0.5 + 0.5 * sin(phase * 2.9), 3.0) * 0.9
 
 
 func _coin() -> void:

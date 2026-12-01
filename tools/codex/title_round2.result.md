@@ -1,0 +1,7 @@
+Rebuilt the [title scene](C:/Users/itsre/Dropbox/Tools/pixel-rpg/scenes/title.tscn) and [title script](C:/Users/itsre/Dropbox/Tools/pixel-rpg/src/ui/title_screen.gd) around a 48-colour dusk panorama. The left-side UiKit menu keeps the town and caravan visible, and keyboard and mouse checks passed.
+
+- Chose the hand-drawn brass ribbon and engraved road after comparing it with a slate guild sign and cart wheels. The wordmark drops in, bobs, and catches a sweeping glint. [Concept sheet](C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/_work/title_wordmarks.png)
+- Reused HD buildings, lit windows, foliage, bridge rails, road decals, and walk sheets. The caravan and traders cross the road as clouds, birds, smoke, leaves, and insects move. Lanterns brighten and the campfire flickers through the dusk cycle.
+- Verified all 11 title PNGs and regenerated the [contact sheet](C:/Users/itsre/Dropbox/Tools/pixel-rpg/art/contact_sheet.png). Both Git Bash suites finished with **0 failures**. The full art verifier still flags pre-existing icon and item mismatches.
+
+Vulkan crashed at startup, so I captured and inspected all four sizes in OpenGL. [720p](C:/Users/itsre/Dropbox/Tools/pixel-rpg/screenshots/title_720.png) · [1080p](C:/Users/itsre/Dropbox/Tools/pixel-rpg/screenshots/title_1080.png) · [1440p](C:/Users/itsre/Dropbox/Tools/pixel-rpg/screenshots/title_1440.png) · [Ultrawide](C:/Users/itsre/Dropbox/Tools/pixel-rpg/screenshots/title_3440x1440.png)
