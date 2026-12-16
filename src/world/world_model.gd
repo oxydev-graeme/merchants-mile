@@ -24,6 +24,7 @@ var river_chunks: Dictionary = {}  ## chunk -> true where a river runs (towns ke
 var bridges: Array = []        ## road bridges, {mid, from, to, vertical} (tiles); each has a toll (Tolls)
 var bridge_tiles: Dictionary = {}  ## deck tile Vector2i -> index into bridges
 var fords: Array = []          ## Vector2i: the middle of each ford, a slow toll-free crossing (Tolls)
+var settlement_streets: Dictionary = {}  # One-cell paths need their full paving visible.
 var overrides: Dictionary = {}  ## chunk Vector2i -> {tile Vector2i -> tile index} (roads, plazas)
 var removed: Dictionary = {}    ## tile Vector2i -> game hour it grows back (INF: never): trees felled, rocks mined (saved)
 var regrowing: Dictionary = {}  ## tile Vector2i -> GameClock hour it fruits again: a picked bush shows its "bare" tile (saved)

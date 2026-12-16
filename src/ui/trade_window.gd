@@ -20,6 +20,13 @@ var _standing: Label
 var _status: Label
 var _tabs: TabContainer
 var _grid: GridContainer
+var _market_scroll: ScrollContainer
+var _search: LineEdit
+var _order: OptionButton
+var _filter: OptionButton
+var _matches: Label
+var _empty: Label
+var _cells: Dictionary = {}
 var _notices: VBoxContainer
 var _inn: VBoxContainer
 var _stable: VBoxContainer
@@ -73,12 +80,45 @@ func _ready() -> void:
 	_tabs = TabContainer.new()
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(_tabs)
-	var market_scroll := _tab("Market")
+	var market := VBoxContainer.new()
+	market.name = "Market"
+	_tabs.add_child(market)
+	var tools := HBoxContainer.new()
+	tools.add_theme_constant_override("separation", 10)
+	market.add_child(tools)
+	_search = LineEdit.new()
+	_search.placeholder_text = "Search goods   /   Ctrl+F"
+	_search.clear_button_enabled = true
+	_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_search.add_theme_font_override("font", _title.get_theme_font("font"))
+	tools.add_child(_search)
+	_filter = OptionButton.new()
+	for label in ["All goods", "In my pack", "In stock", "Made here", "Wanted here", "Supply notices"]:
+		_filter.add_item(label)
+	tools.add_child(_filter)
+	_order = OptionButton.new()
+	for label in ["Market order", "Name A to Z", "Lowest buy price", "Highest sell price", "Most in stock", "Most carried", "Best known margin"]:
+		_order.add_item(label)
+	_order.tooltip_text = "Sort when selected. Rows keep their order as you trade. Margin uses the best remembered selling price elsewhere less the local buy price."
+	tools.add_child(_order)
+	_matches = UiKit.label("", 14, UiKit.GOLD)
+	_matches.custom_minimum_size.x = 64
+	tools.add_child(_matches)
+	tools.add_child(UiKit.button("Reset", _reset_market))
+	_search.text_changed.connect(func(_text): _filter_market())
+	_filter.item_selected.connect(func(_idx): _filter_market())
+	_order.item_selected.connect(func(_idx): _filter_market())
+	_empty = UiKit.label("No matches. Change the search or reset the filters.", 14, UiKit.MUTED)
+	market.add_child(_empty)
+	_market_scroll = ScrollContainer.new()
+	_market_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_market_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	market.add_child(_market_scroll)
 	_grid = GridContainer.new()
 	_grid.columns = MARKET_COLS.size()
 	_grid.add_theme_constant_override("h_separation", 10)
 	_grid.add_theme_constant_override("v_separation", 4)
-	market_scroll.add_child(_grid)
+	_market_scroll.add_child(_grid)
 	_notices = VBoxContainer.new()
 	_notices.add_theme_constant_override("separation", 10)
 	_notices.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -124,7 +164,10 @@ func _ready() -> void:
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	foot.add_child(_hint)
 	foot.add_child(UiKit.button("Close", close))
-	Events.inventory_changed.connect(_refresh)
+	# open() refreshes unconditionally. Never reprice a hidden market on pack changes.
+	Events.inventory_changed.connect(func():
+		if visible:
+			_refresh())
 
 
 func _tab(title: String) -> ScrollContainer:
@@ -169,17 +212,21 @@ func open(p_town_id: String, p_service: String = "") -> void:
 	visible = true
 	get_tree().paused = true
 	var lv := Ports.level(town_id)
+	# Port services share the market counter even if the shore has no building lots.
+	var port_counter := service == "Market" and bool(lv.get("jetty", false))
+	if port_counter:
+		_title.text = GameState.town_name(town_id)
 	var need := {"Harbour": "jetty", "Shipyard": "shipyard", "Warehouse": "harbour", "Customs": "customs"}
 	for i in TABS.size():
 		var hide: bool = service != "" and TABS[i] != service
+		if port_counter and need.has(TABS[i]):
+			hide = false
 		if need.has(TABS[i]) and not lv.get(need[TABS[i]], false):
 			hide = true  # a port too small for it (or no harbour at all)
 		_tabs.set_tab_hidden(i, hide)
 	_tabs.current_tab = 0 if service == "" else maxi(0, TABS.find(service))
-	_tabs.tabs_visible = service == ""
-	var first: Button = _rows.values()[0].buy if not _rows.is_empty() else null
-	if first:
-		first.grab_focus()
+	_tabs.tabs_visible = service == "" or port_counter
+	_reset_market()
 
 
 func close() -> void:
@@ -190,8 +237,22 @@ func close() -> void:
 	closed.emit()
 
 
+func _input(event: InputEvent) -> void:
+	if not visible or _tabs.current_tab != 0 or not event is InputEventKey or not event.pressed:
+		return
+	if event.ctrl_pressed and event.keycode == KEY_F:
+		_search.grab_focus()
+		_search.select_all()
+		get_viewport().set_input_as_handled()
+	elif _search.has_focus() and event.keycode == KEY_ESCAPE:
+		_search.clear()
+		_search.release_focus()
+		_filter_market()
+		get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("interact")):
+	if visible and (event.is_action_pressed("ui_cancel") or (event.is_action_pressed("interact") and not _search.has_focus())):
 		close()
 		get_viewport().set_input_as_handled()
 
@@ -204,7 +265,69 @@ func _qty() -> int:
 
 # --- Market --------------------------------------------------------------------
 
+func _reset_market() -> void:
+	_search.clear()
+	_order.select(0)
+	_filter.select(0)
+	_filter_market()
+
+
+func _filter_market(reset_scroll: bool = true) -> void:
+	if _cells.is_empty():
+		return
+	var m: Market = GameState.markets[town_id]
+	var query := _search.text.strip_edges().to_lower()
+	var requested := {}
+	if _filter.selected == 5:
+		for q in GameState.quests.active + GameState.quests.offers_for(town_id):
+			if q.template == "supply" and q.town_id == town_id:
+				requested[q.data.good] = true
+	var visible_goods: Array = []
+	var scores := {}
+	for g in _rows:
+		var title := str(Content.get_entry("goods", g).name).to_lower()
+		var show_row := query.is_empty() or title.contains(query)
+		match _filter.selected:
+			1: show_row = show_row and GameState.cargo_qty(g) > 0
+			2: show_row = show_row and (m.available(g) > 0 or Standing.reserve_left(town_id, g) > 0)
+			3: show_row = show_row and m.is_producer(g)
+			4: show_row = show_row and m.is_consumer(g)
+			5: show_row = show_row and requested.has(g)
+		for cell in _cells[g]:
+			cell.visible = show_row
+		if not show_row:
+			continue
+		visible_goods.append(g)
+		match _order.selected:
+			1: scores[g] = title
+			2: scores[g] = m.buy_price(g)
+			3: scores[g] = -Perish.price(g, m.sell_price(g))
+			4: scores[g] = -m.available(g)
+			5: scores[g] = -GameState.cargo_qty(g)
+			6:
+				var best := GameState.best_known_sell(g, town_id)
+				scores[g] = m.buy_price(g) - int(best.price) if not best.is_empty() else 999999
+	if not reset_scroll:
+		visible_goods.sort_custom(func(a, b): return _cells[a][0].get_index() < _cells[b][0].get_index())
+	elif _order.selected > 0:
+		visible_goods.sort_custom(func(a, b): return scores[a] < scores[b] if scores[a] != scores[b] else a < b)
+	var index := MARKET_COLS.size()
+	for g in visible_goods:
+		for cell in _cells[g]:
+			if cell.get_index() != index:
+				_grid.move_child(cell, index)
+			index += 1
+	_matches.text = "%d / %d" % [visible_goods.size(), _rows.size()]
+	_empty.visible = visible_goods.is_empty()
+	_grid.visible = not _empty.visible
+	if reset_scroll:
+		_market_scroll.scroll_vertical = 0
+		_hover = []
+		_show_quote()
+
+
 func _build_market() -> void:
+	_cells.clear()
 	UiKit.clear(_grid)
 	_rows = {}
 	_hover = []
@@ -213,6 +336,7 @@ func _build_market() -> void:
 	var m: Market = GameState.markets[town_id]
 	var goods: Array = m.goods()
 	for g in goods:
+		var start := _grid.get_child_count()
 		var good := Content.get_entry("goods", g)
 		var name_box := HBoxContainer.new()
 		var icon := TextureRect.new()
@@ -251,6 +375,9 @@ func _build_market() -> void:
 		_grid.add_child(_cell(row.have, 6))
 		_grid.add_child(_cell(row.best, 7))
 		_rows[g] = row
+		_cells[g] = []
+		for i in range(start, _grid.get_child_count()):
+			_cells[g].append(_grid.get_child(i))
 
 
 ## Pin a market cell to its column's width (col -1: just clip). Labels clip with an ellipsis
@@ -342,6 +469,7 @@ func _refresh() -> void:
 		row.have.tooltip_text = row.have.text
 	_show_quote()
 	if visible:
+		_filter_market(false)
 		_build_notices()
 		_build_stable()
 		_build_workshop()
@@ -411,6 +539,7 @@ func _build_notices() -> void:
 				_build_notices()))
 	_build_news()
 	_notices.add_child(UiKit.label("Notice board", 16, UiKit.GOLD))
+	_notices.add_child(UiKit.label("Sell supplies here to fill notices automatically. Sales count toward the reward. Accept to reserve a job.", 13, UiKit.MUTED))
 	var offers := qs.offers_for(town_id)
 	if offers.is_empty():
 		_notices.add_child(UiKit.label("Nothing posted today. New notices go up each morning.", 14, UiKit.MUTED))
@@ -436,18 +565,36 @@ func _build_news() -> void:
 		_notices.add_child(news_label(e, here))
 
 
-static func news_label(e: Dictionary, from_tile: Vector2) -> Label:
+static func news_label(e: Dictionary, from_tile: Vector2, local: bool = false) -> PanelContainer:
 	var me := GameState.market_events
 	var t: Dictionary = GameState.world.town_by_id[e.town_id]
 	var dist := int(Vector2(t.tile).distance_to(from_tile))
 	var where := "here" if dist < 1 else "%d tiles away" % dist
 	var left := me.days_left(e)
 	var when := "ends today" if left < 1 else ("about %d more day%s" % [left, "" if left == 1 else "s"])
-	var col := UiKit.GOOD if str(me.def_of(e).get("effect", "")) == "cheap" else UiKit.GOLD
-	var notice := "  An urgent supply notice is up there." if GameState.quests.has_event_offer(e) else ""
-	var l := UiKit.label("%s  (%s, %s)%s" % [me.headline(e), where, when, notice], 14, col)
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	return l
+	var info := me.def_of(e)
+	var glut := str(info.effect) == "cheap"
+	var col := UiKit.GOOD if glut else Color("#ffa071")
+	var panel := PanelContainer.new()
+	var style := UiKit._box(Color("#19332c") if glut else Color("#402526"), col, 0, 8)
+	style.border_width_left = 4
+	panel.add_theme_stylebox_override("panel", style)
+	var body := VBoxContainer.new()
+	panel.add_child(body)
+	var header := HBoxContainer.new()
+	body.add_child(header)
+	var title := UiKit.label(("" if glut else "!  ") + str(info.name).to_upper(), 14, col)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	for g in e.goods:
+		header.add_child(UiKit.item(g))
+	var headline := UiKit.label(me.headline(e), 14)
+	headline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(headline)
+	body.add_child(UiKit.label(when if local else where + "    /    " + when, 12, col))
+	if GameState.quests.has_event_offer(e):
+		body.add_child(UiKit.label("Urgent supply notice available", 12, UiKit.GOLD))
+	return panel
 
 
 func _quest_row(q: Dictionary, action: String, cb: Callable) -> Control:
@@ -455,7 +602,7 @@ func _quest_row(q: Dictionary, action: String, cb: Callable) -> Control:
 	h.add_theme_constant_override("separation", 12)
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(UiKit.label("%s  ·  %d gold" % [q.title, int(q.reward_gold)], 15))
+	v.add_child(UiKit.label("%s  ·  %d gold" % [q.title, GameState.quests.reward_for(q)], 15))
 	var limit := "%d hours" % int(q.get("duration_hours", 0)) if q.state == "offer" else "%d hours left" % int(GameState.quests.hours_left(q))
 	var d := UiKit.label(GameState.quests.describe(q) + "  Time limit: " + limit + ".", 13, UiKit.MUTED)
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -894,7 +1041,7 @@ func _build_inn() -> void:
 		if GameState.gold() < cost:
 			Events.message.emit("You can't afford a room.")
 			return
-		GameState.add_gold(-cost)
+		GameState.add_gold(-cost, "Inn")
 		GameClock.skip_to_hour(wake)
 		GameState.heal(9999)
 		Events.message.emit("You wake rested. %s." % GameClock.time_string())

@@ -47,7 +47,7 @@ static func pay(amount: int, where: String, town_id: String, roll: float) -> Dic
 		return {"ok": true, "msg": ""}
 	if GameState.gold() < amount:
 		return {"ok": false, "msg": "The keeper bars the way: %d gold toll at %s for your load, and you have %d. Lighten your pack, or find another way across." % [amount, where, GameState.gold()]}
-	GameState.add_gold(-amount)
+	GameState.add_gold(-amount, "Toll", town_id)
 	GameState.stats.tolls = int(GameState.stats.get("tolls", 0)) + amount
 	Events.toll_paid.emit(amount)
 	var msg := "You pay %d gold toll at %s." % [amount, where]
@@ -77,7 +77,7 @@ static func search(town_id: String) -> String:
 		if Content.get_entry("goods", g).get("contraband", false):
 			GameState.remove_cargo(g, GameState.cargo_qty(g))
 	var fine := mini(GameState.gold(), units * Content.cfg_i("tolls.fine_per_unit", 8))
-	GameState.add_gold(-fine)
+	GameState.add_gold(-fine, "Fine", town_id)
 	GameState.stats.seized = int(GameState.stats.get("seized", 0)) + units
 	if town_id != "":
 		Standing.add(town_id, -Content.cfg_f("tolls.standing_loss", 8.0))
@@ -94,7 +94,7 @@ static func sneak_in(town_id: String, roll: float) -> String:
 	if roll >= Content.cfg_f("tolls.watch_chance", 0.3):
 		return "You slip into %s past the gate, toll unpaid." % GameState.town_name(town_id) if due > 0 else ""
 	var fine := mini(GameState.gold(), ceili(due * Content.cfg_f("tolls.fine_mult", 2.0)))
-	GameState.add_gold(-fine)
+	GameState.add_gold(-fine, "Fine", town_id)
 	var msg := "The watch catches you coming into %s the back way%s." % [GameState.town_name(town_id), " and fines you %d gold" % fine if fine > 0 else ""]
 	var s := search(town_id)
 	return msg + (" " + s if s != "" else "")

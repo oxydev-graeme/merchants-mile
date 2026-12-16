@@ -109,7 +109,10 @@ static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator, b
 	for i in buildings_for(top) - SERVICE_BUILDINGS.size():
 		queue.append(str(homes[rng.randi() % homes.size()]))
 	var clutter: Array = Content.get_entry("town_types", str(town.type)).get("clutter", ["barrel", "crates", "planter", "bench"])
-	var lots := _ring_lots(plaza_r, ts) + _lots(arms, ts)
+	# Reserve the same side streets at every growth band. Each pair encloses
+	# a block between two approach roads, leaving the central square intact.
+	var lanes := _side_streets(w, town, arms, occupied, plaza_r, street)
+	var lots := _ring_lots(plaza_r, ts) + _lots(arms + lanes, ts)
 	var doors: Array[Rect2] = []  # the ground in front of each service building's door
 	var shown := buildings_for(band)
 	var keep: Array = out.buildings.duplicate()  # what this band shows
@@ -161,6 +164,10 @@ static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator, b
 		if reach > plaza_r + 2:
 			out.arms.append({"dir": d, "from": arm.from, "to": Vector2(d) * reach * ts})
 
+	for lane in lanes:
+		out.arms.append(lane)
+	out["lanes"] = lanes.size()
+
 	# Lamps: two on the square, then along each street, spaced well apart so pools of light
 	# don't merge and wash the screen out.
 	var gap := Content.cfg_f("towns.lamp_spacing_tiles", 8.0) * ts
@@ -174,23 +181,29 @@ static func build(w: WorldModel, town: Dictionary, rng: RandomNumberGenerator, b
 		var side := Vector2(d.y, d.x)
 		var along := gap * 0.75
 		while along < a0.distance_to(a1):
-			out.lamps.append(a0 + d * along + side * flip * (STREET_HALF + 0.9) * ts + Vector2(0, 4))
+			var lamp := a0 + d * along + side * flip * (STREET_HALF + 0.9) * ts + Vector2(0, 4)
+			if not out.lamps.any(func(other): return lamp.distance_to(other) < gap * 0.5):
+				out.lamps.append(lamp)
 			flip = -flip
 			along += gap
 
 	# Walk points for villagers: the square's middle plus points down each street.
+	var junctions := {}
 	var walk: Array = [Vector2.ZERO, Vector2(-plaza_r * 0.5, plaza_r * 0.3) * ts, Vector2(plaza_r * 0.5, plaza_r * 0.3) * ts]
 	for arm in out.arms:
 		var a0: Vector2 = arm.from
 		var a1: Vector2 = arm.to
 		for f in [0.0, 0.5, 1.0]:
+			if arm.has("side_street"):
+				junctions[walk.size()] = a0
 			walk.append(a0.lerp(a1, f))
+	out["junctions"] = junctions
 	out["walk"] = walk
 	var reach := float(plaza_r)
 	for arm in out.arms:
 		reach = maxf(reach, (arm.to as Vector2).length() / ts)
 	out.radius = reach + 2.0
-	var full := float(plaza_r)
+	var full := maxf(float(plaza_r), reach)
 	for arm in arms:
 		full = maxf(full, float(arm.length))
 	out["max_radius"] = full + 2.0  ## the safe zone at the largest band: nobody may build inside it
@@ -289,6 +302,46 @@ static func _rejoin_roads(w: WorldModel, town: Dictionary, arms: Array, plaza_r:
 
 ## Lots down both sides of each street: {"arm", "t" (px along), "side" (-1/1)}, nearest the
 ## square first so the inn and tavern get the best spots.
+static func _side_streets(w: WorldModel, town: Dictionary, arms: Array, occupied: Array[Rect2], plaza: int, street: int) -> Array:
+	var lanes: Array = []
+	var ts := w.tile_size
+	var key := absi(hash([w.world_seed, town.id, "blocks"]))
+	var center: Vector2i = town.tile
+	for i in 4:
+		if lanes.size() >= 2 * mini(4, start_band(town) + 1):
+			break
+		var a := DIRS[(key + i) % 4]
+		var b := DIRS[(key + i + 1) % 4]
+		var x := plaza + 3 + (key >> (i + 2)) % 3
+		var y := plaza + 3 + (key >> (i + 5)) % 3
+		var links := arms.filter(func(arm): return (arm.dir == a and arm.length >= x) or (arm.dir == b and arm.length >= y))
+		if links.size() != 2:
+			continue
+		var corner := a * x + b * y
+		var cells: Array[Vector2i] = []
+		for k in range(y + 1):
+			cells.append(a * x + b * k)
+		for k in range(x):
+			cells.append(b * y + a * k)
+		if not cells.all(func(p): return _buildable(w, center + p, true)):
+			continue
+		for start in [a * x, b * y]:
+			var dir := Vector2i(Vector2(corner - start).normalized())
+			var p0 := Vector2(start) * ts
+			var p1 := Vector2(corner) * ts
+			occupied.append(Rect2(p0, Vector2.ZERO).expand(p1).grow(ts * 1.4))
+			lanes.append({"dir": dir, "from": p0, "to": p1, "side_street": true, "reach": 0})
+		for arm in links:
+			arm.reach = maxi(int(arm.reach), x if arm.dir == a else y)
+		# All reserved lanes with houses need paving even before further growth.
+		for p in cells:
+			_pave(w, center + p, street)
+			var inward := -a if p.x * a.x + p.y * a.y == x else -b
+			if _buildable(w, center + p + inward, true):
+				_pave(w, center + p + inward, street)
+	return lanes
+
+
 static func _lots(arms: Array, ts: int) -> Array:
 	var lots: Array = []
 	for arm in arms:
@@ -297,9 +350,9 @@ static func _lots(arms: Array, ts: int) -> Array:
 		var t := ts * 0.5
 		while t < a0.distance_to(a1) - ts:
 			for side in [-1, 1]:
-				lots.append({"arm": arm, "t": t, "side": side})
+				lots.append({"arm": arm, "t": t, "side": side, "order": t + (ts if arm.has("side_street") else 0)})
 			t += ts * 1.5
-	lots.sort_custom(func(x, y): return x.t < y.t)
+	lots.sort_custom(func(x, y): return x.order < y.order)
 	return lots
 
 

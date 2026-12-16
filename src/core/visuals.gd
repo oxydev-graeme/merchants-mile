@@ -32,11 +32,25 @@ static func load_image(path: String) -> Image:
 	return null
 
 
+## Load a PNG as a texture, or null if missing. An imported file is used as it is: going through
+## load_image() would read the pixels back from the GPU and upload them again, a stall that showed
+## as a hitch the first time each sprite appeared (worst on slower machines).
+static func load_texture(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		var tex: Texture2D = load(path)
+		if tex:
+			return tex
+	if FileAccess.file_exists(path):  # not imported yet (a fresh drop, before the editor runs)
+		var img := Image.load_from_file(path)
+		if img and not img.is_empty():
+			return ImageTexture.create_from_image(img)
+	return null
+
+
 static func _texture_from(path: String) -> Texture2D:
 	if _cache.has(path):
 		return _cache[path]
-	var img := load_image(path)
-	var tex: Texture2D = ImageTexture.create_from_image(img) if img else null
+	var tex := load_texture(path)
 	_cache[path] = tex
 	return tex
 
@@ -51,10 +65,9 @@ static func _art_texture(rel: String) -> Texture2D:
 	var key := "art:" + rel
 	if _cache.has(key):
 		return _cache[key]
-	var tex: Texture2D
-	var img := load_image(HD_DIR + rel)
-	if img:
-		tex = HdTexture.wrap(ImageTexture.create_from_image(img), density())
+	var tex := load_texture(HD_DIR + rel)
+	if tex:
+		tex = HdTexture.wrap(tex, density())
 	else:
 		tex = _texture_from(ART_DIR + rel)
 	_cache[key] = tex
@@ -121,8 +134,7 @@ static func pickup(good_id: String) -> Texture2D:
 	var key := "pickup:" + good_id
 	if _cache.has(key):
 		return _cache[key]
-	var img := load_image(HD_DIR + "pickups/" + good_id + ".png")
-	var tex: Texture2D = HdTexture.wrap(ImageTexture.create_from_image(img), density()) if img else null
+	var tex := HdTexture.wrap(load_texture(HD_DIR + "pickups/" + good_id + ".png"), density())
 	_cache[key] = tex
 	return tex
 
@@ -292,3 +304,23 @@ static func placeholder(key: String, color: Color, size: Array) -> Texture2D:
 	var tex := ImageTexture.create_from_image(img)
 	_cache[key] = tex
 	return tex
+
+
+## Load every sprite, walk sheet, prop variant and pickup the world can show, so the first sight
+## of a forest, a mob or a dropped good doesn't stop the game to read a file. Called once a world
+## is set up; everything lands in the cache.
+static func warm() -> void:
+	for kind: String in ["visuals", "mobs", "sites", "structures", "transports"]:
+		for id: String in Content.ids(kind):
+			sprite_or_null(id)
+			walk_sheet(id)
+			sprite_or_null(id + "_night")
+			sprite_or_null(id + "_searched")
+	for id: String in Content.ids("props"):
+		var e := Content.get_entry("props", id)
+		for v in int(e.get("variants", 1)):
+			prop(id, v)
+	for id: String in Content.ids("goods"):
+		icon(id)
+		item(id)
+		pickup(id)

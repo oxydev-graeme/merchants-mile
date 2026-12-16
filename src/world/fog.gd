@@ -91,6 +91,8 @@ static func town_known(town_id: String) -> bool:
 	var t: Dictionary = w.town_by_id.get(town_id, {})
 	if t.is_empty():
 		return false
+	if GameState.player.get("village", {}).get("town", "") == town_id or Legacies.destination() == town_id:
+		return true
 	if GameState.visited.has(town_id) or GameState.known_prices.has(town_id) or is_explored_chunk(w.chunk_of_tile(t.tile)):
 		return true
 	if GameState.quests:
@@ -118,7 +120,7 @@ static func buy_map(town_id: String) -> String:
 	var price := map_price(town_id)
 	if GameState.gold() < price:
 		return "You can't afford the map."
-	GameState.add_gold(-price)
+	GameState.add_gold(-price, "Map", town_id)
 	if not GameState.player.has("maps"):
 		GameState.player["maps"] = {}
 	GameState.player.maps[town_id] = true

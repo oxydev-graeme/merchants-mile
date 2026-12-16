@@ -232,7 +232,7 @@ func _ready() -> void:
 	var fresh := GameState.visited.is_empty()
 	_update_town_presence()
 	if fresh:
-		Events.message.emit("You arrive in %s with %d gold and an empty pack. Buy low, sell high, and mind the night." % [GameState.town_name(GameState.current_town_id), GameState.gold()])
+		Events.message.emit("You arrive in %s with %d gold and an empty pack. Open J to start The Salt Road." % [GameState.town_name(GameState.current_town_id), GameState.gold()])
 	if not Content.errors.is_empty():
 		Events.message.emit("Content has %d errors; see the debugger output." % Content.errors.size())
 	Fog.reveal(player.global_position, Content.cfg_f("fog.sight_tiles", 40.0))
@@ -254,7 +254,7 @@ func _start_position() -> Vector2:
 	var w := GameState.world
 	var pos: Array = GameState.player.get("pos", [])
 	if pos.size() == 2:
-		return Vector2(float(pos[0]), float(pos[1]))
+		return Pathfinder.restore_position(Vector2(float(pos[0]), float(pos[1])))
 	var tid := str(GameState.player.get("last_town", w.towns[0].id))
 	return w.town_position(tid) + Vector2(0, 24)
 
@@ -430,11 +430,15 @@ func _structure_prompt() -> String:
 		return ""
 	var d := GameState.structure_def(t)
 	if d.has("storage"):
+		if GameState.Community.protected_tile(t):
+			return "[E] Public waystation"
 		return "[E] Open the chest (%d / %d)" % [roundi(GameState.storage_weight(t)), int(GameState.storage_capacity(t))]
 	if d.has("workshop"):
 		var ws: Dictionary = GameState.structure_at(t).workshop
 		Workshops.update(d.workshop, ws)
 		return "[E] %s: %s" % [d.name, Workshops.status_text(d.workshop, ws)]
+	if d.id == "cottage":
+		return "[E] " + GameState.Settlement.title() + " market"
 	if d.has("fuel_good"):
 		var fuel := str(Content.get_entry("goods", str(d.fuel_good)).get("name", "")).to_lower()
 		if GameState.is_lit(t):
@@ -451,9 +455,14 @@ func _interact_structure() -> bool:
 		return false
 	var d := GameState.structure_def(t)
 	if d.has("storage"):
+		if GameState.Community.protected_tile(t):
+			Events.message.emit("Travellers rest here. Nearby trading routes are safer at night.")
+			return true
 		storage_window.open(t)
 	elif d.has("workshop"):
 		workshop_window.open(t)
+	elif d.id == "cottage":
+		journal.open_settlement(player.global_position)
 	elif d.has("fuel_good"):
 		var was_lit := GameState.is_lit(t)
 		var why := GameState.feed_fire(t)
@@ -514,6 +523,7 @@ func use_at(pos: Vector2) -> Dictionary:
 			var tab := str(s.tab)
 			var door := TownNode.door_of(r)
 			return {
+				"marker": pos,
 				"goal": func() -> Vector2: return door,
 				"reached": func() -> bool: return GameState.current_town_id == tid and str(TownNode.service_near(town, player.global_position).get("tab", "")) == tab,
 				"use": func() -> void: trade.open(tid, tab),
@@ -609,7 +619,7 @@ func _update_town_presence() -> void:
 		GameState.player.last_town = inside
 		Events.player_entered_town.emit(inside)
 		if not _args.has("shot") and bool(Settings.get_value("autosave")):
-			SaveSystem.save_game(player.global_position, false)  # autosave on arrival
+			SaveSystem.autosave(player.global_position)
 		Events.message.emit("%s %s, a %s." % ["You discover" if first else "You enter", GameState.town_name(inside), GameState.town_type_name(inside).to_lower()])
 		if toll_msg != "":
 			Events.message.emit(toll_msg)
@@ -675,7 +685,7 @@ func _on_sailed(town_id: String) -> void:
 	GameState.player.last_town = town_id
 	teleport(Ports.quay_px(town_id))
 	if not _args.has("shot") and bool(Settings.get_value("autosave")):
-		SaveSystem.save_game(player.global_position, false)
+		SaveSystem.autosave(player.global_position)
 
 
 func _load_game() -> void:
@@ -784,7 +794,7 @@ func _run_debug_args() -> void:
 		GameState.player.transport = str(_args.transport)
 		Events.transport_changed.emit(GameState.transport_id())
 	if _args.has("build"):
-		var pt := w.tile_of(player.global_position + Vector2(0, -3))
+		var pt := w.tile_of(player.global_position + Player.FEET_OFFSET)
 		for spec in str(_args.build).split("+"):
 			var parts := spec.split("@")
 			var off := parts[1].split(",") if parts.size() > 1 else PackedStringArray(["0", "1"])
@@ -848,8 +858,15 @@ func _run_debug_args() -> void:
 					voyage_window.open(vp)
 		"map":
 			map_window.open(player.global_position)
-		"journal":
+			if _args.has("mapzoom"):
+				map_window._canvas.zoom_at.call_deferred(float(_args.mapzoom), Vector2.ZERO)
+				map_window._canvas.centre_on.call_deferred(player.global_position / GameState.world.tile_size)
+		"journal", "ledger", "accounts":
 			journal.open(player.global_position)
+			if str(_args.open) == "ledger":
+				journal._show_ledger()
+			elif str(_args.open) == "accounts":
+				journal._show_accounts()
 		"build":
 			build_window.open()
 		"pack":

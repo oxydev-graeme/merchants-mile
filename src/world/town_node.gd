@@ -5,6 +5,8 @@ extends Node2D
 ## Hud in screen space.) Town logic (market, quests) lives in GameState; this node is only what
 ## you see and bump into. The ground (square, streets) is in WorldModel.overrides.
 
+
+const Trim = preload("res://src/world/town_trim.gd")
 ## Things too small to bother walking round: no collision for these.
 const NO_COLLISION := ["bench", "planter"]
 ## Which building offers which part of the town window (TradeWindow.TABS). Walk up to one and
@@ -65,6 +67,14 @@ func rebuild() -> void:
 func _build() -> void:
 	_build_harbour()
 	var layout: Dictionary = town.get("layout", {})
+	# Sort the whole inlay before anyone walking across the square.
+	var base := Node2D.new()
+	base.position.y = -512
+	add_child(base)
+	var inlay := Trim.new()
+	inlay.position.y = 512
+	inlay.setup(town, "square", Vector2.ZERO, Vector2.ZERO)
+	base.add_child(inlay)
 	for b in layout.get("buildings", []):
 		_add_building(shown_id(town, str(b[0])), b[1])
 	var radius := Content.cfg_f("towns.lamp_radius", 64.0)
@@ -83,7 +93,7 @@ func _build() -> void:
 	if walk.size() >= 2:
 		for i in n:
 			var v := Villager.new()
-			v.setup(walk, ["villager_a", "villager_b", "villager_c"][i % 3], hash(str(town.id)) + i * 7919)
+			v.setup(walk, ["villager_a", "villager_b", "villager_c"][i % 3], hash(str(town.id)) + i * 7919, layout.get("junctions", {}))
 			v.town_id = str(town.id)
 			v.index = i
 			v.display_name = Errands.person_name(str(town.id), i)
@@ -180,6 +190,13 @@ static func services(t: Dictionary) -> Array:
 static func service_near(t: Dictionary, pos: Vector2, reach: float = SERVICE_REACH) -> Dictionary:
 	var best: Dictionary = {}
 	var best_d := INF
+	# A cramped port may have a pier but no lot for a harbour master.
+	var h: Dictionary = t.get("harbour", {})
+	if not h.is_empty() and Ports.has(str(t.id), "jetty"):
+		var quay := GameState.world.tile_center(t.tile) + Vector2(h.quay)
+		if pos.distance_to(quay) <= reach:
+			best = {"tab": "Harbour", "id": "quay", "rect": Rect2(quay, Vector2.ZERO)}
+			best_d = pos.distance_to(quay)
 	for s in services(t):
 		var r: Rect2 = s.rect
 		# Measured to the front (bottom edge), where the door is: in a tight town another building's
@@ -202,7 +219,7 @@ static func door_of(rect: Rect2) -> Vector2:
 	for dy in range(0, 4):
 		var t := w.tile_of(Vector2(x, rect.end.y + 2.0 + dy * w.tile_size))
 		if not Pathfinder.blocked(t):
-			return w.tile_center(t) + Vector2(0, 3)
+			return w.tile_center(t) - Player.FEET_OFFSET
 	return Vector2(x, rect.end.y + 4.0)
 
 
@@ -228,9 +245,20 @@ func _add_building(id: String, at: Vector2) -> void:
 	s.texture = tex
 	s.offset = Vector2(0, -tex.get_height() / 2.0)
 	s.position = at
+	var story := GameState.legacy
+	if id == "market_stall" and town.id == story.get("port", "") and int(story.step) >= 3:
+		var sign := UiKit.label(str(story.get("yard", "Salt Road")).capitalize(), 12, UiKit.GOLD)
+		sign.add_theme_color_override("font_outline_color", Color.BLACK)
+		sign.add_theme_constant_override("outline_size", 4)
+		sign.position = Vector2(-sign.get_combined_minimum_size().x / 2, -tex.get_height() - 16)
+		s.add_child(sign)
 	# A random roof (or other swappable part) per house, stable for this town and lot.
 	s.material = Visuals.swap_material(id, hash([str(town.id), int(at.x), int(at.y)]))
 	add_child(s)
+	if id.begins_with("house") or SERVICES.has(id):
+		var trim := Trim.new()
+		trim.setup(town, id, at, tex.get_size())
+		s.add_child(trim)
 	var night := Visuals.sprite_or_null(id + "_night")
 	if night:  # windows that glow after dark, untouched by the night tint
 		if _unshaded == null:

@@ -16,17 +16,22 @@ var display_name := ""
 var talking := false
 var sprite_id := ""
 var _walk: Array = []
+var _junctions: Dictionary
+var _stop := 0
+var _lane := false
 var _route: Array[Vector2] = []
 var _wait := 0.0
 var _anim: SpriteAnimator
 var _rng := RandomNumberGenerator.new()
 
 
-func setup(walk_points: Array, p_sprite_id: String, seed_value: int) -> void:
+func setup(walk_points: Array, p_sprite_id: String, seed_value: int, junctions: Dictionary = {}) -> void:
+	_junctions = junctions
 	_walk = walk_points
 	sprite_id = p_sprite_id
 	_rng.seed = seed_value
-	position = _walk[_rng.randi() % _walk.size()] + Vector2(_rng.randf_range(-10, 10), _rng.randf_range(-6, 6))
+	_stop = _rng.randi() % _walk.size()
+	position = _walk[_stop] + Vector2(_rng.randf_range(-10, 10), _rng.randf_range(-6, 6))
 	_anim = SpriteAnimator.new()
 	_anim.setup(p_sprite_id)
 	_anim.material = Visuals.swap_material(p_sprite_id, seed_value)  # random clothes
@@ -44,6 +49,8 @@ func face(toward: Vector2) -> void:
 
 
 func _process(delta: float) -> void:
+	if _lane:
+		indoors = GameClock.darkness() > 0.6
 	var want := 0.0 if indoors else 1.0
 	modulate.a = move_toward(modulate.a, want, delta * 0.8)
 	visible = modulate.a > 0.01
@@ -67,11 +74,36 @@ func _process(delta: float) -> void:
 	_anim.animate(v, to.normalized(), delta)
 
 
+func follow_lane(points: Array, art: String, resident_seed: int) -> void:
+	setup(points, art, resident_seed)
+	_lane = true
+	position = _walk[_stop]
+
+
 func _plan() -> void:
-	var goal: Vector2 = _walk[_rng.randi() % _walk.size()] + Vector2(_rng.randf_range(-12, 12), _rng.randf_range(-6, 6))
-	# Different streets: go by the square (the first walk point, its middle).
-	if not _same_street(position, goal):
-		_route.append((_walk[0] as Vector2) + Vector2(_rng.randf_range(-20, 20), _rng.randf_range(-10, 10)))
+	if _lane:
+		if _walk.size() < 2:
+			return
+		var finish := 0 if _stop > 0 else _walk.size() - 1
+		var step := 1 if finish > _stop else -1
+		while _stop != finish:
+			_stop += step
+			_route.append(_walk[_stop])
+		return
+	var next := _rng.randi() % _walk.size()
+	var goal: Vector2 = _walk[next] + Vector2(_rng.randf_range(-12, 12), _rng.randf_range(-6, 6))
+	# Reach the main street before crossing the square, then turn at the
+	# destination junction. Walking straight to the square cuts across houses.
+	var exit_point: Vector2 = _junctions.get(_stop, position)
+	var entrance: Vector2 = _junctions.get(next, goal)
+	if exit_point != entrance:
+		if _junctions.has(_stop):
+			_route.append(exit_point)
+		if not _same_street(exit_point, entrance):
+			_route.append((_walk[0] as Vector2) + Vector2(_rng.randf_range(-20, 20), _rng.randf_range(-10, 10)))
+		if _junctions.has(next):
+			_route.append(entrance)
+	_stop = next
 	_route.append(goal)
 
 

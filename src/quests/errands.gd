@@ -8,6 +8,38 @@ extends RefCounted
 ## "errand"), so they're saved, timed and shown in the journal like the rest.
 
 
+static func memory(tid: String, idx: int) -> Dictionary:
+	return GameState.contacts.get("%s/%d" % [tid, idx], {})
+
+
+static func _record(tid: String, idx: int, detail: String, offer_id: String = "") -> void:
+	var previous := memory(tid, idx)
+	var updated := previous.duplicate()
+	updated.merge({
+		"town": tid, "index": idx, "day": GameClock.day(), "detail": detail,
+		"count": int(previous.get("count", 0)) + 1,
+		"last_offer": offer_id if offer_id != "" else previous.get("last_offer", "")}, true)
+	GameState.contacts["%s/%d" % [tid, idx]] = updated
+
+
+static func remember(q: Dictionary) -> void:
+	var d: Dictionary = q.data
+	var detail: String
+	if d.kind == "letter":
+		detail = "You carried my letter to %s in %s." % [d.to_name, GameState.town_name(d.to_town)]
+		_record(d.to_town, int(d.to_idx), "You brought me a letter from %s in %s." % [d.giver_name, GameState.town_name(q.town_id)])
+	else:
+		detail = "You brought me %d %s when I needed them." % [int(d.qty), str(Content.get_entry("goods", d.good).name).to_lower()]
+	_record(q.town_id, int(d.giver), detail, q.offer_id)
+
+
+static func market_tip(tid: String, idx: int) -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([GameState.world.world_seed, tid, idx, GameClock.day()])
+	var hint := _price_hint(tid, rng)
+	return hint if hint != "" else "Nothing worth a special trip today. Ask me again tomorrow."
+
+
 static func _tpl() -> QuestTemplate:
 	return GameState.quests.template("errand") if GameState.quests else null
 
@@ -71,8 +103,8 @@ static func offer(town_id: String, index: int) -> Dictionary:
 			return {}
 	if not active_with(town_id, index).is_empty():
 		return {}
-	var done: Array = GameState.player.get("errands_done", [])
-	if done.has(offer_id):
+	var contact := memory(town_id, index)
+	if contact.get("last_offer", "") == offer_id:
 		return {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([GameState.world.world_seed, offer_id])

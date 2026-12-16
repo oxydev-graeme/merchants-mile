@@ -114,7 +114,7 @@ static func buy_from(t: Vector2i, night: int, g: String) -> String:
 		return "You can't afford it."
 	if GameState.add_cargo(g, 1) < 1:
 		return "Your pack is full."
-	GameState.add_gold(-p)
+	GameState.add_gold(-p, "Camp purchase", "", g, 1)
 	var k := _key(t, night)
 	var sold: Dictionary = _sold.get(k, {})
 	sold[g] = int(sold.get(g, 0)) + 1
@@ -134,7 +134,7 @@ static func sell_to(t: Vector2i, night: int, g: String) -> String:
 	if int(_bought.get(k, 0)) >= 20:
 		return "They won't carry any more."
 	GameState.remove_cargo(g, 1)
-	GameState.add_gold(offer(g))
+	GameState.add_gold(offer(g), "Camp sale", "", g, 1)
 	_bought[k] = int(_bought.get(k, 0)) + 1
 	Sfx.play("coin")
 	return ""
@@ -174,7 +174,7 @@ static func fence(town_id: String, g: String, qty: int) -> int:
 		return 0
 	var p := fence_price(town_id, g)
 	GameState.remove_cargo(g, n)
-	GameState.add_gold(p * n)
+	GameState.add_gold(p * n, "Tavern sale", town_id, g, n)
 	var f: Dictionary = _fenced().get(town_id, {})
 	if int(f.get("day", -1)) != GameClock.day():
 		f = {"day": GameClock.day(), "n": 0}

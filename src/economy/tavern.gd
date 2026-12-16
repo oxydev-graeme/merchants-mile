@@ -20,7 +20,7 @@ static func drink(town_id: String) -> String:
 	var cost := Content.cfg_i("tavern.drink_cost", 3)
 	if GameState.gold() < cost:
 		return "You can't afford a drink."
-	GameState.add_gold(-cost)
+	GameState.add_gold(-cost, "Tavern")
 	GameState.heal(Content.cfg_f("tavern.heal", 10.0))
 	Events.tavern_drink.emit(town_id)
 	var day := GameClock.day()

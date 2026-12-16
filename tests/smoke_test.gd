@@ -30,6 +30,22 @@ func _ready() -> void:
 		return Vector2(w.town_by_id[e.town_id].tile).distance_to(here) <= Content.cfg_f("market_events.news_radius_tiles", 700.0) and not GameState.market_events.is_heard(e))
 	check(unheard.is_empty(), "news from nearby towns is heard on arrival (%d of %d unheard)" % [unheard.size(), GameState.market_events.active.size()])
 
+	var town_id := GameState.current_town_id
+	GameState.record_prices(town_id)
+	main.journal.open(player.global_position)
+	main.journal._show_ledger()
+	check(main.journal._list.get_child(-1) is GridContainer, "journal has remembered price table")
+	main.journal._good_id = "cloth"
+	main.journal._show_ledger()
+	check(main.journal._list.get_child(-1).get_child_count() >= 10, "cloth comparison lists known quotes")
+	main.journal.close()
+	var energy := player.stamina
+	player.dodge(Vector2.RIGHT)
+	player.dodge(Vector2.RIGHT)
+	check(player.stamina == energy - 25 and player._invuln > 0, "dodge has stamina cost and cooldown")
+	player._dodge_left = 0.0
+	player.stamina = energy
+
 	# Night on the open road: mobs should appear.
 	GameClock.set_time(23.0)
 	# Well clear of the town's safe zone (its streets can reach 25+ tiles out).
@@ -169,7 +185,7 @@ func _ready() -> void:
 	check(main.structure_layer.node_count() == 0, "structure node removed")
 
 	# Eased movement: a fraction of a second after pressing a key you aren't at full speed yet.
-	player.global_position = w.tile_center(fire) + Vector2(0, 3)
+	player.global_position = w.tile_center(fire) - Player.FEET_OFFSET
 	await _frames(2)
 	Input.action_press("move_left")
 	await _frames(2)
@@ -183,11 +199,11 @@ func _ready() -> void:
 
 	# Click to walk: a few tiles away round any obstacles.
 	var dest := Vector2.INF
-	var ft := w.tile_of(player.global_position + Vector2(0, -3))
+	var ft := w.tile_of(player.global_position + Player.FEET_OFFSET)
 	for r in range(4, 8):
 		for d in [Vector2i(r, 0), Vector2i(-r, 0), Vector2i(0, r), Vector2i(0, -r)]:
-			if dest == Vector2.INF and not Pathfinder.find_path(player.global_position, w.tile_center(ft + d) + Vector2(0, 3)).is_empty():
-				dest = w.tile_center(ft + d) + Vector2(0, 3)
+			if dest == Vector2.INF and not Pathfinder.find_path(player.global_position, w.tile_center(ft + d) - Player.FEET_OFFSET).is_empty():
+				dest = w.tile_center(ft + d) - Player.FEET_OFFSET
 	check(dest != Vector2.INF, "found somewhere to click")
 	player.click_at(dest)
 	check(not player.path.is_empty(), "a click plans a path")
@@ -221,6 +237,7 @@ func _ready() -> void:
 		await _frames(2)
 		check(not main.use_at(sr.get_center()).is_empty(), "the stall is clickable")
 		player.click_at(sr.get_center())
+		check(sr.has_point(player._marker.global_position), "building marker stays on its sprite")
 		for i in 60:
 			for m in get_tree().get_nodes_in_group("mobs"):
 				m.queue_free()
@@ -230,6 +247,22 @@ func _ready() -> void:
 		check(main.trade.visible, "clicking the market stall walks you there and opens the market")
 		# Market buttons never move or change their labels when a trade changes the numbers.
 		if main.trade.visible and not main.trade._rows.is_empty():
+			await _frames(2)
+			check(main.trade._grid.visible and main.trade._cells.cloth[0].visible, "empty search shows goods")
+			main.trade._search.text = "CloTh"
+			main.trade._filter_market()
+			check(main.trade._cells.cloth[0].visible and not main.trade._cells.grain[0].visible, "search matches cloth only")
+			main.trade._search.text = "unobtainium"
+			main.trade._filter_market()
+			check(main.trade._empty.visible, "no results hint")
+			main.trade._reset_market()
+			main.trade._order.select(2)
+			main.trade._filter_market()
+			var market: Market = GameState.markets[main.trade.town_id]
+			var sorted_ids: Array = main.trade._rows.keys()
+			sorted_ids.sort_custom(func(a,b): return main.trade._cells[a][0].get_index() < main.trade._cells[b][0].get_index())
+			check(market.buy_price(sorted_ids[0]) < market.buy_price(sorted_ids[-1]), "sort by buy price")
+			main.trade._reset_market()
 			await _frames(2)
 			var snap := func() -> Array:
 				var out: Array = []
@@ -252,6 +285,13 @@ func _ready() -> void:
 			check(main.trade._hint.text.begins_with("Buy as many"), "hovering Max explains it in the footer: " + main.trade._hint.text)
 			main.trade._hover = []
 		main.trade.close()
+		main.journal.open(player.global_position)
+		main.journal._show_accounts()
+		var book: Node = main.journal._list.get_child(0)
+		check(book._body.get_child_count() >= 4, "accounts rendered")
+		book._good = "grain"
+		book._draw_page()
+		main.journal.close()
 		await _frames(2)
 	var vil: Villager = null
 	for v in get_tree().get_nodes_in_group("villagers"):
@@ -285,7 +325,9 @@ func _ready() -> void:
 	GameState.player.cargo = {}  # earlier steps can leave the pack too full for even a torch
 	GameState.add_cargo("torch", 1)
 	player.toggle_torch()
-	await _frames(2)
+	# Torch visibility is updated on physics ticks, independently of rendering.
+	await get_tree().physics_frame
+	await get_tree().physics_frame
 	check(player.torch_held() and player.get("_torch").visible, "holding a lit torch")
 	check(player.get("_torch_light").energy > 0.5, "the torch lights the night")
 	GameState.remove_cargo("torch", GameState.cargo_qty("torch"))
@@ -315,6 +357,18 @@ func _ready() -> void:
 	main.pause_menu.open()
 	await _frames(2)
 	check(get_tree().paused and main.pause_menu.visible, "the menu opens and pauses")
+	var outside := InputEventMouseButton.new()
+	outside.button_index = MOUSE_BUTTON_LEFT
+	var panel_rect: Rect2 = main.pause_menu._panel.get_global_rect()
+	outside.position = panel_rect.get_center()
+	outside.pressed = true
+	main.pause_menu._input(outside)
+	check(main.pause_menu.visible and get_tree().paused, "inside click leaves pause menu open")
+	# The headless viewport can be smaller than the dialog.
+	outside.position = panel_rect.position - Vector2(3, 3)
+	main.pause_menu._input(outside)
+	check(not main.pause_menu.visible and not get_tree().paused, "click outside resumes")
+	main.pause_menu.open()
 	main.pause_menu._show_settings()
 	var before := float(Settings.get_value("sfx_volume"))
 	Settings.set_value("sfx_volume", 0.4)
@@ -418,6 +472,10 @@ func _ready() -> void:
 	main.map_window.open(player.global_position)
 	await _frames(2)
 	check(main.map_window._canvas._fog != null and Fog.explored_fraction() < 1.0, "the map opens with fog over unexplored land")
+	main.map_window._canvas.zoom_at(2.25, Vector2(280, 280))
+	await _frames(2)
+	check(main.map_window._canvas._detail != null, "zoom prepares detailed terrain")
+	main.map_window._canvas.reset_view()
 	main.map_window.close()
 	main.console.open()
 	main.console.run("tp 0")

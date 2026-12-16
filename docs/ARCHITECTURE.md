@@ -234,6 +234,10 @@ B/Esc stop; the player can't attack meanwhile). E near a structure uses it (main
 alert/hit/kill, quests, dawn); the player calls `Sfx.play` for steps and swings. Playback is
 skipped in headless runs.
 
+## Personal stories
+
+`src/quests/stories.gd` reads dialogue and tuning from `data/legacies.json` under `stories`. Save v18 keeps one record per story in `GameState.community.stories`. Town and villager index survive regenerated worlds and replacement contact records. The return day, approach and final choice determine the current stage. TalkWindow handles visits and confirmation, JournalWindow reads hints and Community.dawn applies town effects once per day.
+
 ## Quests
 `QuestSystem` makes 2 offers per town per day (seeded, so stable within a day). A quest is a
 plain Dictionary (saves as JSON). Behaviour comes from a `QuestTemplate` script named in

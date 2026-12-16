@@ -138,7 +138,7 @@ static func buy_from(i: int, st: Dictionary, g: String) -> String:
 		return "You can't afford it."
 	if GameState.add_cargo(g, 1) < 1:
 		return "Your pack is full."
-	GameState.add_gold(-p)
+	GameState.add_gold(-p, "Pedlar purchase", "", g, 1)
 	var key := "%d:%d" % [i, int(st.leg)]
 	var sold: Dictionary = _sold.get(key, {})
 	sold[g] = int(sold.get(g, 0)) + 1
@@ -159,7 +159,7 @@ static func sell_to(i: int, st: Dictionary, g: String) -> String:
 		return "The pedlar's pack is full."
 	var p := Perish.price(g, offer(g, str(st.to)))
 	GameState.remove_cargo(g, 1)
-	GameState.add_gold(p)
+	GameState.add_gold(p, "Pedlar sale", "", g, 1)
 	var key := "%d:%d" % [i, int(st.leg)]
 	_bought[key] = int(_bought.get(key, 0)) + 1
 	Sfx.play("coin")

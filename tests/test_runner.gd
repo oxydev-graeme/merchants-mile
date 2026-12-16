@@ -8,12 +8,18 @@ const TESTS := [
 	"test_world_connected",
 	"test_town_tiles_walkable",
 	"test_market_prices",
+	"test_accounts",
+	"test_accounts_paging",
+	"test_guidance",
 	"test_trading",
 	"test_cargo_capacity",
 	"test_transport",
 	"test_sfx_fallbacks",
 	"test_clock",
 	"test_quests_supply",
+	"test_automatic_supplies",
+	"test_async_save",
+	"test_combat_timing",
 	"test_quests_courier",
 	"test_save_roundtrip",
 	"test_save_slots",
@@ -25,6 +31,8 @@ const TESTS := [
 	"test_pathfinding",
 	"test_torch_good",
 	"test_terrain_blend",
+	"test_hartbridge",
+	"test_scenery",
 	"test_props",
 	"test_mining",
 	"test_towns",
@@ -44,6 +52,9 @@ const TESTS := [
 	"test_growth_layout",
 	"test_prosperity",
 	"test_workshops",
+	"test_settlement",
+	"test_community",
+	"test_personal_stories",
 	"test_traders",
 	"test_wild_finds",
 	"test_sites",
@@ -60,6 +71,7 @@ const TESTS := [
 	"test_errands",
 	"test_map_zoom",
 	"test_route_sim",
+	"test_pikebridge",
 	"test_sea",
 ]
 
@@ -69,7 +81,15 @@ var _checks := 0
 
 func _ready() -> void:
 	await get_tree().process_frame
+	var only := OS.get_cmdline_user_args()
+	for requested in only:
+		if not TESTS.has(requested):
+			push_error("Unknown test: " + requested)
+			get_tree().quit(1)
+			return
 	for t in TESTS:
+		if not only.is_empty() and not only.has(t):
+			continue
 		print("- ", t)
 		var before := _checks
 		await call(t)
@@ -154,6 +174,64 @@ func test_market_prices() -> void:
 	check(m.buy_price(g) >= m.sell_price(g), "buy price never below sell price")
 
 
+func test_accounts() -> void:
+	GameState.new_game(4242)
+	var tid := str(GameState.player.last_town)
+	var m: Market = GameState.markets[tid]
+	m.stock.cloth = 100.0
+	GameState.player.gold = 10000
+	GameClock.set_time(32.5)
+	var before := GameState.gold()
+	check(GameState.buy(tid, "cloth", 3) == 3, "accounted purchase")
+	var cost := before - GameState.gold()
+	var initial := GameState.to_save()
+	var purchase: Dictionary = GameState.accounts.back()
+	check(purchase.amount == -cost and purchase.time == 1950 and purchase.place == tid, "purchase time and location")
+	check(GameState.sell(tid, "cloth", 3) == 3, "accounted sale")
+	var sale: Dictionary = GameState.accounts[1]
+	check(sale.good == "cloth" and sale.qty == 3 and sale.margin == sale.amount - cost, "sale margin and cargo")
+	check(initial.accounts.size() == 1, "save snapshot retains original history")
+	var snap: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.from_save(snap)
+	check(GameState.accounts[1].margin == sale.margin, "accounts round trip")
+	var old := SaveSystem._migrate({"version": 13, "game": {}})
+	check(old.game.accounts.is_empty(), "older saves start with empty history")
+
+
+func test_accounts_paging() -> void:
+	GameState.new_game(4242)
+	var town := str(GameState.player.last_town)
+	for i in range(25):
+		GameState.record_gold(-40, "Bought", town, "cloth", 2)
+	GameState.record_gold(50, "Sold", town, "cloth", 2, 10)
+	var page := preload("res://src/ui/accounts_page.gd").new()
+	add_child(page)
+	page._turn(1)
+	check(page._page == 1 and page._rows.size() == 26, "older page keeps all matches")
+	check(page._total.contains("Net cash -950"), "total includes both pages")
+	var activity := page.get_child(0).get_child(1) as OptionButton
+	activity.item_selected.emit(4)
+	check(page._page == 0 and page._rows.size() == 1, "sales filter resets pagination")
+	check(page._total.contains("Net cash +50") and page._total.contains("margin +10"), "sales totals refresh")
+	activity.item_selected.emit(0)
+	check(page._rows.size() == 26 and page._total.contains("Net cash -950"), "clearing filter restores totals")
+	page.free()
+
+
+func test_guidance() -> void:
+	GameState.new_game(4242)
+	check(GameState.accounts.is_empty(), "new game clears history")
+	check(Legacies.objective(Vector2.ZERO).text.contains("Salt Road"), "starter direction")
+	check(Legacies.begin() == "", "start guided journey")
+	GameState.current_town_id = ""
+	var goal := Legacies.objective(Vector2.ZERO)
+	check(goal.town == Legacies.destination() and goal.text.contains("M then L"), "map guidance")
+	GameState.current_town_id = Legacies.destination()
+	check(Legacies.objective(goal.pos).text.contains("here"), "local guidance")
+	GameState.player.tracking = "off"
+	check(Legacies.objective(goal.pos).is_empty(), "disable guidance")
+
+
 func test_trading() -> void:
 	GameState.new_game(4242)
 	var tid: String = GameState.world.towns[0].id
@@ -198,6 +276,91 @@ func test_clock() -> void:
 	Events.hour_changed.disconnect(cb)
 	check(GameClock.day() == 2 and int(GameClock.hour_f()) == 7, "skip_to_hour wraps to next day")
 	check(hours[0] == 21, "skipping fires one event per hour (%d)" % hours[0])
+
+
+func test_automatic_supplies() -> void:
+	GameState.new_game(4242)
+	GameState.market_events = MarketEvents.new()
+	var tid := str(GameState.player.last_town)
+	var qs := GameState.quests
+	var q := {"town_id": tid, "template": "supply", "title": "14 cloth", "state": "offer",
+		"reward_gold": 999, "duration_hours": 24, "data": {"good": "cloth", "qty": 14}}
+	var second := q.duplicate(true)
+	second.title = "Another 14 cloth"
+	qs.offers[tid] = {"day": GameClock.day(), "list": [q, second]}
+	GameState.add_cargo("cloth", 17)
+	var before := GameState.gold()
+	GameState.sell(tid, "cloth", 5)
+	check(int(q.data.sold) == 5 and qs.active.is_empty(), "partial sale does not force acceptance")
+	qs.from_save(JSON.parse_string(JSON.stringify(qs.to_save())))
+	GameState.sell(tid, "cloth", 9)
+	check(GameState.gold() == before + 999 and GameState.cargo_qty("cloth") == 3, "14 cloth paid once with spare cargo intact")
+	check(qs.offers_for(tid).size() == 1 and GameState.stats.quests_done == 1, "one sale completes only one notice")
+	qs.from_save(JSON.parse_string(JSON.stringify(qs.to_save())))
+	var left: Dictionary = qs.offers_for(tid)[0]
+	check(not left.data.has("sold") and qs.accept(left) == "", "no repeated board after reload")
+	GameState.sell(tid, "cloth", 3)
+	GameState.add_cargo("cloth", 11)
+	check(qs.turn_in(left, tid) and GameState.cargo_qty("cloth") == 0, "accepted notice uses remaining cargo")
+	check(not qs.turn_in(left, tid), "cannot claim twice")
+
+
+func test_combat_timing() -> void:
+	GameState.new_game(777)
+	var town: Dictionary = GameState.world.towns[0]
+	var base: Rect2 = TownNode.footprints(town)[0]
+	var stuck := base.get_center() - Player.FEET_OFFSET
+	check(Pathfinder.restore_position(stuck) != stuck, "saved feet moved out of changed building")
+	var player := Player.new()
+	player.position = GameState.world.tile_center(town.tile) + Vector2(1000, 0)
+	add_child(player)
+	var mob := Mob.new()
+	mob.setup("wolf", 1)
+	mob.position = player.position + Vector2(10, 0)
+	add_child(mob)
+	mob.state = Mob.State.CHASE
+	var hp := GameState.health()
+	mob._physics_process(0.01)
+	check(mob._windup > 0 and GameState.health() == hp, "wolf warns before hitting")
+	player.position += Vector2(60, 0)
+	mob._physics_process(0.5)
+	check(GameState.health() == hp, "leaving the attack arc avoids the hit")
+	player.facing = Vector2.RIGHT
+	mob.position = player.position + Vector2(10, 0)
+	mob.hp = 100.0
+	player.attack()
+	var first := 100.0 - mob.hp
+	player._attack_cd = 0
+	player.attack()
+	player._attack_cd = 0
+	var before := mob.hp
+	player.attack()
+	check(first > 0 and before - mob.hp > first and player._chain == 0, "third connected hit deals extra damage")
+	mob.free()
+	player.free()
+
+
+func test_async_save() -> void:
+	GameState.new_game(4242)
+	var old := SaveSystem.save_path
+	SaveSystem.save_path = "user://test_autosave_queue.json"
+	var pos := Vector2(42, 73)
+	SaveSystem.autosave(pos)
+	GameState.player.gold = 101
+	SaveSystem.autosave(pos)
+	GameState.player.gold = 102
+	SaveSystem.autosave(pos)
+	GameState.player.gold = 103
+	check(SaveSystem._writer != null, "background writer launched")
+	SaveSystem.flush_pending()
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SaveSystem.save_path))
+	check(int(data.game.player.gold) == 102, "newest queued snapshot committed and isolated")
+	SaveSystem.autosave(pos)
+	GameState.player.gold = 104
+	check(SaveSystem.save_game(pos, false), "manual save after queued write")
+	data = JSON.parse_string(FileAccess.get_file_as_string(SaveSystem.save_path))
+	check(int(data.game.player.gold) == 104, "manual save wins")
+	SaveSystem.save_path = old
 
 
 func test_quests_supply() -> void:
@@ -377,8 +540,20 @@ func test_slip_between_rocks() -> void:
 	for p in rock:
 		reach = maxf(reach, p.dot(n))
 	var gap := Vector2(t, t).dot(n) - 2.0 * reach
-	var player_w := (8.0 + 6.0) / sqrt(2.0) * t / Content.cfg_i("world.tile_size", 16)  # Player's 8x6 box across the diagonal
+	var scale := t / Content.cfg_i("world.tile_size", 16)
+	var player_w := Player.FEET_SIZE.dot(n) * scale
 	check(gap > player_w + 0.5, "the player fits between rocks touching at a corner (gap %.1f, needs %.1f)" % [gap, player_w])
+
+	# The shared edge between side-by-side cells needs room for the full width of the feet.
+	var bush: PackedVector2Array = poly.call("berry_bush")
+	var rock_right := rock[0].x
+	var bush_left := bush[0].x
+	for p in rock:
+		rock_right = maxf(rock_right, p.x)
+	for p in bush:
+		bush_left = minf(bush_left, p.x)
+	var side_gap := t + bush_left - rock_right
+	check(side_gap > Player.FEET_SIZE.x * scale + 0.5, "the player fits between an adjacent rock and bush")
 
 
 func test_save_roundtrip() -> void:
@@ -530,6 +705,13 @@ func test_campfire() -> void:
 	GameState.build("campfire", t)
 	var c := w.tile_center(t)
 	check(GameState.is_lit(t), "a new fire is lit")
+	var fire := StructureNode.new()
+	fire.setup(t, w)
+	add_child(fire)
+	check(fire._flame.visible and fire._light.energy > 0, "lit fire animates with installed art")
+	var frame := fire._flame.frame
+	fire._process(0.2)
+	check(fire._flame.frame > frame, "flame animation advances")
 	check(not GameState.camp_at(c + Vector2(3 * w.tile_size, 0)).is_empty(), "3 tiles from the fire is safe")
 	check(GameState.camp_at(c + Vector2(8 * w.tile_size, 0)).is_empty(), "8 tiles away is not")
 	GameState.add_cargo("cloth", 3)
@@ -549,8 +731,13 @@ func test_campfire() -> void:
 	check(is_equal_approx(GameState.fuel_hours_left(t), 1.0), "the night burned 11 hours of fuel")
 	GameClock.advance(2.0)
 	check(not GameState.is_lit(t), "fire burns out")
+	fire._process(0.1)
+	check(not fire._flame.visible and fire._light.energy == 0, "spent fire stops glowing")
 	check(GameState.camp_at(c).is_empty(), "a dead fire is not safe")
 	check(GameState.feed_fire(t) == "" and GameState.is_lit(t), "relit with more timber")
+	fire._process(0.1)
+	check(fire._flame.visible and fire._light.energy > 0, "feeding restarts flames")
+	fire.free()
 	for i in 3:
 		GameState.feed_fire(t)
 	check(GameState.feed_fire(t) != "", "fuel is capped at 24 hours")
@@ -717,7 +904,7 @@ func test_pathfinding() -> void:
 	var a := o + Vector2i(1, 4)
 	var b := o + Vector2i(7, 4)
 	check(Pathfinder.find_tiles(a, b).size() == 7, "straight path across open ground is 7 tiles")
-	var feet := Vector2(0, 3)
+	var feet := -Player.FEET_OFFSET
 	var straight := Pathfinder.find_path(w.tile_center(a) + feet, w.tile_center(b) + feet)
 	check(straight.size() == 1, "open ground smooths to one straight leg (%d)" % straight.size())
 	# A wall across the middle, open at the top.
@@ -758,8 +945,8 @@ func test_pathfinding() -> void:
 	var from := start
 	for p in tp:
 		for k in 21:
-			var q: Vector2 = from.lerp(p, k / 20.0) + Vector2(0, -3)
-			hit = hit or Rect2(q - Pathfinder.FEET_HALF + Vector2(0.5, 0.5), Pathfinder.FEET_HALF * 2.0 - Vector2.ONE).intersects(stall)
+			var q: Vector2 = from.lerp(p, k / 20.0) + Player.FEET_OFFSET
+			hit = hit or Rect2(q - Player.FEET_SIZE / 2.0, Player.FEET_SIZE).intersects(stall)
 		from = p
 	check(not hit, "the town path never walks through the stall")
 
@@ -824,6 +1011,74 @@ func test_terrain_blend() -> void:
 		ok = ok and a[j + 2] >= 0 and a[j + 2] < 3 and a[j + 3] < 47 * 4
 		ok = ok and w.ground_at(x, y) != bridge
 	check(ok, "overlays sit in their chunk on valid layers and shapes, never on bridges")
+
+
+func test_hartbridge() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var manager := ChunkManager.new()
+	manager.setup(w)
+	add_child(manager)
+	# The two western chunks previously lost scenery colliders in Godot's polygon merge.
+	manager.update_center(Ports.quay_px("harb_0"), true)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var space := manager.get_world_2d().direct_space_state
+	var query := PhysicsPointQueryParameters2D.new()
+	query.collision_mask = 1
+	var solids := 0
+	var mismatches := 0
+	for c in manager._loaded:
+		var cells := w.chunk_tiles(c)
+		for i in w.chunk_size * w.chunk_size:
+			var tile: Vector2i = c * w.chunk_size + Vector2i(i % w.chunk_size, i / w.chunk_size)
+			query.position = w.tile_center(tile)
+			var hits := space.intersect_point(query)
+			var blocked: bool = not w.tile_walkable(cells[0][i]) or (cells[1][i] >= 0 and not w.tile_walkable(cells[1][i]))
+			if cells[1][i] >= 0 and not w.tile_walkable(cells[1][i]):
+				solids += 1
+			if blocked == hits.is_empty():
+				mismatches += 1
+	check(solids > 0 and manager._loaded.has(Vector2i(127, 170)) and manager._loaded.has(Vector2i(127, 171)), "Hartbridge scenery fixture loaded")
+	check(mismatches == 0, "Hartbridge tile physics matches terrain (%d mismatches, %d solid objects)" % [mismatches, solids])
+	manager.free()
+
+
+func test_scenery() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	var manager := ChunkManager.new()
+	manager.setup(w)
+	var grass := Content.index_of("tiles", "grass")
+	var road := Content.index_of("tiles", "street")
+	var seen := {}
+	var repeatable := true
+	var clear := true
+	var other := preload("res://src/world/ground_flora.gd").new()
+	other.setup(w)
+	var changed := false
+	for y in 48:
+		for x in 48:
+			var sample := manager.flora.sample(x, y, grass)
+			repeatable = repeatable and sample == other.sample(x, y, grass)
+			clear = clear and manager.flora.sample(x, y, road).x < 0
+			seen[sample] = true
+	check(seen.size() > 15 and seen.has(Vector2i(-1, -1)), "varied meadow with clear breaks")
+	check(repeatable and manager.flora.tile_set == other.tile_set, "same seed reuses the atlas and repeats the pattern")
+	check(clear, "plant clusters skip streets")
+	other.setup(WorldModel.new(777))
+	for i in 128:
+		changed = changed or manager.flora.sample(i, 0, grass) != other.sample(i, 0, grass)
+	check(changed, "seed changes the distribution")
+	other.free()
+	var c := w.chunk_of_tile(w.towns[0].tile)
+	manager._load(c)
+	var original := manager.flora.get_used_cells()
+	manager.refresh_chunk(c)
+	check(original.size() == manager.flora.get_used_cells().size(), "refresh restores flora")
+	manager._unload(c)
+	check(manager.flora.get_used_cells().is_empty(), "no stale flora after unloading")
+	manager.free()
 
 
 func test_props() -> void:
@@ -1393,6 +1648,249 @@ func test_workshops() -> void:
 	GameClock.advance(7.0)
 	check(int(GameState.structure_at(t).workshop.output) == 2, "smoked fish after one batch")
 	check(Workshops.owned().size() == 2, "the journal lists both workshops")
+
+
+func test_settlement() -> void:
+	const Village = preload("res://src/quests/settlement.gd")
+	GameState.new_game(4242)
+	var w := GameState.world
+	var center := _open_tile(w)
+	var pos := w.tile_center(center)
+	var tid := str(w.towns[0].id)
+	GameState.structures[center] = {"id": "chest", "x": center.x, "y": center.y, "storage": {}}
+	GameState.player.village = {"town": tid, "trade": "weavers", "family": "Tess", "days": 3, "x": center.x, "y": center.y}
+	check(Village.next_trade() == "", "cottages locked until independence")
+	GameState.player.village.days = 4
+	check(Village.rename_to("Willowbank") == "" and Village.rename_to(" ") != "", "settlement naming")
+	check(Village.blocker(center) != "", "square stays clear")
+	var sites := []
+	for offset in [Vector2i(5, 0), Vector2i(-6, 1), Vector2i(5, 6), Vector2i(-6, 6)]:
+		GameState.player.cargo = {"timber": 6, "stone": 3, "tools": 1}
+		var placed := false
+		for r in range(0, 6):
+			for dx in range(-r, r + 1):
+				for dy in range(-r, r + 1):
+					var tile: Vector2i = center + offset + Vector2i(dx, dy)
+					if GameState.build("cottage", tile) == "":
+						sites.append(tile)
+						placed = true
+						break
+				if placed:
+					break
+			if placed:
+				break
+		check(placed, "connected cottage built")
+	check(sites.size() == 4, "all homes placed")
+	var cottage := Content.get_entry("structures", "cottage")
+	check(Village.art(cottage, sites[0]) != Village.art(cottage, sites[1]), "household art follows its profession")
+	check(Village.homes().size() == 4 and Village.available().is_empty(), "all trades staffed")
+	check(GameState.dismantle(sites[0]) != "" and GameState.dismantle(center) != "", "occupied cottages and market are protected")
+	check(Village.population() == 8 and Village.stage() == "Village", "four households")
+	for recipe in Village.config().families.values():
+		Village.data().stock[recipe.raw] = 6
+	for day in [5, 6, 7, 7]:
+		Legacies.market_day(day)
+	check(Village.population() == 12 and Village.stage() == "Prosperous town", "population grows after three productive dawns")
+	check(Village.data().stock.cloth == 3 and Village.data().stock.iron_ore == 0, "daily recipes and duplicate dawn")
+	GameState.player.cargo = {"wool": 1}
+	GameState.player.gold = 200
+	check(Village.exchange(pos + Vector2(900, 0), "cloth", true) != "", "no remote purchases")
+	check(Village.exchange(pos, "wool", false) == "" and GameState.cargo_qty("wool") == 0, "sell locally")
+	check(Village.exchange(pos, "cloth", true) == "" and GameState.paid_avg("cloth") > 0 and GameState.accounts.back().place == "Willowbank", "local purchase basis and accounts")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.from_save(saved)
+	check(Village.title() == "Willowbank" and Village.population() == 12 and Village.data().stock.cloth == 2, "settlement round trip")
+	for home in Village.homes():
+		var continuous := true
+		for pair in home.road:
+			var t := Vector2i(int(pair[0]), int(pair[1]))
+			continuous = continuous and GameState.world.is_paved(t) and GameState.world.settlement_streets.has(t)
+		check(continuous, "every street tile restored")
+	for site in sites:
+		check(GameState.world.is_paved(site + Vector2i.DOWN), "street persists")
+	var old := SaveSystem._migrate({"version": 16, "game": {"player": {"village": {"days": 4}}}})
+	check(old.game.player.village.homes.is_empty() and old.game.player.village.days == 4, "migration keeps independent markets")
+	var page := JournalWindow.new()
+	add_child(page)
+	page.open_settlement(pos)
+	check(page._list.get_child_count() > 4, "settlement management renders")
+	page.close()
+	page.free()
+
+
+func test_personal_stories() -> void:
+	const Stories = preload("res://src/quests/stories.gd")
+	var migrated := SaveSystem._migrate({"version": 17, "game": {"community": {"last": 10}}})
+	check(migrated.version == 18 and migrated.game.community.stories.is_empty() and migrated.game.community.last == 10, "v17 keeps community history")
+	GameState.new_game(887078)
+	GameClock.set_time(8)
+	var tid := "isle_2"
+	GameState.current_town_id = tid
+	check(not Stories.available("key", tid, 1), "strangers do not offer stories")
+	Errands._record(tid, 1, "Delivery")
+	Errands._record(tid, 2, "Letter")
+	check(not Stories.available("loom", tid, 2), "loom needs a successful stall")
+	var p := Errands.memory(tid, 2)
+	p.shop = 1
+	p.sales = 3
+	GameState.player.cargo = {}
+	check(Stories.begin("key", tid, 1) and Stories.begin("loom", tid, 2), "choose a friend for each story")
+	check(not Stories.begin("key", tid, 2), "cannot retell an accepted story")
+	GameState.add_cargo("herbs", 1)
+	Stories.act("key", tid, 1, "give")
+	check(Stories.stage("key") == "offer" and GameState.cargo_qty("herbs") == 1, "no partial hand-in")
+	GameState.add_cargo("herbs", 1)
+	GameState.add_cargo("cloth", 2)
+	Stories.act("key", tid, 1, "give")
+	Stories.act("loom", tid, 2, "give")
+	check(GameState.cargo_qty("herbs") == 0 and GameState.cargo_qty("cloth") == 0, "both deliveries consumed")
+	check(not Stories.available("key", tid, 2), "a story stays with its friend")
+	Stories.act("key", tid, 1, "clinic")
+	check(not Stories.records().key.has("choice"), "cannot decide early")
+	GameClock.set_time(56)
+	check(Stories.stage("key") == "middle" and Stories.stage("loom") == "waiting", "independent return dates")
+	GameState.player.gold = 0
+	Stories.act("key", tid, 1, "paid")
+	check(Stories.stage("key") == "middle", "insufficient funds leave both paths open")
+	Stories.act("key", tid, 1, "patient")
+	GameClock.set_time(80)
+	GameState.player.gold = 50
+	Stories.act("loom", tid, 2, "paid")
+	Stories.act("loom", tid, 2, "paid")
+	check(GameState.gold() == 26 and Stories.stage("key") == "waiting", "pay only once while family waits")
+	GameClock.set_time(104)
+	check(Stories.stage("key") == "choice" and Stories.stage("loom") == "choice", "different paths reach decisions")
+	var before := GameState.to_save()
+	var gold := GameState.gold()
+	Stories.act("loom", tid, 2, "guild")
+	Stories.act("key", tid, 1, "home")
+	check(GameState.gold() == gold + 120, "guild pays once")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.from_save(saved)
+	GameClock.set_time(128)
+	Stories.act("loom", tid, 2, "guild")
+	Stories.act("loom", tid, 2, "school")
+	check(GameState.gold() == gold + 120 and Stories.records().loom.choice == "guild", "no duplicate payout or reversal after load")
+	GameState.player.health = 1
+	Stories.act("key", tid, 1, "tea")
+	check(GameState.health() == GameState.health_max(), "family tea")
+	GameState.player.health = 1
+	Stories.act("key", tid, 1, "tea")
+	check(GameState.health() == 1, "tea once daily")
+	GameClock.set_time(152)
+	Stories.act("key", tid, 1, "tea")
+	check(GameState.health() == GameState.health_max(), "tea available next day")
+	GameState.from_save(before)
+	GameClock.set_time(104)
+	Stories.act("loom", tid, 2, "school")
+	Stories.act("key", tid, 1, "clinic")
+	Errands._record(tid, 2, "Another errand")
+	var m: Market = GameState.markets[tid]
+	m.stock.herbs = 6
+	m.stock.medicine = 2
+	m.target.medicine = 3
+	m.stock.wool = 4
+	var cloth := m.available("cloth")
+	GameState.Community.dawn(5)
+	GameState.Community.dawn(5)
+	check(m.available("medicine") == 3 and m.available("herbs") == 4, "dispensary uses herbs")
+	check(m.available("cloth") == cloth + 2 and m.available("wool") == 2 and GameState.gold() == gold, "apprentices weave instead of payout")
+	GameState.Community.dawn(6)
+	check(m.available("herbs") == 4 and m.available("wool") == 1, "clinic cap and last fleece protected")
+
+
+func test_community() -> void:
+	const Public = preload("res://src/quests/community.gd")
+	GameState.new_game(887078)
+	var tid := "isle_2"
+	GameState.current_town_id = tid
+	var m: Market = GameState.markets[tid]
+	GameState.player.gold = 500
+	Errands._record(tid, 1, "First favour")
+	var p := Errands.memory(tid, 1)
+	check(Public.sponsor(p) != "", "one favour is not enough")
+	Errands._record(tid, 1, "Second favour")
+	p = Errands.memory(tid, 1)
+	check(Public.sponsor(p) == "" and GameState.gold() == 460, "sponsor a shop")
+	check(Public.sponsor(p) != "", "cannot fund twice")
+	check(Ports.rent_warehouse(tid) == "", "rent a warehouse")
+	Ports.put(tid, "grain", 1)
+	check(Public.dedicate(tid) != "", "cannot donate a full warehouse")
+	Ports.pull(tid, "grain", 1)
+	check(Public.dedicate(tid) == "" and Ports.rent_warehouse(tid) != "", "public granary stays public")
+	m.stock.grain = 20.0
+	m.stock.wool = 10.0
+	Public.dawn(2)
+	Public.dawn(2)
+	check(Public.relief_amount(p) == 25, "new stalls offer ordinary relief")
+	check(m.available("grain") == 19 and p.sales == 1, "daily effects run once")
+	m.stock.grain = 0.0
+	Public.dawn(3)
+	Public.dawn(4)
+	check(m.available("grain") == 1 and p.sales == 3, "reserve relief and merchant growth")
+	GameState.player.gold = 0
+	check(not Public.can_help(p), "no same-day relief")
+	GameClock.set_time(80.0)
+	GameState.player.gold = 25
+	check(not Public.can_help(p), "merchant bonus does not raise the crisis threshold")
+	GameState.player.gold = 0
+	check(Public.aid(p).contains("40 gold"), "merchant remembers the stall")
+	check(GameState.gold() == 40 and p.has("helped"), "friend sends emergency gold")
+	GameState.player.health = 1
+	check(not Public.can_help(p), "one rescue per friend")
+	Errands._record(tid, 2, "Delivered supplies")
+	GameClock.set_time(110.0)
+	var healer := Errands.memory(tid, 2)
+	Public.aid(healer)
+	check(GameState.health() == GameState.health_max() and GameState.gold() == 40, "a different friend sends medicine")
+	Errands._record(tid, 1, "Third favour")
+	GameState.player.gold = 0
+	check(not Public.can_help(Errands.memory(tid, 1)) and Errands.memory(tid, 1).sales == 3, "new favour preserves shop and spent relief")
+	var road: Dictionary = GameState.world.roads[0]
+	var a := str(road.a)
+	var b := str(road.b)
+	GameState.player.gold = 5000
+	Standing.add(a, 100.0)
+	check(TradingHouse.hire(a, [{"town": a, "buy": "grain", "max": 999}, {"town": b, "buy": "", "max": 0}], 300, false) == "", "hire a road trader")
+	var tr: Dictionary = GameState.traders[0]
+	check(Public.release(tr) != "", "novices cannot take over")
+	tr.trips = 4
+	var purse := GameState.gold()
+	check(Public.release(tr) == "" and GameState.traders.is_empty() and TradingHouse.dismiss(tr) == 0, "owner keeps the business")
+	TradingHouse.tick(GameClock.total_hours + 240)
+	check(tr.trips > 4 and GameState.gold() == purse, "owner trades independently")
+	tr.guard = true
+	tr.capital = 0
+	TradingHouse.on_day()
+	check(not tr.guard and GameState.gold() == purse, "owner cannot charge the player for a guard")
+	var pos := GameState.world.town_position(a)
+	var center := GameState.world.tile_of(pos)
+	GameState.player.village = {"x": center.x, "y": center.y, "days": 4, "town": a, "trade": "weavers", "family": "Jem"}
+	GameState.structures[center] = {"id": "chest", "storage": {}}
+	GameState.structures[center + Vector2i.RIGHT] = {"id": "tent"}
+	GameState.structures[center + Vector2i.LEFT] = {"id": "campfire"}
+	GameState.structures[center].storage.grain = 1
+	check(Public.station(pos) != "", "preserve camp contents before handover")
+	GameState.structures[center].storage.clear()
+	check(Public.station(pos) == "" and GameState.dismantle(center) != "" and GameState.storage_capacity(center) == 0, "dedicated camp protected")
+	check(GameState.dismantle(center + Vector2i.RIGHT) != "" and GameState.dismantle(center + Vector2i.LEFT) != "", "fire and tent stay public")
+	GameState.player.atlas = {"pages": [{"name": "Tower", "x": 1, "y": 2}, {"name": "Wreck", "x": 3, "y": 4}, {"name": "Shrine", "x": 5, "y": 6}]}
+	Legacies.survey(pos, "publish")
+	GameState.markets[a].stock.grain = 500.0
+	GameState.markets[b].stock.grain = 0.0
+	Public.dawn(GameState.world.roads.size() * 10)
+	check(GameState.community.has("rival"), "publication creates a rival shipment")
+	var snapshot: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.from_save(snapshot)
+	check(GameState.community.routes.size() == 1 and Public.protected_tile(center) and GameState.community.stores.has(tid), "public works and independent trader persist")
+	check(SaveSystem._migrate({"version": 15, "game": {}}).game.community == {"stories": {}}, "v15 migration")
+	var journal := JournalWindow.new()
+	add_child(journal)
+	journal.open(pos)
+	journal._show_public()
+	check(journal._list.get_child_count() > 5, "community page populated")
+	journal.close()
+	journal.free()
 
 
 func test_traders() -> void:
@@ -2004,6 +2502,20 @@ func test_errands() -> void:
 	GameState.player.cargo[str(found.data.good)] = int(found.data.qty)
 	check(not Errands.can_hand_in(found, tid, (idx + 1) % 8), "only the person who asked takes them")
 	check(Errands.hand_in(found, tid, idx), "hand the goods over")
+	check(Errands.offer(tid, idx).is_empty(), "completed errand cannot be repeated today")
+	check(Errands.memory(tid, idx).count == 1 and Errands.memory(tid, idx + 1).is_empty(), "only the giver remembers the delivery")
+	check(Errands.market_tip(tid, idx) == Errands.market_tip(tid, idx), "resident keeps the same tip")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.from_save(saved)
+	check(Errands.memory(tid, idx).last_offer == found.offer_id, "resident remembers across loads")
+	var letter := Errands._letter(Errands._tpl(), tid, idx, RandomNumberGenerator.new())
+	letter.town_id = tid
+	letter.offer_id = "test-letter"
+	Errands.remember(letter)
+	check(Errands.memory(tid, idx).count == 2, "repeat favours accumulate")
+	check(Errands.memory(letter.data.to_town, letter.data.to_idx).detail.contains(letter.data.giver_name), "recipient remembers the sender")
+	check(saved.contacts.size() == 1, "previous snapshot remains isolated")
+	check(SaveSystem._migrate({"version": 14, "game": {}}).game.contacts.is_empty(), "older saves start without contacts")
 	check(GameState.gold() > 0 and GameState.cargo_qty(str(found.data.good)) == 0, "paid, goods gone")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
@@ -2050,6 +2562,27 @@ func test_route_sim() -> void:
 	var d := careful.run(2)
 	check(float(d.night_share) < 0.2, "day-only bot stays off the road at night (%.0f%%)" % (float(d.night_share) * 100.0))
 	check(int(d.inn) >= 1, "day-only bot sleeps at the inn")
+
+
+func test_pikebridge() -> void:
+	GameState.new_game(887078)
+	var tid := "isle_2"
+	var town: Dictionary = GameState.world.town_by_id[tid]
+	GameState.current_town_id = tid
+	var landing := Ports.quay_px(tid)
+	check(TownNode.service_near(town, landing).get("tab") == "Harbour", "Pikebridge landing offers passage")
+	var window := TradeWindow.new()
+	add_child(window)
+	window.open(tid, "Market")
+	var tabs := window._tabs
+	for tab in ["Market", "Harbour", "Warehouse"]:
+		check(tabs.tabs_visible and not tabs.is_tab_hidden(TradeWindow.TABS.find(tab)), "Pikebridge market offers " + tab)
+	for tab in ["Inn", "Shipyard", "Customs"]:
+		check(tabs.is_tab_hidden(TradeWindow.TABS.find(tab)), "market excludes " + tab)
+	window.close()
+	window.free()
+	var deps := Ports.departures(tid)
+	check(not deps.is_empty() and not GameState.world.town_by_id[deps[0].to].get("island", false), "Pikebridge has a mainland sailing")
 
 
 func test_sea() -> void:

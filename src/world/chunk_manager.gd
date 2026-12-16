@@ -3,13 +3,15 @@ extends Node2D
 ## Streams terrain around the player into TileMapLayers: ground, blend overlays (soft biome
 ## edges, see TerrainBlend), and objects (trees,
 ## rocks: transparent tiles drawn over the ground; base building will add to this layer). Chunks within
-## world.view_radius_chunks are loaded (a few per frame, nearest first) and chunks beyond
-## radius + 1 are erased. Tile data comes from WorldModel.chunk_tiles(), a pure function,
+## world.view_radius_chunks are loaded (nearest first) and chunks beyond radius + 1 are erased,
+## both spread over frames within a time budget (world.stream_budget_ms), so crossing a chunk
+## border never does a whole row's work in one frame. Tile data comes from WorldModel.chunk_tiles(), a pure function,
 ## so moving generation onto WorkerThreadPool later is straightforward.
 
 var world: WorldModel
 var layer: TileMapLayer          ## ground
 var decal_layer: TileMapLayer    ## randomised ground details (tiles.json "decals"), bridge rails
+var flora := preload("res://src/world/ground_flora.gd").new()
 var _sway: ShaderMaterial
 var _decals: Dictionary = {}     ## ground tile index -> [[cumulative chance, decal index], ...]
 var _bridge_rows: Dictionary = {}  ## rail name -> tile index
@@ -20,6 +22,7 @@ var focus: Node2D                ## the player: canopies they stand behind fade 
 var _props: Dictionary = {}      ## chunk -> Array[PropNode]
 var _loaded: Dictionary = {}
 var _queue: Array[Vector2i] = []
+var _unload_queue: Array[Vector2i] = []
 var _center := Vector2i(1 << 30, 0)
 
 
@@ -45,7 +48,12 @@ func setup(w: WorldModel) -> void:
 	decal_layer.tile_set = ts
 	decal_layer.scale = down
 	add_child(decal_layer)
+	flora.setup(w)
+	add_child(flora)
 	object_layer = TileMapLayer.new()
+	# These inset octagons never touch. Merging separate shapes can drop a whole
+	# quadrant of colliders at large coordinates (Hartbridge, seed 4242).
+	object_layer.physics_quadrant_size = 1
 	object_layer.tile_set = ts
 	object_layer.scale = down
 	# Grass, flowers and bushes sway in the wind (tiles.json "sway"); rocks don't.
@@ -72,9 +80,10 @@ func update_center(pos: Vector2, immediate: bool = false) -> void:
 	if c != _center:
 		_center = c
 		var r := Content.cfg_i("world.view_radius_chunks", 3)
+		_unload_queue.clear()
 		for k in _loaded.keys():
 			if absi(k.x - c.x) > r + 1 or absi(k.y - c.y) > r + 1:
-				_unload(k)
+				_unload_queue.append(k)
 		_queue.clear()
 		for dy in range(-r, r + 1):
 			for dx in range(-r, r + 1):
@@ -85,18 +94,41 @@ func update_center(pos: Vector2, immediate: bool = false) -> void:
 	if immediate:
 		while not _queue.is_empty():
 			_load(_queue.pop_front())
+		while not _unload_queue.is_empty():
+			_unload(_unload_queue.pop_back())
 
 
 func _process(_delta: float) -> void:
 	_fade_canopies()
 	var wind := Wind.strength()
 	_sway.set_shader_parameter("wind", wind)
+	(flora.material as ShaderMaterial).set_shader_parameter("wind", wind)
 	if PropNode.sway_material:
 		PropNode.sway_material.set_shader_parameter("wind", wind)
-	for i in Content.cfg_i("world.chunks_per_frame", 2):
-		if _queue.is_empty():
-			return
+	if not _queue.is_empty() or not _unload_queue.is_empty():
+		var start := Time.get_ticks_usec()
+		_stream()
+		var elapsed := Time.get_ticks_usec() - start
+		if elapsed > 50000:
+			print("Slow chunk streaming (ms): ", elapsed / 1000.0, " at ", _center)
+
+
+## Load waiting chunks, then free far ones, until this frame's budget is spent. Always does at
+## least one load (the edge of the view must keep up with the player); never more than
+## world.chunks_per_frame loads.
+func _stream() -> void:
+	if _queue.is_empty() and _unload_queue.is_empty():
+		return
+	var budget := int(Content.cfg_f("world.stream_budget_ms", 3.0) * 1000.0)
+	var t0 := Time.get_ticks_usec()
+	var loads := Content.cfg_i("world.chunks_per_frame", 2)
+	while not _queue.is_empty() and loads > 0:
 		_load(_queue.pop_front())
+		loads -= 1
+		if Time.get_ticks_usec() - t0 > budget:
+			return
+	while not _unload_queue.is_empty() and Time.get_ticks_usec() - t0 <= budget:
+		_unload(_unload_queue.pop_back())
 
 
 func _fade_canopies() -> void:
@@ -167,6 +199,10 @@ func _load(c: Vector2i) -> void:
 					var d := _decal_at(x, y, ground[i])
 					if d >= 0:
 						decal_layer.set_cell(Vector2i(x, y), 0, Vector2i(int(WorldModel.hash2(x, y, 313) * TilePalette.VARIANTS), d))
+					else:
+						var plant := flora.sample(x, y, ground[i])
+						if plant.x >= 0:
+							flora.set_cell(Vector2i(x, y), 0, plant)
 	var ov := TerrainBlend.chunk_overlays(world, c, blend_layers.size())
 	for j in range(0, ov.size(), 5):
 		blend_layers[ov[j + 2]].set_cell(Vector2i(ov[j], ov[j + 1]), TerrainBlend.SOURCE_ID, Vector2i(ov[j + 3], ov[j + 4]))
@@ -182,6 +218,8 @@ func _load(c: Vector2i) -> void:
 
 
 func _unload(c: Vector2i) -> void:
+	if not _loaded.has(c):
+		return
 	for pn in _props.get(c, []):
 		pn.queue_free()
 	_props.erase(c)
@@ -191,6 +229,7 @@ func _unload(c: Vector2i) -> void:
 			layer.erase_cell(Vector2i(c.x * cs + lx, c.y * cs + ly))
 			object_layer.erase_cell(Vector2i(c.x * cs + lx, c.y * cs + ly))
 			decal_layer.erase_cell(Vector2i(c.x * cs + lx, c.y * cs + ly))
+			flora.erase_cell(Vector2i(c.x * cs + lx, c.y * cs + ly))
 			for bl in blend_layers:
 				bl.erase_cell(Vector2i(c.x * cs + lx, c.y * cs + ly))
 	_loaded.erase(c)
@@ -205,6 +244,14 @@ func _decal_at(x: int, y: int, g: int) -> int:
 		_init_decals()
 	if not _decals.has(g):
 		return -1
+	# Meadows, scree and driftwood come in patches, with clear stretches between.
+	var h := WorldModel.hash2(x, y, world.world_seed + 7177)
+	if g != _bridge_rows.get("road", -1):
+		var patch := WorldModel.hash2(floori(x / 7.0), floori(y / 7.0), world.world_seed + 7178)
+		h /= lerpf(0.45, 2.4, patch)
+		# Reject empty cells before the expensive terrain neighbourhood scan.
+		if h >= float(_decals[g][-1][0]):
+			return -1
 	var p := TerrainBlend.priority(g)
 	for d in TerrainBlend.DIRS:
 		var n := world.ground_at(x + d.x, y + d.y)
@@ -215,7 +262,6 @@ func _decal_at(x: int, y: int, g: int) -> int:
 		var s := world.ground_at(x, y + 1) == g and world.ground_at(x, y - 1) == g
 		if e != s and WorldModel.hash2(x / 4 if e else x, y / 4 if s else y, 881) < Content.cfg_f("world.rut_chance", 0.4):
 			return int(_bridge_rows.ruts_h if e else _bridge_rows.ruts_v)
-	var h := WorldModel.hash2(x, y, 7177)
 	for pair in _decals[g]:
 		if h < float(pair[0]):
 			return int(pair[1])

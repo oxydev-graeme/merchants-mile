@@ -11,10 +11,16 @@ var player: Dictionary = {}        ## gold, cargo {good: qty}, health, last_town
 var known_prices: Dictionary = {}  ## town_id -> {"t" (GameClock hour seen), "day", "hour", "buy": {g: int}, "sell": {g: int}, "stock": {g: int}}
 var visited: Dictionary = {}       ## town_id -> true
 var current_town_id: String = ""   ## town the player is standing in, or ""
+const Settlement = preload("res://src/quests/settlement.gd")
+const Community = preload("res://src/quests/community.gd")
+var community: Dictionary = {}
+var contacts: Dictionary = {}  # Last favour and count per resident.
+var accounts: Array = []  # Immutable entries, oldest first. See record_gold.
 var stats: Dictionary = {}         ## counters for fun and future achievements
 var structures: Dictionary = {}    ## tile Vector2i -> {"id", "x", "y", ["lit_until"], ["storage": {g: qty}]}
 var _fires: Array[Vector2i] = []   ## tiles of campfires (cache for the per-frame safe-zone checks)
 var ground: Dictionary = {}        ## id -> {"good", "qty", "x", "y", "t" (GameClock hour dropped)}: pickups lying about
+var legacy: Dictionary = {}
 var growth: Dictionary = {}        ## town_id -> {"p", "band", "supplied", ["pending"]}: towns that grow (Prosperity)
 var plots: Dictionary = {}         ## town_id -> {"id" (workshop structure or ""), ["workshop"]}: plots bought in town (Workshops)
 var traders: Array = []            ## hired traders (TradingHouse)
@@ -62,6 +68,7 @@ func new_game(seed_value: int = -1) -> void:
 	if seed_value <= 0:
 		seed_value = randi() % 1000000 + 1
 	world = WorldGen.generate(seed_value)
+	legacy = {}
 	growth = {}
 	Mining.reset()
 	Pedlars.reset()
@@ -83,6 +90,9 @@ func new_game(seed_value: int = -1) -> void:
 	known_prices = {}
 	visited = {}
 	current_town_id = ""
+	community = Community.empty()
+	contacts = {}
+	accounts = []
 	stats = {"trades": 0, "profit": 0, "deaths": 0, "kills": 0, "quests_done": 0}
 	structures = {}
 	_fires = []
@@ -132,6 +142,8 @@ func _on_day(day: int) -> void:
 	TradingHouse.on_day()
 	Fleet.on_day()
 	Ports.on_day()
+	Legacies.dawn(day)
+	Community.dawn(day)
 
 
 ## Hear the news in a town (on entering it, or when something starts while you're there).
@@ -165,8 +177,23 @@ func gold() -> int:
 	return int(player.get("gold", 0))
 
 
-func add_gold(amount: int) -> void:
+## Keep cash received separate from the estimated margin on an actual market sale.
+## Never change a posted row: snapshots can share those rows with the save worker.
+func record_gold(amount: int, source: String, tid: String = "", good: String = "", qty: int = 0, margin: Variant = null) -> void:
+	if amount == 0:
+		return
+	var place := tid if tid != "" else current_town_id
+	if place == "":
+		place = "Wilderness"
+		if world != null and player_px.is_finite() and player_px != Vector2.ZERO:
+			place = "Near " + str(world.nearest_town(player_px).get("town", {}).get("name", "camp"))
+	accounts.append({"time": floori(GameClock.total_hours * 60), "place": place, "source": source,
+		"good": good, "qty": qty, "amount": amount, "margin": margin})
+
+
+func add_gold(amount: int, source: String = "Other", tid: String = "", good: String = "", qty: int = 0) -> void:
 	player.gold = gold() + amount
+	record_gold(amount, source, tid, good, qty)
 	Events.inventory_changed.emit()
 
 
@@ -400,6 +427,7 @@ func buy_transport(town_id: String, id: String) -> String:
 	if base_capacity() + float(t.capacity) + 0.0001 < cargo_weight():
 		return "Your cargo wouldn't fit. Sell some first."
 	player.gold = gold() - cost
+	record_gold(-cost, "Transport / " + str(t.name), town_id)
 	player.transport = id
 	stats.transport_spent = int(stats.get("transport_spent", 0)) + cost
 	Events.transport_changed.emit(id)
@@ -413,7 +441,7 @@ func sell_transport() -> String:
 		return "You have nothing to sell."
 	if base_capacity() + 0.0001 < cargo_weight():
 		return "You couldn't carry your cargo on foot. Sell some first."
-	add_gold(resale_value(transport_id()))
+	add_gold(resale_value(transport_id()), "Transport resale")
 	player.transport = ""
 	Events.transport_changed.emit("")
 	Events.inventory_changed.emit()
@@ -456,6 +484,10 @@ func build_blocker(id: String, t: Vector2i) -> String:
 	var reach := float(near.get("town", {}).get("layout", {}).get("max_radius", near.get("town", {}).get("radius", 9.0))) * world.tile_size if not near.is_empty() else 0.0
 	if not near.is_empty() and near.distance < reach + 2.0 * world.tile_size:
 		return "The townsfolk won't let you build this close to town."
+	if id == "cottage":
+		var reason := Settlement.blocker(t)
+		if reason != "":
+			return reason
 	if not can_afford_structure(id):
 		return "You need %s." % cost_text(def.get("cost", {}))
 	return ""
@@ -466,6 +498,11 @@ func build(id: String, t: Vector2i) -> String:
 	var why := build_blocker(id, t)
 	if why != "":
 		return why
+	var path: Array = []
+	if id == "cottage":
+		path = Settlement.road_to(t)
+		if path.is_empty():
+			return "No open street to the founding chest. Clear a path first."
 	var def := Content.get_entry("structures", id)
 	var cost: Dictionary = def.get("cost", {})
 	for g in cost:
@@ -478,15 +515,22 @@ func build(id: String, t: Vector2i) -> String:
 	if def.has("workshop"):
 		s.workshop = Workshops.new_state()
 	structures[t] = s
-	_index_structures()
+	if def.has("safe_radius"):
+		_fires.append(t)
 	stats.built = int(stats.get("built", 0)) + 1
 	Events.inventory_changed.emit()
+	if id == "cottage":
+		Settlement.settle(t, path)
 	Events.structure_built.emit(t)
 	return ""
 
 
 ## Take a structure down, refunding half its cost (what fits in your cargo). Returns "" or why not.
 func dismantle(t: Vector2i) -> String:
+	if structure_at(t).get("id") == "cottage" or (t == Legacies.village_tile() and not Settlement.homes().is_empty()):
+		return "The families depend on this building."
+	if Community.protected_tile(t):
+		return "Travellers depend on this public waystation."
 	var s := structure_at(t)
 	if s.is_empty():
 		return "There's nothing to take down."
@@ -600,6 +644,8 @@ func storage_of(t: Vector2i) -> Dictionary:
 
 
 func storage_capacity(t: Vector2i) -> float:
+	if Community.protected_tile(t):
+		return 0.0
 	return float(structure_def(t).get("storage", 0.0))
 
 
@@ -613,7 +659,7 @@ func storage_weight(t: Vector2i) -> float:
 
 ## Move up to qty units of a good from cargo into a chest. Returns how many moved.
 func store(t: Vector2i, g: String, qty: int) -> int:
-	if not structure_at(t).has("storage"):
+	if Community.protected_tile(t) or not structure_at(t).has("storage"):
 		return 0
 	var wt := float(Content.get_entry("goods", g).get("weight", 1.0))
 	var room := storage_capacity(t) - storage_weight(t)
@@ -683,9 +729,11 @@ func buy(town_id: String, g: String, qty: int) -> int:
 		spent += p
 		n += 1
 	if borrowed > 0:
+		record_gold(borrowed, "Credit drawn", town_id)
 		Events.message.emit("The merchants of %s put %d gold on your account (you owe %d)." % [town_name(town_id), borrowed, Standing.debt(town_id)])
 	if n > 0:
 		stats.trades = int(stats.get("trades", 0)) + 1
+		record_gold(-spent, "Bought", town_id, g, n)
 		stats.profit = int(stats.get("profit", 0)) - spent
 		Events.trade_done.emit(town_id, g, n, spent, true)
 		Events.inventory_changed.emit()
@@ -698,9 +746,11 @@ func buy(town_id: String, g: String, qty: int) -> int:
 ## that would fetch less than you paid on average (the All button).
 func sell(town_id: String, g: String, qty: int, above_cost: bool = false) -> int:
 	var m: Market = markets[town_id]
-	var floor_p := paid_avg(g) if above_cost else 0.0
+	var basis := paid_avg(g)
+	var floor_p := basis if above_cost else 0.0
 	var n := 0
 	var earned := 0
+	var receipts := PackedInt32Array()
 	while n < qty and cargo_qty(g) > 0:
 		var p := Perish.price(g, m.sell_price(g))
 		if p + 0.0001 < floor_p:
@@ -709,11 +759,14 @@ func sell(town_id: String, g: String, qty: int, above_cost: bool = false) -> int
 		m.apply_sell(g, 1)
 		remove_cargo_silent(g, 1)
 		earned += p
+		receipts.append(p)
 		n += 1
 	if n > 0:
 		stats.trades = int(stats.get("trades", 0)) + 1
+		record_gold(earned, "Sold", town_id, g, n, earned - roundi(basis * n) if basis > 0.0 else null)
 		stats.profit = int(stats.get("profit", 0)) + earned
 		Events.trade_done.emit(town_id, g, n, earned, false)
+		quests.credit_sale(town_id, g, receipts)
 		Events.inventory_changed.emit()
 		record_prices(town_id)
 	return n
@@ -884,11 +937,15 @@ func to_save() -> Dictionary:
 		"visited": visited.duplicate(),
 		"quests": quests.to_save(),
 		"stats": stats.duplicate(),
+		"community": community.duplicate(true),
+		"contacts": contacts.duplicate(true),
+		"accounts": accounts.duplicate(),
 		"structures": structures.values().map(func(x): return x.duplicate(true)),
 		"market_events": market_events.to_save(),
 		"mined": world.removed.keys().map(func(t): return [t.x, t.y, float(world.removed[t]) if float(world.removed[t]) != INF else -1.0]),
 		"regrowing": world.regrowing.keys().map(func(t): return [t.x, t.y, world.regrowing[t]]),
 		"ground": ground.values().map(func(x): return x.duplicate()),
+		"legacy": legacy.duplicate(true),
 		"growth": growth.duplicate(true),
 		"plots": plots.duplicate(true),
 		"traders": traders.duplicate(true),
@@ -900,6 +957,7 @@ func to_save() -> Dictionary:
 
 func from_save(d: Dictionary) -> void:
 	growth = {}
+	legacy = d.get("legacy", {}).duplicate(true)
 	for tid in d.get("growth", {}):
 		var e: Dictionary = d.growth[tid]
 		growth[str(tid)] = {"p": float(e.get("p", 0.0)), "band": int(e.get("band", 1)), "supplied": float(e.get("supplied", 0.0))}
@@ -931,6 +989,7 @@ func from_save(d: Dictionary) -> void:
 		if markets.has(tid):
 			markets[tid].from_save(mk[tid])
 	player = d.get("player", {})
+	Settlement.restore()
 	var cg := {}
 	for g in player.get("cargo", {}):  # JSON numbers come back as floats
 		if Content.has("goods", g):
@@ -949,6 +1008,8 @@ func from_save(d: Dictionary) -> void:
 		player.transport = ""
 	known_prices = d.get("known_prices", {})
 	visited = d.get("visited", {})
+	contacts = d.get("contacts", {}).duplicate(true)
+	accounts = d.get("accounts", []).duplicate()
 	stats = d.get("stats", {})
 	current_town_id = ""
 	structures = {}
@@ -992,6 +1053,9 @@ func from_save(d: Dictionary) -> void:
 		if typeof(e) == TYPE_DICTIONARY:
 			Ports.register_wreck(e)
 	traders = TradingHouse.load_traders(d.get("traders", []))
+	community = Community.empty()
+	community.merge(d.get("community", {}).duplicate(true), true)
+	community.routes = TradingHouse.load_traders(community.routes)
 	quests = QuestSystem.new()
 	quests.from_save(d.get("quests", {}))
 	market_events = MarketEvents.new()

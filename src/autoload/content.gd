@@ -8,7 +8,7 @@ extends Node
 
 const DATA_DIR := "res://data/"
 const COLLECTIONS: Array[String] = ["tiles", "biomes", "goods", "town_types", "mobs", "quests", "visuals", "transports", "structures", "market_events", "props", "sites", "ships"]
-const SINGLES: Array[String] = ["config", "names", "chatter"]
+const SINGLES: Array[String] = ["config", "names", "chatter", "legacies"]
 const REQUIRED_TILES: Array[String] = ["road", "bridge", "town_floor"]
 
 var errors: PackedStringArray = PackedStringArray()

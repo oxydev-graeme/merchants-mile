@@ -62,6 +62,9 @@ func _customs() -> void:
 
 
 func _store(bond: bool) -> void:
+	if not bond and GameState.community.stores.has(town_id):
+		add_child(_wrap("Public granary. Check Community in your journal for the grain reserve."))
+		return
 	if not Ports.has_warehouse(town_id, bond):
 		var row := HBoxContainer.new()
 		add_child(row)
@@ -99,7 +102,7 @@ func _store(bond: bool) -> void:
 		if e.get("tradeable", true) and not e.get("quest_item", false) and not (bond and e.get("contraband", false)):
 			goods[g] = true
 	for g in goods:
-		grid.add_child(UiKit.label(str(Content.get_entry("goods", g).get("name", g)), 14))
+		grid.add_child(UiKit.item(g, str(Content.get_entry("goods", g).get("name", g))))
 		grid.add_child(UiKit.label(str(int(stored.get(g, 0))), 14))
 		grid.add_child(UiKit.label(str(GameState.cargo_qty(g)), 14))
 		var row := HBoxContainer.new()

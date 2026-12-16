@@ -6,6 +6,8 @@ extends Control
 
 signal closed
 
+const Stories = preload("res://src/quests/stories.gd")
+
 var villager: Villager
 var _who: Label
 var _line: Label
@@ -82,6 +84,111 @@ func _say() -> void:
 		_line.text = Errands.reminder_text(q, tid, idx)
 		_bye("Goodbye")
 		return
+	var memory := Legacies.memory(tid) if idx == 0 else ""
+	if memory != "":
+		_who.text = villager.display_name + "  /  The Salt Road"
+		_line.text = memory
+		_buttons.add_child(UiKit.button("Other news", _ordinary_talk))
+		_bye("Goodbye")
+		return
+	_ordinary_talk()
+
+
+func _ordinary_talk() -> void:
+	UiKit.clear(_buttons)
+	var tid := villager.town_id
+	var idx := villager.index
+	var contact := Errands.memory(tid, idx)
+	if not contact.is_empty():
+		_who.text = villager.display_name
+		_line.text = "Good to see you again. " + str(contact.detail)
+		if contact.has("shop"):
+			if int(contact.sales) >= int(GameState.Community.cfg().shop_sales):
+				_line.text += " I used to wonder how to pay for a stall. Now customers ask for my cloth by name."
+			else:
+				_line.text += " Your gold paid for my stall. I need wool on the market to keep weaving."
+
+		for id in Stories.definitions():
+			if Stories.available(id, tid, idx):
+				if Stories.records().has(id):
+					var d: Dictionary = Stories.definitions()[id]
+					var s: Dictionary = Stories.records()[id]
+					if Stories.stage(id) == "ending":
+						_line.text = d.options[s.choice].later
+					elif Stories.stage(id) in ["middle", "choice"]:
+						_line.text = "I'm glad you're here. I need your advice about something."
+				_buttons.add_child(UiKit.button("Personal", _personal))
+				break
+		_buttons.add_child(UiKit.button("Market news", func(): _line.text = Errands.market_tip(tid, idx)))
+		_buttons.add_child(UiKit.button("Need a hand?", _ask_for_work.bind(tid, idx)))
+		_bye("Goodbye")
+		return
+	_ask_for_work(tid, idx)
+
+
+func _personal() -> void:
+	UiKit.clear(_buttons)
+	_line.text = "Starting a story ties it to " + villager.display_name + ". Each friend can tell one story."
+	for id in Stories.definitions():
+		if Stories.available(id, villager.town_id, villager.index):
+			if Stories.records().has(id):
+				_story(id)
+				return
+			_buttons.add_child(UiKit.button(Stories.definitions()[id].title, _story.bind(id)))
+	_bye("Later")
+
+
+func _story(id: String) -> void:
+	if not Stories.begin(id, villager.town_id, villager.index):
+		_ordinary_talk()
+		return
+	UiKit.clear(_buttons)
+	var d: Dictionary = Stories.definitions()[id]
+	var s: Dictionary = Stories.records().get(id, {})
+	_who.text = villager.display_name + "  /  " + str(d.title)
+	match Stories.stage(id):
+		"offer":
+			_line.text = d.opening + "  " + Stories.hint(id)
+			_buttons.add_child(UiKit.button("Give " + Stories.delivery(id), _story_action.bind(id, "give")))
+		"waiting":
+			_line.text = Stories.hint(id)
+			if s.has("choice"):
+				_line.text = d.options[s.choice].reply + "  " + _line.text
+			elif not s.has("approach"):
+				_line.text = d.thanks + "  " + _line.text
+		"middle":
+			_line.text = d.middle
+			_buttons.add_child(UiKit.button("%s (%d days)" % [d.wait, int(d.delay)], _story_action.bind(id, "patient")))
+			_buttons.add_child(UiKit.button("%s (%dg, 1 day)" % [d.rush, int(d.cost)], _story_action.bind(id, "paid")))
+		"choice":
+			_line.text = d[s.approach] + " " + d.dilemma
+			for key in d.options:
+				_buttons.add_child(UiKit.button(d.options[key].label, _preview_choice.bind(id, key)))
+		"ending":
+			var option: Dictionary = d.options[s.choice]
+			_line.text = option.later + "  " + option.effect
+			if option.has("service") and int(s.get("tea", -1)) != GameClock.day():
+				_buttons.add_child(UiKit.button(option.service, _story_action.bind(id, "tea")))
+	_bye("Later")
+
+
+func _preview_choice(id: String, key: String) -> void:
+	UiKit.clear(_buttons)
+	var option: Dictionary = Stories.definitions()[id].options[key]
+	_line.text = option.label + "?  " + option.effect + "  This decision is permanent."
+	_buttons.add_child(UiKit.button("Go back", _story.bind(id)))
+	_buttons.add_child(UiKit.button("Confirm", _story_action.bind(id, key)))
+	_bye("Later")
+
+
+func _story_action(id: String, key: String) -> void:
+	UiKit.clear(_buttons)
+	_line.text = Stories.act(id, villager.town_id, villager.index, key)
+	_bye("Goodbye")
+
+
+func _ask_for_work(tid: String, idx: int) -> void:
+	UiKit.clear(_buttons)
 	var offer := Errands.offer(tid, idx)
 	if not offer.is_empty():
 		_line.text = Errands.ask_text(offer)

@@ -9,7 +9,7 @@ extends RefCounted
 
 const PAD := 12          ## tiles of slack around the start/goal box
 const MAX_SPAN := 96     ## refuse goals further than this many tiles away
-const FEET_HALF := Vector2(4.5, 3.5)  ## half the player's collision box, plus a hair of margin
+const FEET_HALF := Player.FEET_SIZE / 2.0 + Vector2(0.5, 0.5)  ## half the player's collision box, plus a hair of margin
 
 ## Town building bases near the current search (set by find_path / find_tiles).
 static var _rects: Array[Rect2] = []
@@ -39,6 +39,20 @@ static func _gather_towns(lo: Vector2i, hi: Vector2i) -> void:
 		var c := w.tile_center(town.tile)
 		if box.grow(w.town_radius_px(town) + 64.0).has_point(c):
 			_rects.append_array(TownNode.footprints(town))
+
+
+## Previously saved feet can be inside a new building after a town layout update.
+static func restore_position(pos: Vector2) -> Vector2:
+	var w := GameState.world
+	var t := w.tile_of(pos)
+	_gather_towns(t - Vector2i(5, 5), t + Vector2i(5, 5))
+	var feet := Rect2(pos + Player.FEET_OFFSET - Player.FEET_SIZE / 2.0, Player.FEET_SIZE)
+	for rect in _rects:
+		if rect.intersects(feet):
+			var tile := nearest_open(t, 5)
+			if tile != Vector2i.MAX:
+				return w.tile_center(tile)
+	return pos
 
 
 ## The nearest open tile to `t` within `radius` tiles (for clicks on a tree or a wall), or
@@ -90,7 +104,7 @@ static func find_tiles(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 static func find_path(start_pos: Vector2, goal_pos: Vector2) -> PackedVector2Array:
 	var w := GameState.world
 	var out := PackedVector2Array()
-	var feet := Vector2(0, -3)  # the collision box sits 3 px above the sprite's anchor
+	var feet := Player.FEET_OFFSET
 	var from := w.tile_of(start_pos + feet)
 	_gather_towns(from.min(w.tile_of(goal_pos)), from.max(w.tile_of(goal_pos)))
 	var goal_tile := nearest_open(w.tile_of(goal_pos + feet))
@@ -126,7 +140,7 @@ static func find_path(start_pos: Vector2, goal_pos: Vector2) -> PackedVector2Arr
 ## True if the player's feet box can slide straight from `a` to `b` (positions are anchors).
 static func clear_line(a: Vector2, b: Vector2) -> bool:
 	var w := GameState.world
-	var feet := Vector2(0, -3)
+	var feet := Player.FEET_OFFSET
 	var steps := maxi(1, ceili(a.distance_to(b) / 3.0))
 	for s in steps + 1:
 		var c := a.lerp(b, float(s) / steps) + feet

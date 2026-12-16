@@ -7,7 +7,7 @@ extends Node
 ## the file older builds wrote). Saving, autosaves and loading all use the current slot; the
 ## title and the Esc menu pick which one that is.
 
-const VERSION := 11
+const VERSION := 18
 const MAX_SLOTS := 8
 
 var slot: int = 1
@@ -24,6 +24,7 @@ func slot_path(n: int) -> String:
 
 
 func use_slot(n: int) -> void:
+	flush_pending()
 	slot = n
 	save_path = slot_path(n)
 
@@ -58,6 +59,7 @@ func free_slot() -> int:
 
 
 func delete_slot(n: int) -> void:
+	flush_pending()
 	if slot_used(n):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(slot_path(n)))
 
@@ -83,9 +85,11 @@ func slot_info(n: int) -> Dictionary:
 	return info
 
 
-func save_game(player_pos: Vector2, announce: bool = true) -> bool:
-	if not GameState.has_game():
-		return false
+var _writer: Thread
+var _queued: Dictionary = {}
+
+
+func _snapshot(player_pos: Vector2) -> Dictionary:
 	var game := GameState.to_save()
 	game.player["pos"] = [player_pos.x, player_pos.y]
 	var town_id := str(GameState.player.get("last_town", ""))
@@ -96,12 +100,80 @@ func save_game(player_pos: Vector2, announce: bool = true) -> bool:
 		"summary": {"town": GameState.town_name(town_id) if town_id != "" else ""},
 		"game": game,
 	}
-	var f := FileAccess.open(save_path, FileAccess.WRITE)
+	return data
+
+
+# Only detached dictionaries and a captured destination cross the thread boundary.
+static func _write(path: String, data: Dictionary) -> bool:
+	var temp := path + ".tmp"
+	var f := FileAccess.open(temp, FileAccess.WRITE)
 	if f == null:
+		return false
+	var bytes := JSON.stringify(data, "", false).to_utf8_buffer()
+	var ok := f.store_buffer(bytes)
+	f.flush()
+	ok = ok and f.get_error() == OK
+	f.close()
+	return ok and DirAccess.rename_absolute(temp, path) == OK
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func _process(_delta: float) -> void:
+	if _writer and not _writer.is_alive():
+		_finish()
+
+
+func _finish() -> void:
+	var ok: bool = _writer.wait_to_finish()
+	_writer = null
+	if not ok:
+		Events.message.emit("Autosave failed. Check disk space.")
+	if not _queued.is_empty():
+		var job := _queued
+		_queued = {}
+		_start(job)
+
+
+func _start(job: Dictionary) -> void:
+	_writer = Thread.new()
+	if _writer.start(_write.bind(job.path, job.data), Thread.PRIORITY_LOW) != OK:
+		_writer = null
+		Events.message.emit("Could not start autosave.")
+
+
+func autosave(player_pos: Vector2) -> void:
+	if not GameState.has_game():
+		return
+	var start := Time.get_ticks_usec()
+	var job := {"path": ProjectSettings.globalize_path(save_path), "data": _snapshot(player_pos)}
+	if _writer:
+		_queued = job
+	else:
+		_start(job)
+	var elapsed := Time.get_ticks_usec() - start
+	if elapsed > 16000:
+		print("Slow autosave snapshot (ms): ", elapsed / 1000.0)
+
+
+func flush_pending() -> void:
+	while _writer:
+		_finish()
+
+
+func _exit_tree() -> void:
+	flush_pending()
+
+
+func save_game(player_pos: Vector2, announce: bool = true) -> bool:
+	if not GameState.has_game():
+		return false
+	flush_pending()
+	if not _write(ProjectSettings.globalize_path(save_path), _snapshot(player_pos)):
 		Events.message.emit("Could not save the game.")
 		return false
-	f.store_string(JSON.stringify(data, "\t"))
-	f.close()
 	if announce:
 		Events.message.emit("Game saved.")
 	return true
@@ -109,6 +181,7 @@ func save_game(player_pos: Vector2, announce: bool = true) -> bool:
 
 ## Loads into GameState and GameClock. The caller reloads the scene afterwards.
 func load_game() -> bool:
+	flush_pending()
 	if not has_save():
 		Events.message.emit("No saved game found.")
 		return false
@@ -168,5 +241,32 @@ func _migrate(data: Dictionary) -> Dictionary:
 		# "kind": "ship"; everything else in "sea". Islands and harbour towns appear in old worlds.
 		data.game["sea"] = {}
 		v = 11
+	if v < 12:
+		data.game["legacy"] = {}
+		v = 12
+	if v < 13:
+		# Daily supply notices now survive reloads, including partial deliveries.
+		data.game.get("quests", {})["offers"] = {}
+		v = 13
+	if v < 14:
+		data.game["accounts"] = []
+		v = 14
+	if v < 15:
+		data.game["contacts"] = {}
+		v = 15
+	if v < 16:
+		data.game["community"] = {}
+		v = 16
+	if v < 17:
+		var village: Dictionary = data.game.get("player", {}).get("village", {})
+		if not village.is_empty():
+			village.homes = []
+			village.stock = {}
+		v = 17
+	if v < 18:
+		if not data.game.has("community"):
+			data.game.community = {}
+		data.game.community.stories = {}
+		v = 18
 	data.version = v
 	return data

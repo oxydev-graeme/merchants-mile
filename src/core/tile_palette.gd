@@ -3,7 +3,7 @@ extends RefCounted
 ## Builds the TileSet at runtime from data/tiles.json (shared by the ground, blend and object layers).
 ## Source 0: row = tile index, column = variant. Source 1: terrain edge overlays (TerrainBlend).
 ## Uses art/tiles/<id>.png when present, otherwise paints a patterned placeholder.
-## Non-walkable tiles get a full-square collision polygon on physics layer 1 ("world").
+## Solid terrain fills its cell; solid scenery uses smaller collision polygons on layer 1.
 
 const VARIANTS := 4
 
@@ -30,12 +30,10 @@ static func build() -> TileSet:
 	TerrainBlend.add_source(tileset)
 	var h := ts / 2.0
 	var square := PackedVector2Array([Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h)])
-	# Things standing on the ground (rocks, trees, bushes, cactus: "layer": "object") get a smaller
-	# octagon, so you can slip between two that touch only at a corner, and brush past their
-	# edges. Terrain (water, mountain) keeps the full square.
+	# Leave room for the player's feet between adjacent 16 px scenery cells.
 	var k := float(ats) / Content.cfg_i("world.tile_size", 16)
-	var inset := Content.cfg_f("world.object_collider_inset", 2.0) * k
-	var cut := Content.cfg_f("world.object_collider_cut", 4.0) * k
+	var inset := Content.cfg_f("world.object_collider_inset", 5.0) * k
+	var cut := Content.cfg_f("world.object_collider_cut", 2.0) * k
 	var e := h - inset
 	var octagon := PackedVector2Array([Vector2(-e + cut, -e), Vector2(e - cut, -e), Vector2(e, -e + cut), Vector2(e, e - cut),
 		Vector2(e - cut, e), Vector2(-e + cut, e), Vector2(-e, e - cut), Vector2(-e, -e + cut)])

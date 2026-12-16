@@ -274,7 +274,7 @@ static func chunk_overlays(world: WorldModel, c: Vector2i, max_layers: int = -1)
 		for lx in cs:
 			var i := (ly + 1) * pw + lx + 1
 			var pg := _prio[g[i]]
-			if pg < 0:
+			if pg < 0 or (not world.settlement_streets.is_empty() and world.settlement_streets.has(Vector2i(ox + lx + 1, oy + ly + 1))):
 				continue
 			# Distinct higher-priority neighbours, lowest first.
 			prios.clear()

@@ -10,6 +10,7 @@ const BINDINGS := {
 	"move_right": [KEY_D, KEY_RIGHT],
 	"sprint": [KEY_SHIFT],
 	"attack": [KEY_SPACE],
+	"dodge": [KEY_Q],
 	"click": ["mouse_left"],  # walk there / strike a creature / place in build mode
 	"torch": [KEY_T],
 	"interact": [KEY_E],

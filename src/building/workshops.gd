@@ -220,7 +220,7 @@ static func buy_plot(town_id: String) -> String:
 	var price := plot_price(town_id)
 	if GameState.gold() < price:
 		return "A plot costs %d gold." % price
-	GameState.add_gold(-price)
+	GameState.add_gold(-price, "Workshop")
 	GameState.plots[town_id] = {"id": ""}
 	Events.workshop_changed.emit()
 	return ""

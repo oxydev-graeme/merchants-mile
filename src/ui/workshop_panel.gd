@@ -34,7 +34,13 @@ func rebuild() -> void:
 	var r: Dictionary = def.get("workshop", {})
 	Workshops.update(r, ws)
 	add_child(UiKit.label(str(def.name), 18, UiKit.GOLD))
-	add_child(UiKit.label(Workshops.recipe_text(r), 14))
+	var recipe := HFlowContainer.new()
+	add_child(recipe)
+	for g in r.inputs:
+		recipe.add_child(UiKit.item(g, "%d %s" % [r.inputs[g], Content.get_entry("goods", g).name]))
+	recipe.add_child(UiKit.label("  ->  ", 14, UiKit.GOLD))
+	recipe.add_child(UiKit.item(r.output, "%d %s" % [r.get("qty", 1), Content.get_entry("goods", r.output).name]))
+	recipe.add_child(UiKit.label("  %d h / batch" % r.get("hours", 8), 14, UiKit.MUTED))
 	var st := UiKit.label(Workshops.status_text(r, ws), 14, UiKit.MUTED)
 	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(st)

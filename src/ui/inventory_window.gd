@@ -155,8 +155,8 @@ func _refresh() -> void:
 	var n := maxi(MIN_SLOTS, ceili(goods.size() / float(COLS)) * COLS)
 	for i in n:
 		_grid.add_child(_slot(goods[i] if i < goods.size() else ""))
-	if focus_index >= 0:
-		(_grid.get_child(mini(focus_index, _grid.get_child_count() - 1)) as Button).grab_focus()
+	if focus_index >= 0 and not goods.is_empty():
+		(_grid.get_child(mini(focus_index, goods.size() - 1)) as Button).grab_focus()
 	_show_detail()
 
 

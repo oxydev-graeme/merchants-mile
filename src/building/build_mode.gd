@@ -14,6 +14,9 @@ var structure_id := ""
 var target := Vector2i.ZERO
 var blocker := ""           ## why the target tile can't take the structure ("" = it can)
 var _ghost: Sprite2D
+var _watch_frames := 0
+var _watch_time := 0
+var _watch_id := ""
 var _use_mouse := false
 
 
@@ -31,7 +34,7 @@ func is_active() -> bool:
 func start(id: String) -> void:
 	structure_id = id
 	var def := Content.get_entry("structures", id)
-	_ghost.texture = Visuals.sprite(id, def)
+	_ghost.texture = Visuals.sprite(GameState.Settlement.art(def), def)
 	_ghost.offset = Vector2(0, -_ghost.texture.get_height() / 2.0)
 	visible = true
 	player.can_attack = false
@@ -49,12 +52,18 @@ func stop() -> void:
 
 
 func _process(_delta: float) -> void:
+	if _watch_frames > 0:
+		var now := Time.get_ticks_usec()
+		if now - _watch_time > 50000:
+			print("Slow frame after placing %s: %.1f ms" % [_watch_id, (now - _watch_time) / 1000.0])
+		_watch_time = now
+		_watch_frames -= 1
 	if is_active():
 		_update_target()
 
 
 func player_tile() -> Vector2i:
-	return GameState.world.tile_of(player.global_position + Vector2(0, -3))  # centre of the feet box
+	return GameState.world.tile_of(player.global_position + Player.FEET_OFFSET)  # centre of the feet box
 
 
 func _update_target() -> void:
@@ -80,7 +89,8 @@ func placement_blocker(id: String, t: Vector2i) -> String:
 		return why
 	if Content.get_entry("structures", id).get("solid", false):
 		var ts := float(GameState.world.tile_size)
-		var feet := Rect2(player.global_position + Vector2(-4, -6), Vector2(8, 6))
+		var feet_center := player.global_position + Player.FEET_OFFSET
+		var feet := Rect2(feet_center - Player.FEET_SIZE / 2.0, Player.FEET_SIZE)
 		if feet.intersects(Rect2(Vector2(t) * ts, Vector2(ts, ts))):
 			return "You're standing there."
 	return ""
@@ -120,9 +130,18 @@ func place() -> void:
 	if blocker != "":
 		Events.message.emit(blocker)
 		return
+	var start := Time.get_ticks_usec()
 	var why := GameState.build(structure_id, target)
+	_watch_id = structure_id
+	_watch_time = Time.get_ticks_usec()
+	_watch_frames = 3
+	if _watch_time - start > 50000:
+		print("Slow placement of %s: %.1f ms" % [structure_id, (_watch_time - start) / 1000.0])
 	if why != "":
 		Events.message.emit(why)
+		return
+	if structure_id == "cottage":
+		stop()
 		return
 	if not GameState.can_afford_structure(structure_id):
 		Events.message.emit("You're out of materials for another %s." % str(Content.get_entry("structures", structure_id).name).to_lower())

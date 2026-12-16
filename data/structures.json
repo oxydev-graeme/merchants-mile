@@ -46,6 +46,10 @@
       "solid": true, "map_color": "#6fd0a0",
       "workshop": { "inputs": { "herbs": 3 }, "output": "medicine", "qty": 1, "hours": 12, "cap": 12, "hold": 6 },
       "description": "Steeps and presses herbs into medicine while you're away. E to load it and collect.",
-      "color": "#4a6a58", "size": [18, 18] }
+      "color": "#4a6a58", "size": [18, 18] },
+    { "id": "cottage", "sprite": "house_c", "name": "Family cottage",
+      "cost": { "timber": 6, "stone": 3, "tools": 1 }, "solid": true, "map_color": "#edbf73",
+      "description": "After four markets, build near the founding chest. Leave a clear path from the door. Occupied homes and streets are permanent.",
+      "color": "#a56648", "size": [26, 28] }
   ]
 }

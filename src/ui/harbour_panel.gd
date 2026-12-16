@@ -65,6 +65,11 @@ func rebuild() -> void:
 
 
 func _timetable() -> void:
+	var story := GameState.legacy
+	if int(story.get("step", 0)) >= 9 and town_id in [story.gate, story.isle]:
+		add_child(UiKit.label("Free Coast   /   %s to %s   /   Next cargo day %d" % [
+			GameState.town_name(story.gate), GameState.town_name(story.isle), int(story.due)], 15, UiKit.GOLD))
+		add_child(_wrap(story.get("ledger", "Trial crossing booked. See Legacies in J.")))
 	var deps := Ports.departures(town_id)
 	add_child(UiKit.label("\nPassage", 16, UiKit.GOLD))
 	if deps.is_empty():

@@ -114,8 +114,10 @@ static func buy(town_id: String, cls: String, ship_name: String = "") -> String:
 	if why != "":
 		return why
 	var d := Content.get_entry("ships", cls)
-	GameState.add_gold(-int(d.price))
+	GameState.add_gold(-int(d.price), "Ship purchase", town_id)
 	var next_id := 1
+	for owner in GameState.community.routes:
+		next_id = maxi(next_id, int(owner.id) + 1)
 	for t in GameState.traders:
 		next_id = maxi(next_id, int(t.id) + 1)
 	var tr := {
@@ -148,7 +150,7 @@ static func sell(tr: Dictionary, town_id: String) -> String:
 		return "Only a shipyard buys ships."
 	TradingHouse._sell_all(tr, town_id, "")
 	var back := maxi(0, int(tr.capital)) + resale(tr)
-	GameState.add_gold(back)
+	GameState.add_gold(back, "Ship resale", town_id)
 	GameState.traders.erase(tr)
 	Events.fleet_changed.emit()
 	Events.traders_changed.emit()
@@ -204,7 +206,7 @@ static func set_route(tr: Dictionary, town_id: String, route: Array, stake: int,
 		why = "You need %d more gold for her purse." % top_up
 	if why != "":
 		return why
-	GameState.add_gold(-top_up)
+	GameState.add_gold(-top_up, "Fleet capital")
 	tr.capital = stake
 	tr.stake = stake
 	tr.route = route.map(func(s): return {"town": str(s.town), "buy": str(s.get("buy", "")), "max": int(s.get("max", 0)), "wh": bool(s.get("wh", false))})
@@ -234,7 +236,7 @@ static func recall(tr: Dictionary) -> void:
 static func moor(tr: Dictionary, town_id: String) -> void:
 	TradingHouse._sell_all(tr, town_id, "")
 	var back := maxi(0, int(tr.capital))
-	GameState.add_gold(back)
+	GameState.add_gold(back, "Fleet withdrawal / " + str(tr.name), town_id)
 	tr.capital = 0
 	tr.stake = 0
 	tr.route = []
@@ -286,7 +288,7 @@ static func self_mend(tr: Dictionary, town_id: String) -> void:
 	if int(tr.capital) >= cost:
 		tr.capital = int(tr.capital) - cost
 	elif GameState.gold() >= cost:
-		GameState.add_gold(-cost)  # like wages: her purse first, then yours
+		GameState.add_gold(-cost, "Ship repair")  # like wages: her purse first, then yours
 	else:
 		if float(tr.hull) < Content.cfg_f("sea.low_hull", 40.0):
 			tr.recall = true  # no money to mend her: the captain won't sail her to the bottom
@@ -307,7 +309,7 @@ static func repair(tr: Dictionary, town_id: String) -> String:
 		return "Her hull is sound."
 	if GameState.gold() < int(c.gold):
 		return "The repair costs %d gold." % int(c.gold)
-	GameState.add_gold(-int(c.gold))
+	GameState.add_gold(-int(c.gold), "Ship repair", town_id)
 	GameState.remove_cargo("rope", int(c.rope))
 	GameState.remove_cargo("tar", int(c.tar))
 	tr.hull = 100.0
@@ -403,7 +405,7 @@ static func leg_risk(tr: Dictionary) -> bool:
 		var pay := 0
 		if bool(tr.get("insured", false)):
 			pay = roundi(v * Content.cfg_f("sea.insurance_payout", 0.8))
-			GameState.add_gold(pay)
+			GameState.add_gold(pay, "Insurance")
 			Ports.sea().claims = int(Ports.sea().claims) + 1
 		var line := "Lost %d gold of cargo to %s on the way to %s%s." % [v, cause, GameState.town_name(str(tr.to)), " (insurance paid %d)" % pay if pay > 0 else ""]
 		_note(tr, line)
@@ -438,7 +440,7 @@ static func _sink(tr: Dictionary, how: String, legs: Dictionary) -> void:
 	var msg := "The %s has %s on the way to %s, with %d gold of cargo and her purse of %d." % [tr.name, how, GameState.town_name(str(tr.to)), cargo_paid, maxi(0, int(tr.capital))]
 	if bool(tr.get("insured", false)):
 		var pay := roundi(Content.cfg_f("sea.insurance_payout", 0.8) * cargo_paid + 0.5 * int(def_of(tr).get("price", 0)))
-		GameState.add_gold(pay)
+		GameState.add_gold(pay, "Insurance")
 		Ports.sea().claims = int(Ports.sea().claims) + 2
 		msg += " The underwriters pay %d gold." % pay
 	Ports.add_wreck(mid, tr.cargo, maxi(0, int(tr.capital)) / 3)
@@ -467,7 +469,7 @@ static func on_day() -> void:
 			for i in n - into_wh:
 				sold += m.sell_price("fish")
 				m.apply_sell("fish", 1)
-			GameState.add_gold(sold)
+			GameState.add_gold(sold, "Fishing / " + str(tr.name), port, "fish", n - into_wh)
 		tr.profit = int(tr.profit) + sold
 		_note(tr, "Landed %d fish%s%s." % [n, ", %d to your warehouse" % into_wh if into_wh > 0 else "", ", sold for %d" % sold if sold > 0 else ""])
 

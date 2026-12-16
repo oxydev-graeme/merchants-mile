@@ -18,7 +18,8 @@ const CONTROLS := [
 	["Left click", "Walk there (round obstacles) / strike a creature / place when building"],
 	["Hold left click", "Keep walking towards the cursor"],
 	["Shift", "Sprint (uses stamina)"],
-	["Space", "Attack"],
+	["Space", "Strike. Land three quick hits for a stronger finish."],
+	["Q", "Dodge in your movement direction or step back (25 stamina)"],
 	["E", "Use the building you're at / talk to someone / use a fire, tent or chest"],
 	["Mouse wheel", "Zoom in and out (on the map too; drag to pan)"],
 	["T", "Hold up or put away a torch"],
@@ -31,6 +32,7 @@ const CONTROLS := [
 	["Esc", "This menu, or close a window"],
 ]
 
+var _panel: Control
 var _page: VBoxContainer
 var _status: Label
 var _confirm := ""   ## id of the button waiting for a second press
@@ -42,6 +44,7 @@ func _ready() -> void:
 	var m := UiKit.modal(Vector2(520, 0))
 	add_child(m[0])
 	var v: VBoxContainer = m[1]
+	_panel = v.get_parent()
 	_page = VBoxContainer.new()
 	_page.add_theme_constant_override("separation", 8)
 	v.add_child(_page)
@@ -174,6 +177,13 @@ func _show_controls() -> void:
 		g.add_child(d)
 	_page.add_child(_gap(6))
 	_wide("Back", _show_main).grab_focus()
+
+
+func _input(event: InputEvent) -> void:
+	if visible and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if not _panel.get_global_rect().has_point(event.position):
+			get_viewport().set_input_as_handled()
+			close()
 
 
 func _unhandled_input(event: InputEvent) -> void:

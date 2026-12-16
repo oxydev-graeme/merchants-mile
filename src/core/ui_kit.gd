@@ -203,6 +203,21 @@ static func bar(color: Color, width: float = 170.0) -> ProgressBar:
 	return pb
 
 
+static func item(g: String, caption: String = "", pixels: int = 24) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	var icon := TextureRect.new()
+	icon.texture = Visuals.icon(g)
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2.ONE * pixels
+	icon.tooltip_text = str(Content.get_entry("goods", g).get("name", g))
+	row.add_child(icon)
+	if caption != "":
+		row.add_child(label(caption, BODY))
+	return row
+
+
 static func clear(node: Node) -> void:
 	for c in node.get_children():
 		node.remove_child(c)

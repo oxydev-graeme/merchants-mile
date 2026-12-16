@@ -6,9 +6,11 @@ extends Node2D
 
 var tile: Vector2i
 var def: Dictionary
+var _sign: Label
 var _sprite: Sprite2D
 var _light: PointLight2D
-var _flame: Polygon2D
+const Flame = preload("res://src/building/campfire_flame.gd")
+var _flame: Flame
 var _crackle: AudioStreamPlayer2D
 var _window: Sprite2D
 var _chimneys: Array[Vector2] = []
@@ -25,12 +27,44 @@ func setup(t: Vector2i, world: WorldModel) -> void:
 	position = world.tile_center(t) + Vector2(0, world.tile_size / 2.0)
 
 
+func _market_sign(changed: Vector2i) -> void:
+	if changed != tile or tile != Legacies.village_tile():
+		return
+	var village: Dictionary = GameState.player.village
+	if _sign == null:
+		_sign = UiKit.label("", 12, UiKit.GOLD)
+		_sign.add_theme_color_override("font_outline_color", Color.BLACK)
+		_sign.add_theme_constant_override("outline_size", 4)
+		add_child(_sign)
+	_sign.text = "Market Square" if not village.has("family") else str(village.family) + "'s " + ("market" if int(village.days) >= 4 else "camp")
+	if village.has("name") or not GameState.Settlement.homes().is_empty():
+		_sign.text = GameState.Settlement.title()
+	if GameState.Community.protected_tile(tile):
+		_sign.text += " / Waystation"
+	_sign.position = Vector2(-_sign.get_combined_minimum_size().x / 2, -_sprite.texture.get_height() - 18)
+
+
 func _ready() -> void:
 	_sprite = Sprite2D.new()
-	_sprite.texture = Visuals.sprite(str(def.id), def)
+	var art := GameState.Settlement.art(def, tile)
+	_sprite.texture = Visuals.sprite(art, def)
 	_sprite.offset = Vector2(0, -_sprite.texture.get_height() / 2.0)
 	add_child(_sprite)
-	var night := Visuals.sprite_or_null(str(def.id) + "_night")
+	if def.id == "chest":
+		Events.storage_changed.connect(_market_sign)
+		_market_sign(tile)
+	if def.id == "cottage":
+		for home in GameState.Settlement.homes():
+			if Vector2i(int(home.x), int(home.y)) == tile:
+				var sign := UiKit.label(str(home.family) + " / " + str(home.trade).capitalize(), 11, UiKit.GOLD)
+				sign.add_theme_color_override("font_outline_color", Color.BLACK)
+				sign.add_theme_constant_override("outline_size", 3)
+				sign.scale = Vector2.ONE * 0.65
+				sign.position = Vector2(-sign.get_combined_minimum_size().x * sign.scale.x / 2, -_sprite.texture.get_height() - 10)
+				add_child(sign)
+				_sprite.material = Visuals.swap_material(art, hash([home.family, home.trade]))
+				break
+	var night := Visuals.sprite_or_null(art + "_night")
 	if night:  # workshop windows and hearths glow after dark
 		_window = Sprite2D.new()
 		_window.texture = night
@@ -40,7 +74,7 @@ func _ready() -> void:
 		_window.material = m
 		_window.modulate.a = 0.0
 		add_child(_window)
-	_chimneys = Visuals.chimneys(str(def.id))
+	_chimneys = Visuals.chimneys(art)
 	if def.get("solid", false):
 		var body := StaticBody2D.new()
 		body.collision_layer = 1
@@ -57,16 +91,20 @@ func _ready() -> void:
 		_light = Lights.make(float(def.light_radius), Color("#ffb060"))
 		_light.position = Vector2(0, -6)
 		add_child(_light)
-		if not Visuals.has_sprite(str(def.id)):
-			_flame = Polygon2D.new()  # greybox flame so a lit fire reads as lit
-			_flame.polygon = PackedVector2Array([Vector2(-4, -3), Vector2(0, -12), Vector2(4, -3)])
-			_flame.color = Color("#ffd24a")
+		if def.id == "campfire":
+			_flame = Flame.new()
+			_flame.setup(tile)
 			add_child(_flame)
+			var bed := Visuals.sprite_or_null("campfire_out")
+			if bed:
+				_sprite.texture = bed
 		_was_lit = not GameState.is_lit(tile)
 		if def.has("fuel_good"):
-			_crackle = Sfx.positional_loop("fire_loop")
-			if _crackle:
-				add_child(_crackle)
+			if Sfx.fire_loading():
+				Sfx.fire_audio_ready.connect(_start_crackle, CONNECT_ONE_SHOT)
+			else:
+				_start_crackle()
+		_update_fire()
 	set_process(_light != null or _window != null or not _chimneys.is_empty())
 
 
@@ -80,13 +118,24 @@ func _process(delta: float) -> void:
 			_puff = randf_range(0.8, 1.4)
 			for c in _chimneys:
 				FxLayer.smoke(to_global(c), Wind.strength())
-	if _light == null:
-		return
+	if _light:
+		_update_fire()
+
+
+func _start_crackle() -> void:
+	_crackle = Sfx.positional_loop("fire_loop")
+	if _crackle:
+		add_child(_crackle)
+		_crackle.stream_paused = not GameState.is_lit(tile)
+
+
+func _update_fire() -> void:
 	var lit := GameState.is_lit(tile)
 	if lit != _was_lit:
 		_was_lit = lit
 		var out_tex := Visuals.sprite_or_null(str(def.id) + "_out")
-		_sprite.texture = Visuals.sprite(str(def.id), def) if lit or out_tex == null else out_tex
+		if not _flame:
+			_sprite.texture = Visuals.sprite(str(def.id), def) if lit or out_tex == null else out_tex
 		_sprite.modulate = Color.WHITE if lit or out_tex != null else Color(0.45, 0.42, 0.4)
 		if _flame:
 			_flame.visible = lit
@@ -95,4 +144,4 @@ func _process(delta: float) -> void:
 	var flicker := 0.85 + 0.1 * sin(_t * 11.0) + 0.05 * sin(_t * 23.0)
 	_light.energy = (0.1 + GameClock.darkness() * 0.7) * flicker if lit else 0.0
 	if _flame and lit:
-		_flame.scale = Vector2(1.0, flicker)
+		_flame.advance(_t)

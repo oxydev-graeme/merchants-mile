@@ -55,16 +55,25 @@ func generate_for_event(ev: Dictionary, rng: RandomNumberGenerator) -> Dictionar
 	}
 
 
+func remaining(q: Dictionary) -> int:
+	return maxi(0, int(q.data.qty) - int(q.data.get("sold", 0)))
+
+
 func can_complete(q: Dictionary, town_id: String) -> bool:
-	return town_id == q.town_id and GameState.cargo_qty(q.data.good) >= int(q.data.qty)
+	return town_id == q.town_id and GameState.cargo_qty(q.data.good) >= remaining(q)
 
 
 func complete(q: Dictionary) -> void:
-	GameState.remove_cargo(q.data.good, int(q.data.qty))
+	var n := remaining(q)
+	if n > 0:
+		GameState.remove_cargo(q.data.good, n)
+		GameState.markets[q.town_id].apply_sell(q.data.good, n)
 
 
 func describe(q: Dictionary) -> String:
 	var good := Content.get_entry("goods", str(q.data.good))
+	if q.data.has("sold"):
+		return "%d delivered. Bring %d more. Sales count toward the reward." % [int(q.data.sold), remaining(q)]
 	if q.data.get("urgent", false):
 		return "%s needs %s while the trouble lasts. Bring %d here before it's over." % [GameState.town_name(q.town_id), str(good.name).to_lower(), int(q.data.qty)]
 	return "%s is short of %s. Bring %d here." % [GameState.town_name(q.town_id), str(good.name).to_lower(), int(q.data.qty)]

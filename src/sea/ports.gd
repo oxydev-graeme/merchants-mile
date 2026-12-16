@@ -208,7 +208,7 @@ static func buy_chart(town_id: String) -> String:
 	var price := chart_price(town_id)
 	if GameState.gold() < price:
 		return "You can't afford the chart."
-	GameState.add_gold(-price)
+	GameState.add_gold(-price, "Sea chart", town_id)
 	sea().charts[town_id] = true
 	var w := GameState.world
 	var r := Content.cfg_f("sea.chart_radius_tiles", 900.0)
@@ -261,6 +261,11 @@ static func voyage_hours(li: int, speed: float = -1.0) -> float:
 
 
 static func fare(li: int) -> int:
+	var story := GameState.legacy
+	if story.get("partner", "") == "council" and int(story.step) >= 10:
+		var endpoints := [lane(li).a, lane(li).b]
+		if story.gate in endpoints and story.isle in endpoints:
+			return 0
 	return roundi(Content.cfg_f("sea.fare_base", 10.0) + Content.cfg_f("sea.fare_per_100_tiles", 12.0) * float(lane(li).length) / 100.0)
 
 
@@ -349,7 +354,7 @@ static func book(town_id: String, dep: Dictionary, opts: Dictionary) -> Dictiona
 	var why := passage_problem(town_id, dep, opts)
 	if why != "":
 		return {"why": why}
-	GameState.add_gold(-passage_cost(dep, opts))
+	GameState.add_gold(-passage_cost(dep, opts), "Passage", town_id)
 	if not bool(opts.get("animal", true)) and GameState.transport_id() != "":
 		sea().stabled[town_id] = {"transport": GameState.transport_id(), "since": GameClock.total_hours}
 		GameState.player.transport = ""
@@ -445,7 +450,7 @@ static func sail(plan: Dictionary, choice: String = "") -> Dictionary:
 			else:
 				var due := ceili(cargo_value() * Content.cfg_f("sea.tribute_share", 0.15))
 				var paid := mini(due, GameState.gold())
-				GameState.add_gold(-paid)
+				GameState.add_gold(-paid, "Voyage loss")
 				lost_gold = paid
 				if paid < due:
 					lost = _lose_value(due - paid, rng)
@@ -464,7 +469,7 @@ static func sail(plan: Dictionary, choice: String = "") -> Dictionary:
 			lines.append("A fair wind: you arrive %d hours early." % maxi(1, roundi(e2)))
 		"stowaway":
 			var g := rng.randi_range(5, 15)
-			GameState.add_gold(g)
+			GameState.add_gold(g, "Stowaway")
 			lines.append("The stowaway works his passage, and at the quay presses %d gold on you for speaking up for him." % g)
 		"sick_sailor":
 			if GameState.cargo_qty("medicine") > 0:
@@ -481,7 +486,7 @@ static func sail(plan: Dictionary, choice: String = "") -> Dictionary:
 		var v := cargo_value(lost)
 		var pay := roundi(v * Content.cfg_f("sea.insurance_payout", 0.8))
 		if pay > 0:
-			GameState.add_gold(pay)
+			GameState.add_gold(pay, "Insurance")
 			sea().claims = int(sea().claims) + 1
 			lines.append("Your insurance pays %d gold for the loss." % pay)
 	GameClock.advance(wait + maxf(0.5, hours))
@@ -507,7 +512,7 @@ static func _land(to: String, plan: Dictionary, rng: RandomNumberGenerator) -> S
 		if rng.randf() < Content.cfg_f("sea.smuggle_catch", 0.2):
 			var due := duty_due(GameState.cargo())
 			var fine := mini(GameState.gold(), due * 2)
-			GameState.add_gold(-fine)
+			GameState.add_gold(-fine, "Fine", to)
 			var s := Tolls.search(to)
 			return "The revenue men are waiting on the beach: a fine of %d gold. %s" % [fine, s]
 		return "You run the cargo ashore on a dark beach outside %s. No duty paid." % GameState.town_name(to)
@@ -525,7 +530,7 @@ static func _land(to: String, plan: Dictionary, rng: RandomNumberGenerator) -> S
 		return msg + _customs_search(to, rng)
 	var due := duty_due(GameState.cargo())
 	var paid := mini(due, GameState.gold())
-	GameState.add_gold(-paid)
+	GameState.add_gold(-paid, "Import duty", to)
 	var msg := ""
 	if due > 0:
 		msg = "Customs at %s: %d gold import duty%s." % [GameState.town_name(to), paid, "" if paid >= due else " (all you had; they wave the rest)"]
@@ -630,7 +635,7 @@ static func collect_animal(town_id: String) -> String:
 	var due := stabling_due(town_id)
 	if GameState.gold() < due:
 		return "The stable wants %d gold before it lets your animal go." % due
-	GameState.add_gold(-due)
+	GameState.add_gold(-due, "Stable", town_id)
 	GameState.player.transport = str(st.transport)
 	sea().stabled.erase(town_id)
 	Events.transport_changed.emit(GameState.transport_id())
@@ -654,13 +659,15 @@ static func rent(bond: bool) -> int:
 
 ## Rent a warehouse at a port (the bonded one needs a customs house). Returns "" or why not.
 static func rent_warehouse(town_id: String, bond: bool = false) -> String:
+	if not bond and GameState.community.stores.has(town_id):
+		return "This warehouse now holds the public grain reserve."
 	if not has(town_id, "customs" if bond else "harbour"):
 		return "There's no %s here." % ("customs house" if bond else "harbour warehouse")
 	if has_warehouse(town_id, bond):
 		return "You already rent it."
 	if GameState.gold() < rent(bond):
 		return "You can't afford the first day's rent."
-	GameState.add_gold(-rent(bond))
+	GameState.add_gold(-rent(bond), "Warehouse rent", town_id)
 	sea()["bond" if bond else "wh"][town_id] = {"goods": {}, "fresh": {}, "since": GameClock.total_hours, "owed": 0}
 	return ""
 
@@ -742,7 +749,7 @@ static func take(town_id: String, g: String, qty: int, bond: bool = false) -> in
 		return 0
 	if bond:
 		var duty := duty_due({g: n})
-		GameState.add_gold(-duty)
+		GameState.add_gold(-duty, "Import duty", town_id, g, n)
 		GameState.stats.duty_paid = int(GameState.stats.get("duty_paid", 0)) + duty
 	pull(town_id, g, n, bond)
 	return n
@@ -770,7 +777,7 @@ static func pay_warehouse(town_id: String, bond: bool = false) -> String:
 		return ""
 	if GameState.gold() < int(st.owed):
 		return "You need %d gold." % int(st.owed)
-	GameState.add_gold(-int(st.owed))
+	GameState.add_gold(-int(st.owed), "Warehouse fees", town_id)
 	st.owed = 0
 	return ""
 
@@ -796,7 +803,7 @@ static func build_lighthouse(town_id: String) -> String:
 	for g in goods:
 		if GameState.cargo_qty(g) < int(goods[g]):
 			return "You need %s in your pack." % GameState.cost_text(goods)
-	GameState.add_gold(-gold)
+	GameState.add_gold(-gold, "Lighthouse", town_id)
 	for g in goods:
 		GameState.remove_cargo(g, int(goods[g]))
 	sea().lights[town_id] = true
@@ -817,7 +824,7 @@ static func on_day() -> void:
 			var st: Dictionary = stores[tid]
 			var due := rent(bond)
 			if int(st.owed) == 0 and GameState.gold() >= due:
-				GameState.add_gold(-due)
+				GameState.add_gold(-due, "Warehouse rent", str(tid))
 			else:
 				st.owed = int(st.owed) + due
 

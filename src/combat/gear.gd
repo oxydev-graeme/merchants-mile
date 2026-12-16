@@ -114,7 +114,7 @@ static func repair(g: String) -> String:
 	var cost := repair_cost(g)
 	if GameState.gold() < cost:
 		return "You can't afford the repair (%d gold)." % cost
-	GameState.add_gold(-cost)
+	GameState.add_gold(-cost, "Repair")
 	_wear().erase(g)
 	Events.inventory_changed.emit()
 	return ""
@@ -147,7 +147,7 @@ static func upgrade(g: String) -> String:
 		return why
 	var up := upgrade_of(g)
 	var to := str(up.to)
-	GameState.add_gold(-int(up.get("gold", 0)))
+	GameState.add_gold(-int(up.get("gold", 0)), "Reforge")
 	var goods: Dictionary = up.get("goods", {})
 	for x in goods:
 		GameState.remove_cargo(str(x), int(goods[x]))
@@ -170,7 +170,7 @@ static func buy(g: String) -> String:
 		return "You can't afford it (%d gold)." % price
 	if GameState.add_cargo(g, 1) < 1:
 		return "No room in your pack."
-	GameState.add_gold(-price)
+	GameState.add_gold(-price, "Equipment")
 	Events.inventory_changed.emit()
 	return ""
 

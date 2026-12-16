@@ -1,4 +1,11 @@
 {
+  "scenery": {
+    "density": {
+      "grass": 0.19, "forest_floor": 0.24, "hills": 0.16, "swamp": 0.21,
+      "sand": 0.095, "desert_sand": 0.11, "water": 0.045, "deep_water": 0.028, "bog_water": 0.12
+    },
+    "town_colours": ["#a9433d", "#28777b", "#496396", "#874872", "#52713d", "#c07b35"]
+  },
   "world": {
     "seed": 0,
     "tile_size": 16,
@@ -6,6 +13,7 @@
     "size_chunks": 192,
     "view_radius_chunks": 3,
     "chunks_per_frame": 2,
+    "stream_budget_ms": 3.0,
     "elevation_frequency": 0.0016,
     "moisture_frequency": 0.0013,
     "land_bias": 0.2,

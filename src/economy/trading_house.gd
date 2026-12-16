@@ -191,8 +191,10 @@ static func hire(town_id: String, route: Array, stake: int, guard: bool) -> Stri
 		why = "You need %d gold: %d to hire and %d to trade with." % [stake + hire_fee(), hire_fee(), stake]
 	if why != "":
 		return why
-	GameState.add_gold(-(stake + hire_fee()))
+	GameState.add_gold(-(stake + hire_fee()), "Hire and stake", town_id)
 	var next_id := 1
+	for former in GameState.community.routes:
+		next_id = maxi(next_id, int(former.id) + 1)
 	for t in GameState.traders:
 		next_id = maxi(next_id, int(t.id) + 1)
 	var names: Array = Content.single("names").get("trader_names", Content.single("names").get("pedlar_names", ["Wat"]))
@@ -215,10 +217,12 @@ static func hire(town_id: String, route: Array, stake: int, guard: bool) -> Stri
 ## Let a trader go: their stake comes back. Resting in a town, they sell up first; on the road,
 ## the cargo is theirs to keep. Returns the gold you got back.
 static func dismiss(tr: Dictionary) -> int:
+	if not GameState.traders.has(tr):
+		return 0
 	if str(tr.state) == "rest":
 		_sell_all(tr, str(tr.from), "")
 	var back := maxi(0, int(tr.capital))
-	GameState.add_gold(back)
+	GameState.add_gold(back, "Trader withdrawal / " + str(tr.name), str(tr.from))
 	GameState.traders.erase(tr)
 	Events.traders_changed.emit()
 	Events.message.emit("%s leaves your service and hands back %d gold." % [tr.name, back])
@@ -229,9 +233,14 @@ static func dismiss(tr: Dictionary) -> int:
 
 ## Hourly: everyone moves on (several stops at once after a long sleep).
 static func tick(now: float = GameClock.total_hours) -> void:
-	for tr in GameState.traders.duplicate():
+	_tick_group(GameState.traders, now)
+	_tick_group(GameState.community.routes, now)
+
+
+static func _tick_group(group: Array, now: float) -> void:
+	for tr in group.duplicate():
 		for _i in 32:
-			if not GameState.traders.has(tr) or str(tr.state) == "moored":
+			if not group.has(tr) or str(tr.state) == "moored":
 				break
 			if str(tr.state) == "rest" and now >= float(tr.depart):
 				_depart(tr)
@@ -243,12 +252,20 @@ static func tick(now: float = GameClock.total_hours) -> void:
 
 ## Each morning: wages. From the stake first, then your purse; with neither, they quit.
 static func on_day() -> void:
+	# Owner-drivers pay their own guard and let the guard go if funds run out.
+	for owner in GameState.community.routes:
+		if owner.guard:
+			var fee := wage(true) - wage(false)
+			if int(owner.capital) < fee:
+				owner.guard = false
+			else:
+				owner.capital = int(owner.capital) - fee
 	for tr in GameState.traders.duplicate():
 		var w := wage_of(tr)
 		if int(tr.capital) >= w:
 			tr.capital = int(tr.capital) - w
 		elif GameState.gold() >= w:
-			GameState.add_gold(-w)
+			GameState.add_gold(-w, "Wages / " + str(tr.name), str(tr.from))
 		elif Fleet.is_ship(tr):
 			Fleet.unpaid(tr)
 		else:
@@ -275,7 +292,7 @@ static func _depart(tr: Dictionary) -> void:
 		if int(tr.capital) >= prem:
 			tr.capital = int(tr.capital) - prem
 		else:
-			GameState.add_gold(-mini(prem, GameState.gold()))
+			GameState.add_gold(-mini(prem, GameState.gold()), "Insurance / " + str(tr.name), here)
 	tr.from = here
 	tr.to = there
 	tr.stop = nxt
@@ -338,7 +355,10 @@ static func _risk(tr: Dictionary) -> void:
 	var night := night_hours(float(tr.depart), float(tr.arrive))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([GameState.world.world_seed, "trader", int(tr.id), int(tr.trips)])
-	if rng.randf() >= loss_chance(night, bool(tr.guard)):
+	var risk := loss_chance(night, bool(tr.guard))
+	if GameState.community.get("station", {}).get("town", "") in [tr.from, tr.to]:
+		risk *= float(Content.single("legacies").community.safe_road_multiplier)
+	if rng.randf() >= risk:
 		return
 	var lost := 0
 	for g in tr.paid:
@@ -357,6 +377,10 @@ static func _trade_at(tr: Dictionary, town: String) -> void:
 	if buy == CAPTAIN:
 		_captain_trade(tr, town)
 		return
+	if tr.get("independent", false):
+		_sell_all(tr, town, buy)
+		_buy(tr, town, buy, int(stop.get("max", 0)))
+		return
 	var wh := _warehouse_at(tr, town, stop)
 	var stored := 0
 	if wh != "":
@@ -371,7 +395,7 @@ static func _trade_at(tr: Dictionary, town: String) -> void:
 	if home > 0:
 		tr.capital = int(tr.stake)
 		tr.profit = int(tr.profit) + home
-		GameState.add_gold(home)
+		GameState.add_gold(home, "Remittance / " + str(tr.name), town)
 		GameState.stats.trader_profit = int(GameState.stats.get("trader_profit", 0)) + home
 	var parts: Array = []
 	if stored > 0:
@@ -416,7 +440,7 @@ static func _captain_trade(tr: Dictionary, town: String) -> void:
 	if home > 0:
 		tr.capital = int(tr.stake)
 		tr.profit = int(tr.profit) + home
-		GameState.add_gold(home)
+		GameState.add_gold(home, "Remittance / " + str(tr.name), town)
 		GameState.stats.trader_profit = int(GameState.stats.get("trader_profit", 0)) + home
 	var parts: Array = []
 	if sold > 0:

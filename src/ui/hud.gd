@@ -22,8 +22,10 @@ var _gold: Label
 var _cargo: Label
 var _prompt: Label
 var _log: VBoxContainer
-var _keys: Label
+var _keys: HBoxContainer
 var _tags: Dictionary = {}  ## town_id -> Label
+var _reputation: Label
+var _goal: Label
 var _svc_tags: Dictionary = {}  ## "town_id:building" -> Label: names over a town's service buildings
 
 
@@ -51,6 +53,10 @@ func _ready() -> void:
 	h.add_child(_gold)
 	_cargo = UiKit.label("", 15)
 	h.add_child(_cargo)
+	_goal = UiKit.label("", 13, UiKit.GOLD)
+	v.add_child(_goal)
+	_reputation = UiKit.label("", 13, UiKit.GOLD)
+	v.add_child(_reputation)
 
 	# The strip hugs the text: a CenterContainer just below the player holds the label.
 	var pc := CenterContainer.new()
@@ -67,13 +73,19 @@ func _ready() -> void:
 	_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_log)
 
-	_keys = UiKit.world_label("WASD / click move · Shift sprint · Space attack · T torch · I pack · E use · B build · M map · J journal · Esc menu", UiKit.BODY, UiKit.MUTED)
-	var kb := HBoxContainer.new()
-	kb.alignment = BoxContainer.ALIGNMENT_END
-	kb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(kb, Control.PRESET_BOTTOM_RIGHT, Rect2(-1000, -24, 990, 18))
-	add_child(kb)
-	kb.add_child(_keys)
+	_keys = HBoxContainer.new()
+	_keys.alignment = BoxContainer.ALIGNMENT_CENTER
+	_keys.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_keys, Control.PRESET_CENTER_BOTTOM, Rect2(-390, -34, 780, 28))
+	add_child(_keys)
+	for pair in [["WASD", "Walk"], ["Shift", "Run"], ["Space", "Strike"], ["Q", "Dodge"], ["E", "Use"], ["T", "Torch"], ["I", "Pack"], ["B", "Build"], ["M", "Map"], ["J", "Journal"], ["Esc", "Menu"]]:
+		var key := UiKit.label(pair[0], 13, UiKit.GOLD)
+		key.add_theme_stylebox_override("normal", UiKit._box(Color("#34281e"), Color("#946f42"), 2, 4))
+		key.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_keys.add_child(key)
+		var action := UiKit.world_label(pair[1] + " ", 13, Color("#f1deba"))
+		action.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_keys.add_child(action)
 
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 8)
@@ -136,6 +148,12 @@ func _process(_delta: float) -> void:
 		_st.modulate = Color(1, 0.5, 0.5) if player.exhausted else Color.WHITE
 	_gold.text = "%d gold" % GameState.gold()
 	_cargo.text = "Cargo %s / %d" % [_fmt(GameState.cargo_weight()), int(GameState.capacity())]
+	_reputation.visible = tid != ""
+	if tid != "":
+		_reputation.text = "Standing   %s   /   %d rep" % [Standing.rank_name(tid), floori(Standing.points(tid))]
+	var task := Legacies.objective(player.global_position) if player and bool(Settings.get_value("show_hints")) else {}
+	_goal.visible = not task.is_empty()
+	_goal.text = task.get("text", "")
 	_keys.visible = bool(Settings.get_value("show_hints"))
 	_update_tags()
 	_update_service_tags()
@@ -213,12 +231,18 @@ func _update_service_tags() -> void:
 				continue
 			var q := Errands.owed_to(tid, v.index)
 			var near_me := v.global_position.distance_to(player.global_position) < 3.0 * GameState.world.tile_size
-			if q.is_empty() and not (near_me and v.available()):
+			var contact := v.index == 0 and Legacies.tracking() == "coast" and Legacies.destination() == tid and int(GameState.legacy.get("step", 11)) < 4
+			if q.is_empty() and not contact and not (near_me and v.available()):
 				continue
 			var key := "v:%s:%d" % [tid, v.index]
 			seen[key] = true
 			var text := v.display_name
 			var col := UiKit.TEXT
+			if contact and v.available():
+				text += "  /  Salt Road (J)"
+				col = UiKit.GOLD
+			elif contact and q.is_empty():
+				continue
 			if not q.is_empty():
 				text = "! " + v.display_name + ("" if v.available() else " (indoors till morning)")
 				col = UiKit.GOLD

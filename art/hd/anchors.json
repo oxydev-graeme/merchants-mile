@@ -70,5 +70,21 @@
         3
       ]
     ]
+  },
+  "harbour_master": {
+    "chimneys": [
+      [
+        21,
+        12
+      ]
+    ]
+  },
+  "customs_house": {
+    "chimneys": [
+      [
+        43,
+        12
+      ]
+    ]
   }
 }

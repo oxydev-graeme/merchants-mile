@@ -211,7 +211,7 @@ static func repay(town_id: String) -> int:
 	var n := mini(owed, GameState.gold())
 	if n <= 0:
 		return 0
-	GameState.add_gold(-n)
+	GameState.add_gold(-n, "Debt repaid", town_id)
 	if n >= owed:
 		_debts().erase(town_id)
 		Events.message.emit("You settle your account in %s." % GameState.town_name(town_id))

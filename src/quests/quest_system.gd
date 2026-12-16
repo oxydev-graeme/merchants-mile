@@ -7,7 +7,7 @@ extends RefCounted
 var active: Array = []        ## accepted quest Dictionaries
 var offers: Dictionary = {}   ## town_id -> {"day": int, "list": Array}
 ## Urgent supply notices posted by market events (shortages, festivals...): event uid -> quest.
-## Rebuilt on demand from the running events (not saved); `event_taken` (saved) remembers which
+## Saved with partial deliveries; `event_taken` (saved) remembers which
 ## ones the player has already accepted so they don't reappear.
 var _event_offers: Dictionary = {}
 var event_taken: Dictionary = {}  ## event uid -> true
@@ -119,8 +119,33 @@ func _generate_offers(town_id: String, day: int) -> Array:
 
 # --- Lifecycle -------------------------------------------------------------------
 
+## Allocate each sold unit and its exact price to at most one matching notice.
+func credit_sale(tid: String, good: String, receipts: PackedInt32Array) -> void:
+	# Existing promises first, then urgent notices, then today's ordinary board.
+	var used := 0
+	for q in active.duplicate() + offers_for(tid):
+		if used >= receipts.size():
+			break
+		if q.template != "supply" or q.town_id != tid or q.data.good != good:
+			continue
+		var remaining := int(q.data.qty) - int(q.data.get("sold", 0))
+		var count := mini(remaining, receipts.size() - used)
+		for i in range(used, used + count):
+			q.data.proceeds = int(q.data.get("proceeds", 0)) + receipts[i]
+		used += count
+		q.data.sold = int(q.data.get("sold", 0)) + count
+		if count == remaining:
+			if q.get("state", "active") == "offer" and accept(q, true) != "":
+				continue
+			turn_in(q, tid)
+		else:
+			Events.message.emit("%s  /  %d still needed" % [q.title, remaining - count])
+
+
 ## Returns "" on success or the reason it was refused.
-func accept(q: Dictionary) -> String:
+func accept(q: Dictionary, automatic: bool = false) -> String:
+	if q.get("state", "") in ["active", "completed"]:
+		return "This notice has already been taken."
 	var t := template(str(q.template))
 	if t == null:
 		return "Unknown quest type."
@@ -139,8 +164,9 @@ func accept(q: Dictionary) -> String:
 	q.accepted_hour = GameClock.total_hours
 	q.deadline_hour = GameClock.total_hours + float(q.get("duration_hours", 72))
 	active.append(q)
-	Events.quest_added.emit(q)
-	Events.message.emit("Quest accepted: " + str(q.title))
+	if not automatic:
+		Events.quest_added.emit(q)
+		Events.message.emit("Quest accepted: " + str(q.title))
 	return ""
 
 
@@ -152,22 +178,26 @@ func can_turn_in(q: Dictionary, town_id: String) -> bool:
 ## `handed` skips the template's check: the caller has already made sure (an errand handed to
 ## the right person: Errands).
 func turn_in(q: Dictionary, town_id: String, handed: bool = false) -> bool:
-	if not handed and not can_turn_in(q, town_id):
+	if not active.has(q) or (not handed and not can_turn_in(q, town_id)):
 		return false
 	template(str(q.template)).complete(q)
 	active.erase(q)
+	q.state = "completed"
 	var pay := reward_for(q)
-	GameState.add_gold(pay)
+	GameState.add_gold(pay, ("Notice bonus" if q.data.has("proceeds") else str(q.title)), town_id, str(q.data.get("good", "")), int(q.data.get("qty", 0)) - int(q.data.get("sold", 0)) if q.template == "supply" else 0)
 	GameState.stats.quests_done = int(GameState.stats.get("quests_done", 0)) + 1
 	Events.quest_completed.emit(q)
-	Events.message.emit("Quest complete: %s (+%d gold)" % [q.title, pay])
+	if q.data.has("proceeds"):
+		Events.message.emit("%s complete. %d from sales, %d bonus gold." % [q.title, int(q.data.proceeds), pay])
+	else:
+		Events.message.emit("Quest complete: %s (+%d gold)" % [q.title, pay])
 	Standing.add(str(q.town_id), Content.cfg_f("standing.quest_points", 8.0) * (1.5 if q.data.get("urgent", false) else 1.0))
 	return true
 
 
 ## What handing this quest in pays: the posted reward, more where you are Trusted or Honoured.
 func reward_for(q: Dictionary) -> int:
-	return int(round(int(q.reward_gold) * Standing.reward_mult(str(q.town_id))))
+	return maxi(0, roundi(int(q.reward_gold) * Standing.reward_mult(str(q.town_id))) - int(q.get("data", {}).get("proceeds", 0)))
 
 
 func fail(q: Dictionary, reason: String) -> void:
@@ -183,6 +213,12 @@ func fail(q: Dictionary, reason: String) -> void:
 
 
 func on_hour() -> void:
+	for tid in offers.keys():
+		if int(offers[tid].day) != GameClock.day():
+			offers.erase(tid)
+	for uid in _event_offers.keys():
+		if float(_event_offers[uid].event_end_hour) <= GameClock.total_hours:
+			_event_offers.erase(uid)
 	for q in active.duplicate():
 		if hours_left(q) <= 0.0:
 			fail(q, "out of time")
@@ -196,7 +232,7 @@ func broadcast(event: String, args: Dictionary) -> void:
 
 
 func to_save() -> Dictionary:
-	return {"active": active.duplicate(true), "next_uid": _next_uid, "event_taken": event_taken.keys()}
+	return {"offers": offers.duplicate(true), "urgent": _event_offers.duplicate(true), "active": active.duplicate(true), "next_uid": _next_uid, "event_taken": event_taken.keys()}
 
 
 func from_save(d: Dictionary) -> void:
@@ -205,8 +241,8 @@ func from_save(d: Dictionary) -> void:
 		if _templates.has(str(q.get("template", ""))):
 			active.append(q)
 	_next_uid = int(d.get("next_uid", 1))
-	offers = {}
-	_event_offers = {}
+	offers = d.get("offers", {}).duplicate(true)
+	_event_offers = d.get("urgent", {}).duplicate(true)
 	event_taken = {}
 	for u in d.get("event_taken", []):
 		event_taken[str(u)] = true

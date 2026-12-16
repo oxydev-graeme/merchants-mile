@@ -27,6 +27,8 @@ var _amb_day: AudioStreamPlayer
 var _amb_night: AudioStreamPlayer
 var _amb_rain: AudioStreamPlayer
 var _enabled := true
+signal fire_audio_ready
+var _fire_loader: Thread
 
 
 func _ready() -> void:
@@ -35,6 +37,10 @@ func _ready() -> void:
 	_enabled = DisplayServer.get_name() != "headless" and Content.cfg("audio.enabled", true) == true
 	if not _enabled:
 		return
+	# Read the ignition variants and crackle before any campfires enter the scene.
+	_fire_loader = Thread.new()
+	if _fire_loader.start(_load_fire_audio, Thread.PRIORITY_LOW) != OK:
+		_fire_loader = null
 	for i in POOL_SIZE:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -76,7 +82,32 @@ func _on_phase_changed(p: String) -> void:
 		play("dawn")
 
 
+func _load_fire_audio() -> Dictionary:
+	# No scene or cache mutation on this thread. Publish both lists together.
+	var sounds := {"ignite": _read_files("ignite"), "fire_loop": _read_files("fire_loop")}
+	if sounds.ignite.is_empty():
+		sounds["fallback"] = synth("ignite")
+	return sounds
+
+
+func fire_loading() -> bool:
+	return _fire_loader != null
+
+
+func _exit_tree() -> void:
+	if _fire_loader:
+		_fire_loader.wait_to_finish()
+
+
 func _process(_delta: float) -> void:
+	if _fire_loader and not _fire_loader.is_alive():
+		var sounds: Dictionary = _fire_loader.wait_to_finish()
+		_fire_loader = null
+		_variants.ignite = sounds.ignite
+		_variants.fire_loop = sounds.fire_loop
+		if sounds.has("fallback"):
+			_streams.ignite = sounds.fallback
+		fire_audio_ready.emit()
 	if not _enabled or not GameState.has_game():
 		return
 	var dark := GameClock.darkness()
@@ -106,6 +137,10 @@ func _ambience_player(id: String) -> AudioStreamPlayer:
 func play(id: String, volume_db: float = 0.0, pitch_jitter: float = 0.06, group: String = "") -> void:
 	if not _enabled or muted or sfx_volume <= 0.01:
 		return
+	if id == "ignite" and fire_loading():
+		await fire_audio_ready
+		if muted or sfx_volume <= 0.01:
+			return
 	var key := group if group != "" else id
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - float(_last_played.get(key, -99.0)) < float(COOLDOWN.get(key, 0.0)):
@@ -161,6 +196,11 @@ func has_file(id: String) -> bool:
 func _variant_list(id: String) -> Array:
 	if _variants.has(id):
 		return _variants[id]
+	_variants[id] = _read_files(id)
+	return _variants[id]
+
+
+func _read_files(id: String) -> Array:
 	var list: Array = []
 	var base := _load_file(id)
 	if base:
@@ -170,7 +210,7 @@ func _variant_list(id: String) -> Array:
 		if s == null:
 			break
 		list.append(s)
-	_variants[id] = list
+
 	return list
 
 

@@ -22,6 +22,7 @@ func can_complete(_q: Dictionary, _town_id: String) -> bool:
 
 
 func complete(q: Dictionary) -> void:
+	Errands.remember(q)
 	if str(q.data.kind) == "letter":
 		GameState.remove_cargo("letter", 1)
 	else:

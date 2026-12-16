@@ -192,7 +192,7 @@ static func use(site: Dictionary) -> Dictionary:
 		names.append("%d %s" % [gains[g], str(Content.get_entry("goods", g).get("name", g)).to_lower()])
 	var gold := roundi(int(gains.get("gold", 0)) * Danger.loot_mult(Danger.level_at(base_of(site))))  # wilder country, richer pickings
 	if gold > 0:
-		GameState.add_gold(gold)
+		GameState.add_gold(gold, name_of(site))
 		names.append("%d gold" % gold)
 	var out := {"msg": "You search the %s and find %s." % [name_of(site).to_lower(), _list(names) if not names.is_empty() else "nothing worth carrying"]}
 	if d.has("night_wakes") and GameClock.is_night():

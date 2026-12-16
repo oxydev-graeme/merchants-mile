@@ -14,7 +14,11 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	var hours_per_second := 24.0 / maxf(1.0, Content.cfg_f("time.day_length_seconds", 600.0))
+	var start := Time.get_ticks_usec()
 	advance(delta * hours_per_second)
+	var elapsed := Time.get_ticks_usec() - start
+	if elapsed > 50000:
+		print("Slow clock update (ms): ", elapsed / 1000.0, " at ", time_string())
 
 
 ## Move time forward, firing an hour_changed event for every whole hour crossed.

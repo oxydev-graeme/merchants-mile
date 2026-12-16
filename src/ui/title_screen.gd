@@ -159,7 +159,7 @@ func _ready() -> void:
 			shot_path = arg.trim_prefix("--title-shot=")
 			break
 	if not args.is_empty() and shot_path.is_empty():
-		get_tree().change_scene_to_file(SCENE_MAIN)
+		get_tree().change_scene_to_file.call_deferred(SCENE_MAIN)
 		return
 	_build_background()
 	_build_menu()
@@ -359,7 +359,7 @@ func _build_menu() -> void:
 		_add_button(content, "Load game", _open_slots.bind("load"))
 	_add_button(content, "Settings", _open_settings)
 	_add_button(content, "Quit", _quit)
-	_version = UiKit.label("v0.12", UiKit.BODY, UiKit.MUTED)
+	_version = UiKit.label("v0.15", UiKit.BODY, UiKit.MUTED)
 	_version.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_version)
 

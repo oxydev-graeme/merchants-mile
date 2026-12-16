@@ -11,6 +11,9 @@ extends CharacterBody2D
 
 signal died
 
+const FEET_SIZE := Vector2(6, 4)
+const FEET_OFFSET := Vector2(0, -FEET_SIZE.y / 2.0)
+
 const TORCH_GOOD := "torch"
 const CLICK_MOB_RADIUS := 12.0   ## px from a mob's body that a click counts as "on" it
 const REPATH_SECONDS := 0.3      ## how often a path to a moving target (or a dragged click) updates
@@ -25,6 +28,11 @@ var path := PackedVector2Array()  ## remaining click-to-walk waypoints (feet anc
 var _move := Vector2.ZERO         ## eased walking velocity (without knockback)
 var _attack_cd := 0.0
 var _invuln := 0.0
+var _dodge_cd := 0.0
+var _dodge_left := 0.0
+var _dodge_dir := Vector2.ZERO
+var _chain_left := 0.0
+var _chain := 0
 var _goal := Vector2.INF          ## where the current click path ends
 var _attack_id := 0               ## instance id of a clicked mob we're walking up to (0 = none)
 var _mine_rect := Rect2()         ## a clicked rock we're walking up to (empty = none)
@@ -57,9 +65,9 @@ func _ready() -> void:
 	Events.tavern_drink.connect(func(_t): stamina = Content.cfg_f("player.stamina_max", 100.0))
 	var shape := CollisionShape2D.new()
 	var rect := RectangleShape2D.new()
-	rect.size = Vector2(8, 6)
+	rect.size = FEET_SIZE
 	shape.shape = rect
-	shape.position = Vector2(0, -3)
+	shape.position = FEET_OFFSET
 	add_child(shape)
 	_glow = Lights.make(Content.cfg_f("player.night_glow_radius", 34.0), Color("#9fb4d8"))
 	_glow.position = Vector2(0, -6)
@@ -199,7 +207,14 @@ func _physics_process(delta: float) -> void:
 		_move = Vector2.ZERO
 	if want != Vector2.ZERO:
 		facing = want.normalized()
+	_dodge_cd -= delta
+	_chain_left -= delta
+	if _chain_left <= 0.0:
+		_chain = 0
 	velocity = _move + knockback
+	if _dodge_left > 0.0:
+		velocity = _dodge_dir * 165.0
+		_dodge_left -= delta
 	knockback = knockback.move_toward(Vector2.ZERO, 700.0 * delta)
 	move_and_slide()
 	# Don't keep pushing full speed into a wall once we've stopped wanting to.
@@ -342,7 +357,7 @@ func _set_path(pos: Vector2, announce: bool) -> bool:
 	path = p
 	_goal = p[p.size() - 1]
 	if _attack_id == 0:
-		_marker.show_at(_goal, true)
+		_marker.show_at(_use.get("marker", _goal), true)
 	return true
 
 
@@ -418,7 +433,9 @@ func _mob_at(pos: Vector2) -> Node2D:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("attack") and can_attack:
+	if event.is_action_pressed("dodge") and can_attack:
+		dodge(Input.get_vector("move_left", "move_right", "move_up", "move_down"))
+	elif event.is_action_pressed("attack") and can_attack:
 		attack()
 	elif event.is_action_pressed("click"):
 		click_at(get_global_mouse_position())
@@ -431,12 +448,27 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # --- Combat --------------------------------------------------------------------------
 
+func dodge(dir: Vector2) -> void:
+	if _dodge_cd > 0.0 or exhausted or stamina < 25.0:
+		return
+	cancel_path()
+	stamina -= 25.0
+	_dodge_dir = dir.normalized() if dir != Vector2.ZERO else -facing
+	_dodge_left = 0.16
+	_dodge_cd = 0.75
+	_invuln = maxf(_invuln, 0.2)
+	Sfx.play("swing", -9.0)
+
+
 func attack() -> void:
-	if _attack_cd > 0.0:
+	if _attack_cd > 0.0 or _dodge_left > 0.0:
 		return
 	_attack_cd = Content.cfg_f("player.attack_cooldown", 0.4)
 	var reach := Content.cfg_f("player.attack_range", 22.0)
 	var dmg := Content.cfg_f("player.attack_damage", 10.0) + Gear.weapon_bonus()
+	if _chain == 2:
+		dmg *= 1.65
+		reach *= 1.15
 	_swing_fx(reach)
 	Sfx.play("swing", -3.0)
 	var hit_mob := false
@@ -446,6 +478,8 @@ func attack() -> void:
 			m.take_hit(dmg, to.normalized())
 			hit_mob = true
 	if hit_mob:
+		_chain = (_chain + 1) % 3
+		_chain_left = 1.0
 		var worn := Gear.use("weapon")
 		if worn != "":
 			Events.message.emit(worn)
@@ -473,7 +507,7 @@ func _swing_fx(reach: float) -> void:
 	for i in 7:
 		pts.append(Vector2.from_angle(a0 + i * 0.3) * reach)
 	arc.polygon = pts
-	arc.color = Color(1, 1, 1, 0.45)
+	arc.color = Color(1, 0.75, 0.22, 0.7) if _chain == 2 else Color(1, 1, 1, 0.45)
 	arc.position = Vector2(0, -6)
 	add_child(arc)
 	var tw := create_tween()

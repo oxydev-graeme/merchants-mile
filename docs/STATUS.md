@@ -2,9 +2,92 @@
 
 Update this at the end of every session: what changed, what's next, known issues.
 
-## Current version: v0.12 "Ports and shipping" (2026-12-01)
+## v0.18.0 "Market Atlas" (2026-12-16)
+
+- Town reports show illustrated buy and sell grids, dated quotes and event banners. Journal, workshop and warehouse rows use the same goods art.
+- At 2x zoom the map samples nine points per chunk and draws river courses under the fog. Preview with `--open=map --cmd=reveal --mapzoom=4 --event=shortage`.
+- Bundles the milestones since the v0.12.0 public release. Save format stays at v18.
+
+## Current work (2026-12-14)
+
+- Added The Brass Key and The Last Bolt. Talk to a friend through Personal, then follow J > Community. Two residents, four permanent endings, optional paid help, later greetings and town effects. See [Community](COMMUNITY.md).
+- Save v18 adds story records. Existing contacts, businesses and rescues carry over. Playtest the visibility of Personal and the long-term value of the dispensary and apprentices.
+- The broader run passed 7,165 checks plus smoke and Legacy. After the middle chapters and binding stories at first conversation, 86 focused checks passed. Inspected both dilemmas, the approach and confirmation screens and the journal on Vulkan.
+
+## Merchant relief (2026-12-14)
+
+- Established cloth merchants remember the stall you funded when you need help. After three batches they offer 40 gold instead of 25. The Community page shows the amount before acceptance. Healing still takes priority and each friend can help once.
+- Uses existing sales and rescue records. No save changes. Passed 7,148 unit checks, gameplay smoke and Legacy tests using an isolated profile. Inspected the rendered offer in Ironmoor.
+
+## v0.17.1 "Campfires" (2026-12-13)
+
+- Animated pixel flames and rising sparks over the stone ring. Flames disappear at burnout and restart with fuel. Sfx reads ignition variants and the positional loop on a low-priority worker. The scene attaches audio on the main thread when ready.
+- Build controls are reused. Inventory changes skip hidden market repricing. Placement adds the fire to the safe-zone index directly. Placing a structure does not trigger an autosave.
+- Profiled a copied slot 3 with audio on after visiting a market. Placement fell from about 23 ms to 1.2-1.5 ms and menu opening from 15 to 2 ms. The reported multi-second stall did not recur during profiling. Look for Slow placement and Slow frame after placing in godot.log for delays above 50 ms.
+- Verified 139 focused checks and gameplay smoke. Inspected multiple rendered flame frames and confirmed three ignition variants and one ambient fire loop loaded. No save changes.
+
+## v0.17 "Living settlements" (2026-12-13)
+
+- After four market days, build a family cottage with B. Plan the next profession and name the settlement under J, Community, Manage. E beside a cottage opens the market. See [Living settlements](SETTLEMENTS.md).
+- Four households can grow to twelve residents. Cottage doors connect to the founding chest by permanent streets. Families source materials and export surplus through their neighbouring town.
+- Save v17 retains existing village progress. Verified 109 focused checks, the gameplay smoke test and Legacy suite. Inspected the settlement, market and build screen in a seeded test world. Longer-term production balancing still needs playtesting.
+
+## v0.16.1 "Local colour" (2026-12-13)
+
+- New seeded ground details across nine terrain types. GroundFlora builds a shared 150-tile pixel atlas on first use. ChunkManager streams the decorative layer with the ground. Tall stems move with the wind and wavelets glint.
+- TownTrim draws a stone border, compass inlay, local banners, bunting, market crates, hedges, window boxes and washing lines. These are visual details only. Tune the palette and density in data/config.json under scenery. No save changes.
+- Verified 282 focused checks plus gameplay smoke. Compared matching screenshots for seed 4242 at noon in Ironmoor, nearby woodland and Hartbridge.
+- Resolved both Hartbridge geometry errors. Godot lost 24 collision results when merging disconnected scenery shapes. The object layer now keeps one physics cell per tile. Ground batching is unchanged. The new test_hartbridge compares all 12,544 tile centres across 49 chunks on seed 4242. Zero mismatches after the fix. Repeated the in-game teleport with a clean log.
+
+## v0.16 "Community" (2026-12-13)
+
+- Open J and select Community. Sponsor residents, accept one-time emergency aid, release experienced road traders, dedicate a harbour granary or open Market Square to travellers. See [Community](COMMUNITY.md) for requirements and trade-offs.
+- The carter remembers the yard decision through the finale. Publishing the atlas brings competing shipments. The founder's chronicle includes community outcomes. Free Coast guidance covers the next action, chapter goal and optional projects after completion.
+- Save v16 adds public works and independent routes. Earlier saves keep contacts and story outcomes. Older published atlases now attract rivals.
+- Inspected the Journal and confirmation flow using a copy of slot 3. The full run passed 7,097 checks plus smoke and Legacy suites. A separate run passed 163 focused checks after the last changes. Further playtesting should assess shop output and the long-term viability of trader-owned routes.
+
+## v0.15.1 "Familiar faces" (2026-12-13)
+
+- Complete a resident's errand and visit again for a personal greeting, market news or another request. Both ends of a delivered letter remember you. Completing a job prevents repeating that same offer today. Active errands and Salt Road dialogue retain priority.
+- J shows the nearest accepted deadline and the tracked Legacy step. Quests and trading house lists people helped, their towns, favour counts and last memories.
+- Save v15 keeps one record per resident in GameState.contacts. Earlier saves start with an empty list because individual hand-ins were not recorded.
+- Verified 50 targeted checks, Legacy and smoke suites. Inspected both journal pages and resident dialogue using a copied v14 save and sample favours. The torch smoke check now waits for physics updates.
+- Next story work could connect repeat favours to specific decisions and help during crises.
+
+## v0.15 "Accounts" (2026-12-13)
+
+Market search and sorting, journal cashbook, and tracked Legacy guidance. Save v14 starts recording transactions on upgrade. See [market handoff](MARKET_HANDOFF.md) for controls, accounting assumptions and verification.
+
+Accounts follow-up (2026-12-13). Cached filter totals and distinct menu names. See the market handoff for the 100,000-entry benchmark. With isolated writable APPDATA, 7,053 unit checks, smoke and Legacy suites passed. The new paging test passed six checks separately. Inspected a trader hire and remittance in the journal.
+
+### Pikebridge passage fix (2026-12-13)
+
+Some coasts have no room for a harbour master. Press E at the quay or open the market stall and choose Harbour. Port markets also offer the other local maritime services unlocked by town growth. Existing worlds keep their layouts and saves. Verified on a copy of seed 887078, isle_2, sailing to Ravenfield with a hand cart. The Pikebridge, town services and sea tests passed 52 checks.
+
+See [Going forward](GOING_FORWARD.md) for proposed story milestones. Its version numbers overlap shipped updates. Track progress by feature. Recurring residents and clearer short-term journal goals remain candidates for the next story update.
+
+## v0.14 "Town ledger" (2026-12-13)
+
+- J opens the journal. **Town ledger** shows known towns, progress to the next reputation rank, credit and debt, local production and needs, known notices, heard events and remembered prices. Select a good to compare towns by selling price. The HUD displays standing in town and a row of hotkeys.
+- Sales fill local supply notices automatically. Accepted work has priority, then urgent offers, then daily offers. Partial sales persist until the notice expires. Sale proceeds count toward the promised total. Accept a job to keep it beyond today's board until its deadline.
+- Towns have connecting streets, extra building lots and junctions for villagers. Building clicks mark the actual click while routing to the door. Clicking outside pause resumes. Wilderness props have seeded silhouettes, clustered ground details, ferns, mushrooms, shale and cairns.
+- Q dodges in the movement direction or steps back. It costs 25 stamina. Enemies telegraph attacks with orange arcs and have different windups. Three connected hits within one second of each other produce a stronger third strike.
+- Save v13 stores daily and event offers. Arrivals snapshot on the game thread and serialize and write on a low-priority worker. See [the v0.14 handoff](TOWN_LEDGER_HANDOFF.md) for test results, profiling and outstanding playtesting.
+
+## v0.13 "Merchant Legacies" (2026-12-13)
+
+Open J for three optional stories. The Free Coast links a farming village, fishing port,
+mainland harbour and island. The Last Atlas follows three landmarks. A Town of Our Own
+turns a camp into Market Square. Quests, news and trading records have their own journal page.
+Save v12 migrates existing worlds without starting a story. Start with
+[the implementation handoff](LEGACIES_HANDOFF.md) for coverage, limitations and next tests.
+
+## v0.12 "Ports and shipping" (2026-12-01)
 
 ### What works
+- **Scenery clearance**: smaller collision shapes let you steer between adjacent rocks and
+  bushes and closer around tree trunks and boulder bases. The player collides at his feet
+  with a 6 by 4 px box.
 - **The sea** (session 17, from the vault plan "Ports and Shipping", all recommendations taken;
   save v11). Code in `src/sea/`: `SeaGen` (world-gen stage), `Harbour` (the quay), `SeaLanes`,
   `Ports` (runtime), `Fleet` (your ships). Everything below is greybox until Codex draws it.

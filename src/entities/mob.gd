@@ -16,6 +16,8 @@ var _wander_dir := Vector2.ZERO
 var _wander_t := 0.0
 var _lost_t := 0.0
 var _attack_cd := 0.0
+var _windup := 0.0
+var _aim := Vector2.ZERO
 var _knockback := Vector2.ZERO
 var _fading := false
 var _facing := Vector2.DOWN
@@ -99,9 +101,20 @@ func _physics_process(delta: float) -> void:
 					_wander_t = 0.0
 			else:
 				_lost_t = 0.0
-			if dist < float(def.get("reach", 14)) and _attack_cd <= 0.0:
-				_attack_cd = float(def.get("attack_cooldown", 1.0))
-				_player.take_damage(float(def.get("damage", 5)), to_player.normalized())
+			var reach := float(def.get("reach", 14))
+			if safe or _fading:
+				_windup = 0.0
+			elif _windup > 0.0:
+				velocity = Vector2.ZERO
+				_windup -= delta
+				if _windup <= 0.0:
+					_attack_cd = float(def.get("attack_cooldown", 1.0))
+					if dist <= reach + 2.0 and (dist < 5.0 or _aim.dot(to_player.normalized()) > 0.45):
+						_player.take_damage(float(def.get("damage", 5)), _aim)
+			elif dist < reach and _attack_cd <= 0.0:
+				_aim = to_player.normalized()
+				_windup = float(def.get("windup", 0.32))
+			queue_redraw()
 
 	# Keep out of town safe zones.
 	var near := GameState.world.nearest_town(global_position)
@@ -125,7 +138,20 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 
 
+func _draw() -> void:
+	if hp <= 0.0:
+		return
+	if _windup > 0.0:
+		draw_arc(Vector2.ZERO, float(def.get("reach", 14)) + 2, _aim.angle() - 1.1, _aim.angle() + 1.1, 12, Color("#ff8d52"), 2.0)
+	if hp < float(def.get("hp", 20)) or _windup > 0.0:
+		draw_rect(Rect2(-10, -25, 20, 3), Color("#2a171d"))
+		draw_rect(Rect2(-9, -24, 18 * hp / float(def.get("hp", 20)), 1), Color("#ff8062"))
+
+
 func take_hit(dmg: float, dir: Vector2) -> void:
+	if hp <= 0.0:
+		return
+	queue_redraw()
 	hp -= dmg
 	Events.mob_hit.emit(mob_id)
 	_knockback = dir * 220.0

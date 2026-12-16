@@ -1,0 +1,176 @@
+{
+  "settlement": {
+    "radius": 12, "stock_limit": 6, "growth_batches": 3,
+    "families": {
+      "weavers": {"sprite": "house_c", "raw": "wool", "qty": 1, "product": "cloth"},
+      "brewers": {"sprite": "house", "raw": "grain", "qty": 1, "product": "ale"},
+      "smiths": {"sprite": "house_b", "raw": "iron_ore", "qty": 2, "product": "tools"},
+      "herbalists": {"sprite": "house_c", "raw": "herbs", "qty": 2, "product": "medicine"}
+    }
+  },
+  "community": {
+    "shop_cost": 40,
+    "favours": 2,
+    "relief_gold": 25,
+    "merchant_bonus": 15,
+    "health_threshold": 0.4,
+    "shop_sales": 3,
+    "trips": 4,
+    "reserve": 12,
+    "safe_road_multiplier": 0.5
+  },
+  "stories": {
+    "key": {
+      "title": "The Brass Key", "good": "herbs", "qty": 2, "days": 2,
+      "opening": "My mother kept the dispensary key on a blue ribbon. She gave it to me yesterday. Her hands shake too much to measure a dose. Help me make her old fever tea?",
+      "thanks": "I know that smell. I used to fall asleep under the counter while she worked. Come back when we've tried the tea.",
+      "middle": "Mother threw out the tea. She says she knows the dose, but she read the spoon marks backwards. A nurse can come tonight, or I can spend two days measuring every dose beside her.",
+      "cost": 18, "delay": 2, "rush": "Hire the nurse", "wait": "Sit with her",
+      "paid": "The nurse taught us to feel the notches in the spoon. Mother took the first dose herself.",
+      "patient": "We sat up together for two nights. I learned the songs she used to sing while she worked.",
+      "dilemma": "Mother slept through the night. The neighbours saw smoke from the chimney and started queuing. I can tend her at home or open the dispensary and put her in the care of strangers. What would you do?",
+      "options": {
+        "home": {
+          "label": "Stay with her", "effect": "The dispensary stays shut. Return here for free healing once a day.",
+          "reply": "I'll take the kettle home. There's a spare chair for you by the stove.",
+          "later": "Mother can tie the ribbon herself again. She insists on pouring your cup.",
+          "service": "Drink tea"
+        },
+        "clinic": {
+          "label": "Open the doors", "effect": "No private healing. At dawn the dispensary turns 2 market herbs into 1 medicine when medicine is below local demand.",
+          "reply": "I'll write out her routine for the nurse. She likes the curtains open, even at night.",
+          "later": "The first patient paid in pears. I took them to Mother after closing. She made me tell her every case.",
+          "input": "herbs", "units": 2, "output": "medicine"
+        }
+      }
+    },
+    "loom": {
+      "title": "The Last Bolt", "good": "cloth", "qty": 2, "days": 3,
+      "opening": "Remember the stall you paid for? A guild buyer wants a sample in my father's pattern. I need two bolts to get the border right. My two helpers think this is our big break.",
+      "thanks": "See that crooked little bird in the border? Father put one on every piece. Let's see if the buyer spots it.",
+      "middle": "The cart left without our sample. I can pay a rider to catch it, or send my helpers on foot. They've never been beyond the gate alone.",
+      "cost": 24, "delay": 3, "rush": "Hire a rider", "wait": "Trust the helpers",
+      "paid": "The rider caught the cart at the ford. The girls stayed up late to finish a second sample.",
+      "patient": "The girls came home with blistered feet and a book full of orders. They even haggled over prices.",
+      "dilemma": "The buyer spotted the bird. He'll settle our debts if I sign away the pattern. My helpers have spent a year learning it. If I sign, they can never weave it again.",
+      "options": {
+        "guild": {
+          "label": "Sign the contract", "effect": "Receive 120 gold once. The stall keeps its usual output. The helpers lose the pattern.",
+          "gold": 120, "reply": "Here's your share. I wish they'd left before I signed. They watched me do it.",
+          "later": "I saw our bird on a guild banner. One of the girls was sweeping the steps underneath it."
+        },
+        "school": {
+          "label": "Teach the pattern", "effect": "Give up the payout. Apprentices weave one extra batch each dawn if the market can spare the wool.",
+          "reply": "I'll have to sell the good loom to cover the debt. We can take turns on the old one.",
+          "later": "Look closely. Three birds now, one for each of us. Mine's the crooked one.",
+          "extra_batches": 1
+        }
+      }
+    }
+  },
+  "chapters": [
+    "The Salt Road",
+    "The Missing Mile",
+    "The Island's Terms",
+    "The First Independent Crossing",
+    "The Free Coast"
+  ],
+  "steps": [
+    [
+      0,
+      "port",
+      "The boats came back full. We buried half the catch. Would the farmers take our salt for grain?",
+      {
+        "sample": "Collect a sealed salt sample"
+      }
+    ],
+    [
+      0,
+      "farm",
+      "The sample travels with your letters. Bring it to the farmers and negotiate the return load.",
+      {
+        "barter": "Exchange the sample for a sack of grain"
+      }
+    ],
+    [
+      0,
+      "port",
+      "Bring the farmers' sealed grain back to the quay. The two stalls will share one yard.",
+      {
+        "return": "Deliver the grain and open the stalls"
+      }
+    ],
+    [
+      0,
+      "port",
+      "One yard, two proposals. The fish seller will cure fish for you. The carter will forward up to five grain from the farm overnight. Only one can stay.",
+      {
+        "smokehouse": "Build smokehouse",
+        "depot": "Build freight depot"
+      }
+    ],
+    [
+      0,
+      "buyer",
+      "Deliver the first sealed batch to secure a regular buyer. The towns will take over at dawn.",
+      {
+        "prove": "Sign the supply agreement"
+      }
+    ],
+    [
+      0,
+      "",
+      "The first independent exchange leaves at dawn. Leave the journal to let time pass.",
+      {}
+    ],
+    [
+      1,
+      "gate",
+      "Take the road to the mainland harbour. A store needs 2 timber and 1 tools. A freight agreement uses the public quay and costs 60 gold. The store cuts crew costs and enables a crossing every two days instead of three.",
+      {
+        "store": "Build the store",
+        "freight": "Pay for freight rights"
+      }
+    ],
+    [
+      2,
+      "isle",
+      "Book passage at the marked mainland harbour. The council wants 3 grain per crossing. Merchants want 5 but pay the crew and reserve a share of spare exports for you.",
+      {
+        "council": "Reserve public berths",
+        "merchants": "Reserve export space"
+      }
+    ],
+    [
+      3,
+      "gate",
+      "Repairs will cancel the next sailing. Stock the reserve yourself or use your yard's backup. A charter skips the delay for 30 gold. The return cargo must cover costs.",
+      {
+        "load": "Load grain",
+        "backup": "Use yard backup",
+        "charter": "Pay and charter"
+      }
+    ],
+    [
+      3,
+      "",
+      "The crew sails without you. Check back after dawn for the ledger.",
+      {}
+    ],
+    [
+      4,
+      "",
+      "The sailing now runs without you. Your agreements and yard stay in the world. Retiring closes this chronicle and leaves the world playable.",
+      {
+        "retire": "Retire as founder",
+        "continue": "Keep travelling"
+      }
+    ],
+    [
+      4,
+      "",
+      "",
+      {}
+    ]
+  ]
+}
