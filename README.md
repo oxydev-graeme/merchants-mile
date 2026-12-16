@@ -4,7 +4,7 @@ A top-down pixel-art trading RPG set on a procedurally generated continent and i
 
 A fishing port has just landed a bumper catch. Do you take the fish inland before it spoils, buy salt and smoke it for a longer voyage, or bring grain back to the hungry port? Each choice changes what you carry, where you travel and how much time you can afford to lose.
 
-**[Download v0.18.0 Ã‚Â· Market Atlas](https://github.com/oxydev-graeme/merchants-mile/releases/tag/v0.18.0)**
+**[Download v0.18.1 Ã‚Â· Market Atlas](https://github.com/oxydev-graeme/merchants-mile/releases/tag/v0.18.1)**
 
 Extract the entire archive. On Windows, run `MerchantsMile.exe`. On Linux, run `./MerchantsMile.x86_64` from the extracted directory. Keep the game data alongside the executable.
 
@@ -78,7 +78,7 @@ After dusk, a smuggler may visit a lit campfire with brandy, silk or tobacco. Or
 
 ## People, settlements and retirement
 
-Residents remember delivered letters and past favours. Visit friends again for news, personal requests or emergency help. You can sponsor a business, help an experienced trader become independent or dedicate a harbour granary. *The Brass Key* and *The Last Bolt* give you lasting choices about residents' futures. The [Community guide](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.0/docs/COMMUNITY.md) explains the consequences.
+Residents remember delivered letters and past favours. Visit friends again for news, personal requests or emergency help. You can sponsor a business, help an experienced trader become independent or dedicate a harbour granary. *The Brass Key* and *The Last Bolt* give you lasting choices about residents' futures. The [Community guide](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.1/docs/COMMUNITY.md) explains the consequences.
 
 Open **J > Legacies** to track an optional story. Press **L** on the map to find the current objective.
 
@@ -86,7 +86,7 @@ Open **J > Legacies** to track an optional story. Press **L** on the map to find
 - **The Last Atlas** takes you to three landmarks. Publishing your discoveries can attract competitors to your routes.
 - **A Town of Our Own** turns a camp into Market Square. Invite weavers or brewers, supply the first market days and build cottages. As the settlement grows, families source materials and export surplus through a neighbouring town.
 
-Manage households and name your settlement under **J > Community > Manage**. See [Living settlements](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.0/docs/SETTLEMENTS.md) for the founding requirements and delivery schedule. When you retire, your chronicle records the choices you made along the way.
+Manage households and name your settlement under **J > Community > Manage**. See [Living settlements](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.1/docs/SETTLEMENTS.md) for the founding requirements and delivery schedule. When you retire, your chronicle records the choices you made along the way.
 
 ## Default controls
 
@@ -105,7 +105,7 @@ Manage households and name your settlement under **J > Community > Manage**. See
 
 ## Run from source
 
-Use the [v0.18.0 source tree](https://github.com/oxydev-graeme/merchants-mile/tree/v0.18.0) for the released game. The release builds use Godot 4.7.2 and GDScript. Run these commands from the project root with Godot on your PATH.
+Use the [v0.18.1 source tree](https://github.com/oxydev-graeme/merchants-mile/tree/v0.18.1) for the released game. The release builds use Godot 4.7.2 and GDScript. Run these commands from the project root with Godot on your PATH.
 
 ```bash
 godot --headless --path . --import
@@ -120,6 +120,6 @@ bash tools/shot.sh atlas --new --seed=777 --open=map --cmd=reveal --mapzoom=4 --
 
 The preview reveals the world and records prices for every town. In normal play, exploration and market visits uncover that information.
 
-[Development history](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.0/docs/STATUS.md) Ã‚Â· [Architecture](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.0/docs/ARCHITECTURE.md) Ã‚Â· [Adding content](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.0/docs/ADDING_CONTENT.md)
+[Development history](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.1/docs/STATUS.md) Ã‚Â· [Architecture](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.1/docs/ARCHITECTURE.md) Ã‚Â· [Adding content](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.1/docs/ADDING_CONTENT.md)
 
 Pixel art by Codex.
