@@ -2,6 +2,10 @@ extends RefCounted
 ## Permanent decisions. The journal previews each cost before calling these commands.
 
 
+const Promises := preload("res://src/quests/promises.gd")
+const Stories := preload("res://src/quests/stories.gd")
+
+
 static func empty() -> Dictionary:
 	return {"stories": {}, "stores": {}, "routes": [], "last": -1}
 
@@ -15,7 +19,7 @@ static func needs_medicine() -> bool:
 
 
 static func can_help(person: Dictionary) -> bool:
-	return not person.has("helped") and int(person.day) < GameClock.day() and (
+	return Promises.status(person) != "late" and not person.has("helped") and int(person.day) < GameClock.day() and (
 		needs_medicine() or GameState.gold() < int(cfg().relief_gold))
 
 
@@ -24,7 +28,8 @@ static func established(person: Dictionary) -> bool:
 
 
 static func relief_amount(person: Dictionary) -> int:
-	return int(cfg().relief_gold) + (int(cfg().merchant_bonus) if established(person) else 0)
+	var bonus := int(Promises.cfg().relief_bonus) if Promises.status(person) == "kept" else 0
+	return bonus + int(cfg().relief_gold) + (int(cfg().merchant_bonus) if established(person) else 0)
 
 
 static func aid(person: Dictionary) -> String:
@@ -119,7 +124,8 @@ static func dawn(day: int) -> void:
 			store.grain = int(store.grain) - 1
 			store.served = int(store.served) + 1
 			Prosperity.note_supply(tid, "grain", 1)
-	const Stories = preload("res://src/quests/stories.gd")
+	Promises.dawn(day)
+	Stories.harvest()
 	Stories.dispense()
 	for person in GameState.contacts.values():
 		if not person.has("shop"):

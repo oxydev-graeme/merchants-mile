@@ -13,6 +13,8 @@ var _scroll: ScrollContainer
 var _towns_sorted: Array = []
 var _sel := -1
 var _legend: Label
+var _atlas := false
+const Expedition := preload("res://src/world/expedition.gd")
 
 
 func _ready() -> void:
@@ -21,7 +23,10 @@ func _ready() -> void:
 	var m := UiKit.modal(Vector2(1000, 640))
 	add_child(m[0])
 	var v: VBoxContainer = m[1]
-	v.add_child(UiKit.label("Map", 22))
+	var header := HBoxContainer.new()
+	v.add_child(header)
+	header.add_child(UiKit.label("Map", 22))
+	header.add_child(UiKit.button("Atlas   A", _toggle_atlas))
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 14)
 	v.add_child(h)
@@ -79,6 +84,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_canvas.reset_view()
 	elif event is InputEventKey and event.pressed and (event as InputEventKey).physical_keycode == KEY_C:
 		_canvas.centre_on(_canvas.player_pos / GameState.world.tile_size)
+	elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_A:
+		_toggle_atlas()
 	elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_L:
 		var task := Legacies.objective(_canvas.player_pos)
 		if task.has("pos"):
@@ -107,11 +114,72 @@ func _follow_selection() -> void:
 
 
 func _on_hover(town_id: String) -> void:
-	if town_id != _canvas.selected:
+	if not _atlas and town_id != _canvas.selected:
 		_show(town_id)
 
 
+func _toggle_atlas() -> void:
+	if _atlas:
+		_show(_towns_sorted[_sel].id)
+	else:
+		show_atlas()
+
+
+func show_atlas() -> void:
+	_atlas = true
+	UiKit.clear(_info)
+	_scroll.scroll_vertical = 0
+	_info.add_child(UiKit.label("Uncharted Lands", 22, UiKit.GOLD))
+	var known := []
+	var routes := {}
+	var cleared := {}
+	var total := {}
+	var chart := GameState.Almanac.chart()
+	for site in GameState.world.sites:
+		if not Expedition.eligible(site):
+			continue
+		var peer := Expedition.partner(site)
+		var id := Expedition.key(site, peer)
+		total[id] = true
+		var state: Dictionary = GameState.sites.get(id, {})
+		if state.get("cache", false):
+			cleared[id] = true
+		if state.get("passage", false):
+			routes[id] = true
+		if Sites.is_seen(site.id) or site == chart:
+			known.append(site)
+	_note("%d / %d chests     /     %d passages mapped" % [cleared.size(), total.size(), routes.size()])
+	_note("Search a tower or island wreck, then press E again. Taverns offer tower charts. Look along island shores for wrecks.", UiKit.MUTED)
+	_note("Select an entry to centre the map. A returns to towns.", UiKit.MUTED)
+	known.sort_custom(func(a, b): return Sites.base_of(a).distance_to(_canvas.player_pos) < Sites.base_of(b).distance_to(_canvas.player_pos))
+	for site in known:
+		var id := Expedition.key(site, Expedition.partner(site))
+		var kind := "Cave" if site.type == "ruin" else "Islet"
+		var status := "Search first" if not Sites.is_spent(site) else "Ready"
+		if cleared.has(id):
+			status = "Cleared"
+		if routes.has(id):
+			status = "Passage"
+		var distance := roundi(Sites.base_of(site).distance_to(_canvas.player_pos) / GameState.world.tile_size)
+		_info.add_child(UiKit.button("%s   /   %d tiles   /   %s" % [kind, distance, status], _locate.bind(site)))
+	_note("Island ports", UiKit.GOLD)
+	if not _towns_sorted.any(func(t): return t.get("island", false)):
+		_note("Buy a sea chart at a harbour to find island ports.", UiKit.MUTED)
+	for town in _towns_sorted:
+		if town.get("island", false):
+			_info.add_child(UiKit.button(town.name, _locate.bind(town)))
+
+
+func _locate(place: Dictionary) -> void:
+	_canvas.pin = place.tile
+	if _canvas.zoom < 4.0:
+		_canvas.zoom_at(4.0 / _canvas.zoom, _canvas.size / 2)
+	_canvas.centre_on(Vector2(place.tile))
+
+
 func _show(town_id: String) -> void:
+	_atlas = false
+	_canvas.pin = Vector2i.MAX
 	_canvas.selected = town_id
 	_canvas.queue_redraw()
 	var w := GameState.world
@@ -208,6 +276,8 @@ class MapCanvas:
 	var pan := Vector2.ZERO   ## canvas px offset of the map's top-left corner
 	var _dragging := false
 	var _drag_moved := 0.0
+
+	var pin := Vector2i.MAX
 
 	func setup(w: WorldModel, p: Vector2) -> void:
 		if world != w:
@@ -353,6 +423,19 @@ class MapCanvas:
 				sc = sc.darkened(0.5)
 			draw_colored_polygon(PackedVector2Array([sp + Vector2(0, -4), sp + Vector2(4, 0), sp + Vector2(0, 4), sp + Vector2(-4, 0)]), Color.BLACK)
 			draw_colored_polygon(PackedVector2Array([sp + Vector2(0, -2.5), sp + Vector2(2.5, 0), sp + Vector2(0, 2.5), sp + Vector2(-2.5, 0)]), sc)
+		if pin != Vector2i.MAX:
+			draw_arc(_to(Vector2(pin)), 10, 0, TAU, 32, UiKit.GOLD, 2)
+		for site in world.sites:
+			if site.type == "ruin" and GameState.sites.get(site.id, {}).get("passage", false):
+				var peer := Expedition.partner(site)
+				if not peer.is_empty():
+					draw_dashed_line(_to(Vector2(site.tile)), _to(Vector2(peer.tile)), Color("64dbff"), 2, 5)
+		var treasure := GameState.Almanac.chart()
+		if not treasure.is_empty():
+			var cross := _to(Vector2(treasure.tile))
+			for diagonal in [Vector2(7, 7), Vector2(-7, 7)]:
+				draw_line(cross - diagonal, cross + diagonal, Color.BLACK, 5)
+				draw_line(cross - diagonal, cross + diagonal, UiKit.GOLD, 2)
 		for q in GameState.quests.active:  # errands: a gold "!" by the town where the person is
 			if str(q.template) != "errand":
 				continue

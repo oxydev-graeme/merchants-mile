@@ -229,6 +229,17 @@ func _settlement_page() -> void:
 	_line("Numbers in brackets show local stock. Families use local materials first, then buy from %s when affordable. Surplus goes back to that market." % GameState.town_name(v.town), UiKit.MUTED)
 
 
+const Promises := preload("res://src/quests/promises.gd")
+
+
+func _promises() -> void:
+	_line("People and Promises", UiKit.GOLD)
+	_line("Complete an errand, then ask your friend about a promise. Deliver on time for %d extra gold if they later send emergency funds. Late delivery suspends their aid until you make amends." % int(Promises.cfg().relief_bonus))
+	for p in GameState.contacts.values():
+		_line("%s in %s   /   %s   /   Favours %d" % [Errands.person_name(p.town, int(p.index)), GameState.town_name(p.town), Promises.bond(p), int(p.count)])
+		_line(Promises.reminder(p), UiKit.GOLD if Promises.status(p) in ["open", "late"] else UiKit.MUTED)
+
+
 func _personal_stories() -> void:
 	const Stories = preload("res://src/quests/stories.gd")
 	_line("Personal stories", UiKit.GOLD)
@@ -238,6 +249,8 @@ func _personal_stories() -> void:
 		var s: Dictionary = Stories.records().get(id, {})
 		if s.is_empty():
 			var who := "an established cloth merchant" if id == "loom" else "a friend"
+			if d.get("trusted", false):
+				who = "a friend whose promise you kept or repaired"
 			_line("%s   /   Bring %s to %s." % [d.title, Stories.delivery(id), who])
 		else:
 			var name := Errands.person_name(s.town, int(s.index))
@@ -254,6 +267,7 @@ func _community() -> void:
 		_line(_notice, UiKit.GOLD)
 	if not Settlement.data().is_empty():
 		_list.add_child(UiKit.button("Manage " + Settlement.title(), open_settlement.bind(_player_pos)))
+	_promises()
 	_personal_stories()
 	_line("Friends and neighbours", UiKit.GOLD)
 	_line("Help someone %d times and visit their town to fund a cloth stall. Friends can send medicine or gold in a later crisis. Established merchants can spare %d extra gold." % [int(cfg.favours), int(cfg.merchant_bonus)])
@@ -305,6 +319,12 @@ func _community() -> void:
 
 
 func _priorities() -> void:
+	var first := {}
+	for p in GameState.contacts.values():
+		if Promises.status(p) == "open" and (first.is_empty() or int(p.promise.due) < int(first.promise.due)):
+			first = p
+	if not first.is_empty():
+		_line("Promise   /   %s in %s   /   %s" % [Errands.person_name(first.town, int(first.index)), GameState.town_name(first.town), Promises.reminder(first)], UiKit.GOLD)
 	var qs := GameState.quests
 	var next: Dictionary = {}
 	for q in qs.active:
@@ -489,7 +509,15 @@ func _trading_house() -> void:
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(d)
 		if not tr.get("log", []).is_empty():
-			v.add_child(UiKit.label(str(tr.log[-1]), 12, UiKit.MUTED))
+			var recent := UiKit.label(str(tr.log[-1]), 12, UiKit.MUTED)
+			recent.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			v.add_child(recent)
+			if tr.log.size() > 1:
+				var history := UiKit.label("\n".join(tr.log.slice(0, tr.log.size() - 1)), 12, UiKit.MUTED)
+				history.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				history.hide()
+				v.add_child(UiKit.button("Earlier reports", func(): history.visible = not history.visible))
+				v.add_child(history)
 		h.add_child(v)
 		if ship:
 			if not tr.route.is_empty() and not bool(tr.get("recall", false)):
@@ -645,6 +673,10 @@ func _campaign() -> void:
 			_line("Retired as founder. The crew has taken over.", UiKit.GOLD)
 	if row[2] != "":
 		_line(row[2])
+	if int(s.get("exchange_day", -1)) == GameClock.day():
+		_line("Salt Road cart   /   Leaves %s at 06:00, unloads at %s from noon, returns at 14:00." % [port, farm], UiKit.MUTED)
+	if int(s.get("voyage_day", -1)) == GameClock.day():
+		_line("Coast freight   /   Sails from %s at 06:00 and from %s at 14:00." % [gate, isle], UiKit.MUTED)
 	if step == 7:
 		_line("Sail from %s to %s. The council pays your passenger fare on this lane after the trial." % [gate, isle])
 	if step == 8:

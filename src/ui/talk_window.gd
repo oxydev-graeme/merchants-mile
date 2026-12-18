@@ -6,6 +6,7 @@ extends Control
 
 signal closed
 
+const Promises := preload("res://src/quests/promises.gd")
 const Stories = preload("res://src/quests/stories.gd")
 
 var villager: Villager
@@ -78,10 +79,12 @@ func _say() -> void:
 				_line.text = Errands.thanks_text(q) + "  (+%d gold)" % pay
 				UiKit.clear(_buttons)
 				_bye("Goodbye")))
+		_promise_link(tid, idx)
 		_bye("Not yet")
 		return
 	if not q.is_empty():
 		_line.text = Errands.reminder_text(q, tid, idx)
+		_promise_link(tid, idx)
 		_bye("Goodbye")
 		return
 	var memory := Legacies.memory(tid) if idx == 0 else ""
@@ -100,7 +103,7 @@ func _ordinary_talk() -> void:
 	var idx := villager.index
 	var contact := Errands.memory(tid, idx)
 	if not contact.is_empty():
-		_who.text = villager.display_name
+		_who.text = villager.display_name + "  /  " + Promises.bond(contact)
 		_line.text = "Good to see you again. " + str(contact.detail)
 		if contact.has("shop"):
 			if int(contact.sales) >= int(GameState.Community.cfg().shop_sales):
@@ -119,11 +122,52 @@ func _ordinary_talk() -> void:
 						_line.text = "I'm glad you're here. I need your advice about something."
 				_buttons.add_child(UiKit.button("Personal", _personal))
 				break
+		if Promises.status(contact) in ["open", "late"]:
+			_line.text = (Promises.memory(contact) + " " + Promises.reminder(contact)).strip_edges()
+		_promise_link(tid, idx)
 		_buttons.add_child(UiKit.button("Market news", func(): _line.text = Errands.market_tip(tid, idx)))
 		_buttons.add_child(UiKit.button("Need a hand?", _ask_for_work.bind(tid, idx)))
 		_bye("Goodbye")
 		return
 	_ask_for_work(tid, idx)
+
+
+func _promise_link(tid: String, idx: int) -> void:
+	var p := Errands.memory(tid, idx)
+	if p.is_empty():
+		return
+	var label := "Promise"
+	match Promises.status(p):
+		"late": label = "Make amends"
+		"open": label = "Deliver promise"
+		"kept", "mended": label = "Our history"
+	_buttons.add_child(UiKit.button(label, _promise))
+
+
+func _promise() -> void:
+	UiKit.clear(_buttons)
+	var p := Errands.memory(villager.town_id, villager.index)
+	_who.text = villager.display_name + "  /  " + Promises.bond(p)
+	var cfg := Promises.cfg()
+	_line.text = (Promises.memory(p) + " " + Promises.reminder(p)).strip_edges()
+	match Promises.status(p):
+		"offer":
+			var r := Promises.request(p)
+			_line.text = "%s Can you bring %d %s by the end of day %d? There's no pay. If you're late, I'll need %d extra before I can help you again." % [r.ask, r.qty, r.good, GameClock.day() + int(cfg.days), cfg.extra]
+			_buttons.add_child(UiKit.button("I promise", _promise_action.bind("accept")))
+		"open", "late":
+			var late := Promises.status(p) == "late"
+			_line.text += "  You carry %d." % GameState.cargo_qty(p.promise.good)
+			_buttons.add_child(UiKit.button("Make amends" if late else "Deliver", _promise_action.bind("repair" if late else "deliver")))
+	_bye("Later")
+
+
+func _promise_action(action: String) -> void:
+	UiKit.clear(_buttons)
+	_line.text = Promises.act(villager.town_id, villager.index, action)
+	_who.text = villager.display_name + "  /  " + Promises.bond(Errands.memory(villager.town_id, villager.index))
+	_buttons.add_child(UiKit.button("Keep talking", _say))
+	_bye("Goodbye")
 
 
 func _personal() -> void:
@@ -209,7 +253,12 @@ func _ask_for_work(tid: String, idx: int) -> void:
 func _bye(text: String) -> void:
 	var b := UiKit.button(text, close)
 	_buttons.add_child(b)
-	(_buttons.get_child(0) as Button).grab_focus.call_deferred()
+	_focus_first.call_deferred()
+
+
+func _focus_first() -> void:
+	if visible and _buttons.get_child_count() > 0:
+		(_buttons.get_child(0) as Button).grab_focus()
 
 
 func close() -> void:

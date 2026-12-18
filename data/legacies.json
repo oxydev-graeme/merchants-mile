@@ -19,7 +19,55 @@
     "reserve": 12,
     "safe_road_multiplier": 0.5
   },
+  "promises": {
+    "days": 2, "extra": 1, "relief_bonus": 10,
+    "requests": [
+      {"good": "grain", "qty": 3, "ask": "My sister and her boys arrive on the morning cart. I want the kitchen to smell of fresh bread.", "kept": "The boys ate a whole loaf before their mother even sat down. I saved the heel for you.", "late": "We met the cart empty-handed. I had to borrow flour from the baker.", "mended": "We paid the baker back. The boys still ask if you'll come for breakfast."},
+      {"good": "timber", "qty": 2, "ask": "The bottom step gave way again. Grandfather still climbs it every evening to wind the clock.", "kept": "Grandfather stamped twice on the new step to test it. You should have seen him grin.", "late": "Grandfather missed winding the clock. For the first time in years the house went quiet.", "mended": "We rebuilt the step and added a rail. The clock is chiming again."},
+      {"good": "herbs", "qty": 2, "ask": "My neighbour is taking the night watch for me. I said I would make her a flask of tea.", "kept": "She brought back an empty flask with a little thank-you note tucked under the strap.", "late": "She stood out there all night with nothing warm to drink.", "mended": "There was enough tea for the whole watch. She says we're square."}
+    ]
+  },
   "stories": {
+    "watch": {
+      "title": "The Night Bell", "trusted": true, "good": "timber", "qty": 3, "days": 2,
+      "opening": "My brother has stopped taking the night road. He says he can still hear the wheels coming off his cart. Help me put the old warning bell back up?",
+      "thanks": "He came out with a mallet this morning. First time he has been near the gate in weeks.",
+      "middle": "The bell has a crack. A travelling smith can mend it today. My brother thinks he can do it himself if we give him a few nights.",
+      "cost": 21, "delay": 3, "rush": "Pay the smith", "wait": "Let him try",
+      "paid": "The smith let my brother strike the first note.",
+      "patient": "He filed the rim until it rang true. I heard him laugh from halfway down the street.",
+      "dilemma": "The convoy master wants to buy it. His offer would replace the cart. Or we could hang it by the gate and take turns on watch.",
+      "options": {
+        "convoy": {
+          "label": "Sell the bell", "effect": "Receive 85 gold once. The road keeps its usual risk.", "gold": 85,
+          "reply": "He picked a blue cart with seats for two.", "later": "We take the early road now. He still looks up at the empty hook when we pass."
+        },
+        "guard": {
+          "label": "Keep watch", "effect": "Halve night robbery risk for road traders arriving or leaving here. Forgo 85 gold.", "risk": 0.5,
+          "reply": "I'll take the first watch. He says he'll stay up with me.", "later": "Two rings for trouble, one when the road is clear. Last night he rang once and drove out alone."
+        }
+      }
+    },
+    "seed": {
+      "title": "The Seed Tin", "trusted": true, "good": "grain", "qty": 4, "days": 2,
+      "opening": "I found a tin of barley in the rafters. My father's writing is still on the lid. Can you spare enough grain to feed us while we try to grow his last handful?",
+      "thanks": "I've put half in the warm window. The cat is under strict orders to keep away.",
+      "middle": "Three green shoots. The field is too dry. We could hire a water cart or carry buckets from the well after supper.",
+      "cost": 16, "delay": 3, "rush": "Hire the cart", "wait": "Carry buckets",
+      "paid": "We watered the whole row before the sun came up.",
+      "patient": "By the third evening half the street was carrying buckets.",
+      "dilemma": "Enough seed for one plot. The miller wants it for his own field. Or I can split it between the families who helped.",
+      "options": {
+        "mill": {
+          "label": "Sell to the miller", "effect": "Receive 70 gold once. The miller keeps the seed.", "gold": 70,
+          "reply": "He has promised to keep the old name on the sacks.", "later": "I saw Father's name on a flour sack today. I wish he could have seen that."
+        },
+        "share": {
+          "label": "Share the seed", "effect": "Local growers supply two grain each dawn when stock falls below target. Forgo 70 gold.", "units": 2,
+          "reply": "I'll need more tins. Everyone wants a little.", "later": "They bring back a handful after every harvest. Look at the shelf. We're up to eleven tins."
+        }
+      }
+    },
     "key": {
       "title": "The Brass Key", "good": "herbs", "qty": 2, "days": 2,
       "opening": "My mother kept the dispensary key on a blue ribbon. She gave it to me yesterday. Her hands shake too much to measure a dose. Help me make her old fever tea?",

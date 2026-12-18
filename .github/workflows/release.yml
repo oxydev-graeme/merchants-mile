@@ -32,20 +32,28 @@ jobs:
           godot --version
 
       - name: Import assets
-        run: godot --headless --path . --import || true
+        run: godot --headless --path . --import
 
       - name: Tests
         run: bash tools/test.sh
 
       - name: Export
+        shell: bash
         run: |
           mkdir -p build/windows build/linux
           godot --headless --path . --export-release "Windows Desktop" build/windows/MerchantsMile.exe
           godot --headless --path . --export-release "Linux" build/linux/MerchantsMile.x86_64
+          chmod +x build/linux/MerchantsMile.x86_64
+          timeout 90 build/linux/MerchantsMile.x86_64 --headless --quit-after 10 -- --new --seed=4242 2>&1 | tee build/boot.log
+          if grep -E 'SCRIPT ERROR|Failed to load|Parse Error|Compile Error' build/boot.log; then exit 1; fi
+          for platform in windows linux; do
+            cp fonts/OFL.txt build/$platform/
+          done
           name="MerchantsMile-${GITHUB_REF_NAME//\//-}"
           (cd build/windows && zip -q -r "../../${name}-windows.zip" .)
           (cd build/linux && chmod +x MerchantsMile.x86_64 && tar czf "../../${name}-linux.tar.gz" .)
-          ls -la *.zip *.tar.gz
+          sha256sum "${name}-windows.zip" "${name}-linux.tar.gz" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -53,11 +61,16 @@ jobs:
           path: |
             MerchantsMile-*.zip
             MerchantsMile-*.tar.gz
+            SHA256SUMS.txt
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" MerchantsMile-*.zip MerchantsMile-*.tar.gz \
-            --title "Merchant's Mile $GITHUB_REF_NAME" --generate-notes
+          notes=(--generate-notes)
+          if [[ -f "docs/releases/$GITHUB_REF_NAME.md" ]]; then
+            notes=(--notes-file "docs/releases/$GITHUB_REF_NAME.md")
+          fi
+          gh release create "$GITHUB_REF_NAME" MerchantsMile-*.zip MerchantsMile-*.tar.gz SHA256SUMS.txt \
+            --verify-tag --title "Merchant's Mile $GITHUB_REF_NAME" "${notes[@]}"

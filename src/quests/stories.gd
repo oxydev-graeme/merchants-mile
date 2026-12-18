@@ -22,6 +22,8 @@ static func available(id: String, tid: String, idx: int) -> bool:
 	var p := Errands.memory(tid, idx)
 	if p.is_empty() or (id == "loom" and not GameState.Community.established(p)):
 		return false
+	if definitions()[id].get("trusted", false) and not preload("res://src/quests/promises.gd").trusted(p):
+		return false
 	for s in records().values():
 		if belongs(s, tid, idx):
 			return false
@@ -106,6 +108,23 @@ static func act(id: String, tid: String, idx: int, action: String) -> String:
 				GameState.heal(GameState.health_max())
 				return "The tea restores your health."
 	return hint(id)
+
+
+static func road_risk(origin: String, destination: String) -> float:
+	var s: Dictionary = records().get("watch", {})
+	if s.get("choice") == "guard" and s.town in [origin, destination]:
+		return float(definitions().watch.options.guard.risk)
+	return 1.0
+
+
+static func harvest() -> void:
+	var s: Dictionary = records().get("seed", {})
+	if s.get("choice") != "share":
+		return
+	var m: Market = GameState.markets[s.town]
+	var shortage := int(m.target.grain) - m.available("grain")
+	if shortage > 0:
+		m.apply_sell("grain", mini(shortage, int(definitions().seed.options.share.units)))
 
 
 static func extra_batches(person: Dictionary) -> int:

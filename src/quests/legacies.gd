@@ -14,6 +14,10 @@ static func _nearest(origin: Vector2i, kind: String, fallback: String = "") -> S
 	return result
 
 
+static func road_distance(a: String, b: String) -> float:
+	return 0.0 if a == b else float(TradingHouse.path(a, b).get("length", INF))
+
+
 static func begin() -> String:
 	var s := GameState.legacy
 	if not s.is_empty():
@@ -36,33 +40,35 @@ static func begin() -> String:
 			s.merge({"gate": a.id, "isle": b.id, "export": "coffee" if b.type == "island_port" else "pearls"}, true)
 	if s.is_empty():
 		return "No open mainland connection to an island."
-	var port := _nearest(start.tile, "fishing_port", s.gate)
-	var farm := _nearest(w.town_by_id[port].tile, "farming_village")
-	# Minimise total travel through the first return trip, not just the first stop.
+	# Island starts must first return to the mainland.
+	var origin: String = s.gate if start.get("island", false) else start.id
+	var port := ""
+	var farm := ""
 	best = INF
 	for t in w.towns:
-		if t.type != "fishing_port":
+		if (t.type != "fishing_port" and t.id != s.gate) or t.get("island", false):
 			continue
-		var partner := _nearest(t.tile, "farming_village")
-		if partner == "":
+		var approach := road_distance(origin, t.id)
+		if approach == INF or road_distance(t.id, s.gate) == INF:
 			continue
-		var miles: float = start.tile.distance_to(t.tile) + 2 * t.tile.distance_to(w.town_by_id[partner].tile)
-		if miles < best:
-			best = miles
-			port = t.id
-			farm = partner
-	if farm == "":
-		# In a world without a dedicated farm, contract the nearest inland granary.
-		for t in w.towns:
-			if t.id == port or t.get("island", false):
+		for f in w.towns:
+			if f.id == t.id or f.get("island", false):
 				continue
-			var distance: float = t.tile.distance_to(w.town_by_id[port].tile)
-			if distance < best:
-				best = distance
-				farm = t.id
+			var miles := approach + 2.0 * road_distance(t.id, f.id)
+			if t.type != "fishing_port":
+				miles += 1e9
+			# Prefer stocked farming partners, with inland granaries as fallback.
+			if f.type != "farming_village":
+				miles += 1e8
+			if GameState.markets[t.id].available("salt") < 1 or GameState.markets[f.id].available("grain") < 1:
+				miles += 1e7
+			if miles < best:
+				best = miles
+				port = t.id
+				farm = f.id
 	if farm == "":
 		s.clear()
-		return "No mainland trading partner on this map."
+		return "No connected fishing port and mainland partner on this map."
 	s.merge({"port": port, "farm": farm, "step": 0, "day": GameClock.day(), "runs": 0})
 	return ""
 
@@ -227,6 +233,8 @@ static func act(action: String) -> String:
 			s.amount = amount if amount > 0 else need()
 			s.due = GameClock.day() + (1 if action == "charter" else 2)
 		"continue", "retire":
+			if action == "retire" and not archive():
+				return "Could not save the chronicle. Check disk space and try again."
 			s.ending = action
 	s.step = int(s.step) + 1
 	if int(s.step) in [3, 4]:
@@ -274,6 +282,7 @@ static func dawn(day: int) -> void:
 		farm.apply_sell("salt", 1)
 		farm.apply_buy("grain", 1)
 		port.apply_sell("grain", 1)
+		s.exchange_day = day
 		s.runs = int(s.runs) + 1
 		if int(s.step) == 5:
 			s.erase("ledger")
@@ -303,6 +312,7 @@ static func dawn(day: int) -> void:
 		isle.apply_buy(s.export, 1)
 		gate.apply_sell(s.export, 1)
 		s.due = day + (2 if s.link == "store" else 3)
+		s.voyage_day = day
 		s.sailings = int(s.get("sailings", 0)) + 1
 		s.ledger += "Returned with " + str(s.export) + "."
 		if s.partner == "merchants":
@@ -453,3 +463,28 @@ static func market_day(day: int) -> void:
 		Events.message.emit("Market Square can now buy its own supplies. Check J.")
 	if int(v.days) == 4:
 		Events.message.emit("Your settlement held its first independent market!")
+
+
+static func archive() -> bool:
+	var s := GameState.legacy
+	var seed_id := GameState.world.world_seed
+	var record := {
+		"seed": seed_id, "day": s.day, "finished": s.finished,
+		"seller": Errands.person_name(s.port, 0), "carter": Errands.person_name(s.farm, 0),
+		"port": GameState.town_name(s.port), "farm": GameState.town_name(s.farm),
+		"gate": GameState.town_name(s.gate), "isle": GameState.town_name(s.isle),
+		"yard": s.yard, "partner": s.partner, "friends": GameState.contacts.size(),
+		"routes": GameState.community.routes.size(), "export": s.export
+	}
+	var path := "%sfounder_%s_%s.json" % [SaveSystem.slot_prefix, seed_id, Time.get_unix_time_from_system()]
+	return SaveSystem._write(path, record)
+
+
+static func chronicles() -> Array:
+	var records := []
+	for file in DirAccess.get_files_at("user://"):
+		if file.begins_with(SaveSystem.slot_prefix.get_file() + "founder_") and file.ends_with(".json"):
+			var data: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://" + file))
+			if data is Dictionary and data.has_all(["seed", "day", "finished", "seller", "carter", "port", "farm", "gate", "isle", "yard", "partner", "friends", "routes", "export"]):
+				records.append(data)
+	return records

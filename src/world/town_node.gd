@@ -91,11 +91,26 @@ func _build() -> void:
 	var walk: Array = layout.get("walk", [])
 	var n := villager_count(town)
 	if walk.size() >= 2:
+		var jobs: Array[int] = []
+		var inn := 0
+		for building in layout.get("buildings", []):
+			if building[0] not in ["smithy", "market_stall", "workshop_hall", "trading_house", "inn", "tavern"]:
+				continue
+			var nearest := 0
+			for j in walk.size():
+				if walk[j].distance_squared_to(building[1]) < walk[nearest].distance_squared_to(building[1]):
+					nearest = j
+			if building[0] in ["inn", "tavern"]:
+				inn = nearest
+			else:
+				jobs.append(nearest)
 		for i in n:
 			var v := Villager.new()
 			v.setup(walk, ["villager_a", "villager_b", "villager_c"][i % 3], hash(str(town.id)) + i * 7919, layout.get("junctions", {}))
 			v.town_id = str(town.id)
 			v.index = i
+			v.workplace = jobs[i % jobs.size()] if not jobs.is_empty() else i % walk.size()
+			v.evening = inn
 			v.display_name = Errands.person_name(str(town.id), i)
 			v.add_to_group("villagers")
 			add_child(v)
@@ -116,6 +131,13 @@ func _build_harbour() -> void:
 	_harbour.name = "Harbour"
 	_harbour.y_sort_enabled = true
 	add_child(_harbour)
+	var normal := Vector2(h.dir)
+	var side := normal.orthogonal()
+	for end in [false, true]:
+		var lantern := preload("res://src/world/quay_lantern.gd").new()
+		lantern.position = (GameState.world.tile_center(h.tip) - position if end else Vector2(h.quay)) - side * GameState.world.tile_size
+		lantern.seaward = normal if end else -side
+		_harbour.add_child(lantern)
 	var moor: Array = h.get("moor", [])
 	var k := 0
 	if GameState.has_game():
@@ -245,13 +267,6 @@ func _add_building(id: String, at: Vector2) -> void:
 	s.texture = tex
 	s.offset = Vector2(0, -tex.get_height() / 2.0)
 	s.position = at
-	var story := GameState.legacy
-	if id == "market_stall" and town.id == story.get("port", "") and int(story.step) >= 3:
-		var sign := UiKit.label(str(story.get("yard", "Salt Road")).capitalize(), 12, UiKit.GOLD)
-		sign.add_theme_color_override("font_outline_color", Color.BLACK)
-		sign.add_theme_constant_override("outline_size", 4)
-		sign.position = Vector2(-sign.get_combined_minimum_size().x / 2, -tex.get_height() - 16)
-		s.add_child(sign)
 	# A random roof (or other swappable part) per house, stable for this town and lot.
 	s.material = Visuals.swap_material(id, hash([str(town.id), int(at.x), int(at.y)]))
 	add_child(s)
@@ -272,6 +287,14 @@ func _add_building(id: String, at: Vector2) -> void:
 		w.set_meta("phase", WorldModel.hash2(int(at.x), int(at.y), 77) * 10.0)
 		s.add_child(w)
 		_windows.append(w)
+		# A small pool of reflected light at occupied doorways.
+		var spill := Sprite2D.new()
+		spill.texture = Lights.radial_texture()
+		spill.material = _unshaded
+		spill.position = Vector2(0, -3)
+		spill.scale = Vector2(0.17, 0.075)
+		spill.self_modulate = Color(1, 0.65, 0.23, 0.23)
+		w.add_child(spill)
 	for c in Visuals.chimneys(id):
 		_chimneys.append(Vector3(at.x + c.x, at.y + c.y, randf() * 2.0))
 	if NO_COLLISION.has(id):
@@ -312,7 +335,8 @@ func _process(_delta: float) -> void:
 	var dark := GameClock.darkness()
 	var e := dark * 1.1 * Content.cfg_f("towns.lamp_energy", 0.9)
 	for l in _lamps:
-		l.energy = e
+		var flicker := sin(Time.get_ticks_msec() * 0.004 + l.position.x * 0.23)
+		l.energy = e * (1.0 + flicker * 0.045)
 	# Lit windows fade in at dusk with a faint candle flicker; a few go dark late at night.
 	var h := GameClock.hour_f()
 	var t := Time.get_ticks_msec() / 1000.0
@@ -328,5 +352,7 @@ func _process(_delta: float) -> void:
 	if _beacon:
 		_beacon.energy = dark * 1.6 * (0.85 + 0.15 * sin(t * 2.0))
 	# Most townsfolk go indoors after dark; a couple stay out.
+	var storm := Weather.state_at(GameClock.total_hours) == "storm" and GameState.world.biome_id(GameState.world.biome_at(town.tile.x, town.tile.y)) != "desert"
 	for i in _villagers.size():
+		_villagers[i].sheltering = storm
 		_villagers[i].indoors = dark > 0.6 and i >= 1 + _villagers.size() / 4

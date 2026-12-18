@@ -52,6 +52,8 @@
     { "id": "amber",    "name": "Amber",    "base_price": 50, "weight": 0.25, "color": "#e09a30", "target_stock": 4, "island": true, "desc": "Lumps of honey-coloured amber washed up on island beaches. Jewellers in the cities and bazaars buy every piece." },
     { "id": "tea",      "name": "Tea",      "base_price": 38, "weight": 0.5, "color": "#6a7a3a", "target_stock": 2, "foreign": true, "desc": "Bricks of pressed tea from somewhere beyond the ocean. Only a foreign merchant fleet brings it; cities and monasteries pay well." },
     { "id": "porcelain", "name": "Porcelain", "base_price": 70, "weight": 2, "color": "#e8eef4", "target_stock": 2, "foreign": true, "desc": "Fine white bowls and jars packed in straw, from beyond the ocean. Fragile, heavy and adored by city households." },
-    { "id": "indigo",   "name": "Indigo",   "base_price": 45, "weight": 0.5, "color": "#2a3a8a", "target_stock": 2, "foreign": true, "desc": "Blue dye cakes from far over the sea. Foreign fleets sell it; weavers will pay almost anything." }
+    { "id": "indigo",   "name": "Indigo",   "base_price": 45, "weight": 0.5, "color": "#2a3a8a", "target_stock": 2, "foreign": true, "desc": "Blue dye cakes from far over the sea. Foreign fleets sell it; weavers will pay almost anything." },
+    { "id": "scythe", "name": "Scythe", "base_price": 24, "weight": 2, "target_stock": 6, "color": "#add4cc",
+      "desc": "Press R to permanently clear a 3x3 patch of undergrowth and collect loose items. Trees and rocks need other tools." }
   ]
 }

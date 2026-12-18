@@ -18,6 +18,9 @@ var sprite_id := ""
 var _walk: Array = []
 var _junctions: Dictionary
 var _stop := 0
+var workplace := 0
+var evening := 0
+var sheltering := false
 var _lane := false
 var _route: Array[Vector2] = []
 var _wait := 0.0
@@ -90,7 +93,13 @@ func _plan() -> void:
 			_stop += step
 			_route.append(_walk[_stop])
 		return
-	var next := _rng.randi() % _walk.size()
+	var next := routine(GameClock.hour_f(), index, workplace, evening, sheltering)
+	# Alternate between the scheduled destination and its nearby streets.
+	if next == _stop and not sheltering:
+		next = _rng.randi() % _walk.size()
+	elif next == _stop:
+		_wait = 2.0
+		return
 	var goal: Vector2 = _walk[next] + Vector2(_rng.randf_range(-12, 12), _rng.randf_range(-6, 6))
 	# Reach the main street before crossing the square, then turn at the
 	# destination junction. Walking straight to the square cuts across houses.
@@ -105,6 +114,15 @@ func _plan() -> void:
 			_route.append(entrance)
 	_stop = next
 	_route.append(goal)
+
+
+static func routine(hour: float, resident: int, work: int, inn: int, storm: bool) -> int:
+	var stagger := (resident % 4) * 0.2
+	if storm or hour >= 17.0 + stagger or hour < 6.0:
+		return inn
+	if hour < 9.0 + stagger or (hour >= 12.0 + stagger and hour < 13.5 + stagger):
+		return 0
+	return work
 
 
 static func _same_street(a: Vector2, b: Vector2) -> bool:

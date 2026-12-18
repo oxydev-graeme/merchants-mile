@@ -19,6 +19,7 @@ const BINDINGS := {
 	"inventory": [KEY_I],
 	"build": [KEY_B],
 	"dismantle": [KEY_X],
+	"scythe": [KEY_R],
 	"save": [KEY_F5],
 	"load": [KEY_F9],
 	"mute": [KEY_F8],

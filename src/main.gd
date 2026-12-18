@@ -66,6 +66,10 @@ func _ready() -> void:
 			Events.message.emit.call_deferred("Welcome back. Your game was loaded (start fresh with --new).")
 	var w := GameState.world
 
+	if _args.has("shot") and _args.get("yard", "") in ["depot", "smokehouse"] and Legacies.begin() == "":
+		GameState.legacy.yard = _args.yard
+		GameState.legacy.step = 4
+		_args.town = w.towns.find(w.town_by_id[GameState.legacy.port])
 	world_node = ChunkManager.new()
 	add_child(world_node)
 	world_node.setup(w)
@@ -110,6 +114,9 @@ func _ready() -> void:
 	pack = PackFollower.new()
 	pack.target = player
 	entities.add_child(pack)
+	var companion := preload("res://src/entities/companion.gd").new()
+	companion.target = player
+	entities.add_child(companion)
 	cam = Camera2D.new()
 	var z := Content.cfg_f("camera.zoom", 3.0)
 	if float(Settings.get_value("zoom")) > 0.0:
@@ -130,6 +137,10 @@ func _ready() -> void:
 	traders.entities = entities
 	traders.player = player
 	add_child(traders)
+	var traffic := preload("res://src/entities/traffic.gd").new()
+	traffic.entities = entities
+	traffic.player = player
+	add_child(traffic)
 
 	# Over the entities: chips and smoke, leaves, butterflies, birds in flight, cloud shadows, and
 	# fireflies (unshaded, so they glow through the night tint).
@@ -172,6 +183,10 @@ func _ready() -> void:
 	var weather := WeatherLayer.new()
 	weather.player = player
 	add_child(weather)
+	var fire := preload("res://src/world/brush_fire.gd").new()
+	fire.name = "BrushFire"
+	add_child(fire)
+	weather.lightning.connect(fire.lightning)
 	var vignette := Vignette.new()
 	vignette.player = player
 	add_child(vignette)
@@ -401,6 +416,18 @@ static func _a(noun: String) -> String:
 	return ("an " if "aeiou".contains(noun.left(1)) else "a ") + noun
 
 
+func _enter_expedition(site: Dictionary) -> void:
+	var view := preload("res://src/ui/expedition_window.gd").new()
+	view.trip.setup(site)
+	view.leave.connect(func(destination: Dictionary):
+		view.queue_free()
+		get_tree().paused = false
+		if not destination.is_empty():
+			teleport(GameState.world.tile_center(destination.tile + Vector2i.DOWN))
+			Events.message.emit("The tunnel opens beneath another tower. Passage added to the Atlas."))
+	ui.add_child(view)
+
+
 ## Search a ruin, wreck or camp, or rest at a shrine. False if there's no site in reach.
 func _interact_site() -> bool:
 	if GameState.current_town_id != "":
@@ -408,6 +435,9 @@ func _interact_site() -> bool:
 	var site := Sites.near(player.global_position)
 	if site.is_empty():
 		return false
+	if Sites.is_spent(site) and preload("res://src/world/expedition.gd").eligible(site):
+		_enter_expedition(site)
+		return true
 	var r := Sites.use(site)
 	Events.message.emit(str(r.msg))
 	if r.get("rest", false):
@@ -648,6 +678,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		pass
 	elif event.is_action_pressed("interact") and not build_mode.is_active() and _interact_site():
 		pass
+	elif event.is_action_pressed("scythe") and not get_tree().paused:
+		Events.message.emit(GameState.scythe(build_mode.player_tile()))
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("build"):
 		build_window.open()
 	elif event.is_action_pressed("map"):
@@ -779,6 +812,8 @@ func _run_debug_args() -> void:
 			print("cmd %s: %s" % [c, console.run(c)])
 	if _args.has("zoom"):
 		cam.zoom = Vector2.ONE * float(_args.zoom)
+	if _args.has("shot") and _args.has("day"):
+		GameClock.set_time((maxi(1, int(_args.day)) - 1) * 24.0 + GameClock.hour_f())
 	if _args.has("hour"):
 		GameClock.set_time((GameClock.day() - 1) * 24.0 + float(_args.hour))
 	if _args.has("gold"):
@@ -832,17 +867,84 @@ func _run_debug_args() -> void:
 				n -= 1
 	if not _args.has("shot"):
 		return
+	if _args.has("dog"):
+		GameState.player.dog = "Pip"
+		GameState.player.dog_home = false
+	if _args.has("freight") and Legacies.begin() == "":
+		var story := GameState.legacy
+		story.exchange_day = GameClock.day()
+		story.voyage_day = GameClock.day()
+		var at_sea := str(_args.freight) == "sea"
+		if at_sea:
+			player.hide()
+			ui.hide()
+		var road := SeaLanes.route(story.gate, story.isle) if at_sea else TradingHouse.path(story.port, story.farm)
+		if not road.is_empty():
+			var distance := preload("res://src/entities/traffic.gd").progress(GameClock.hour_f()) * float(road.length)
+			var tile: Vector2 = SeaLanes.along(road.points, distance) if at_sea else Pedlars._along(road.points, distance)[0]
+			player.global_position = w.tile_center(Vector2i.ZERO) + tile * w.tile_size + Vector2(0, 36)
+			cam.reset_smoothing()
+			world_node.update_center(player.global_position, true)
+	if _args.has("strike"):
+		var center := w.tile_of(player.global_position)
+		for dx in range(3, 10):
+			if get_node("BrushFire").strike(center + Vector2i(dx, 0)):
+				break
 	if _args.has("walk"):
 		Input.action_press("move_" + str(_args.walk))
 	for i in int(_args.get("frames", "30")):
 		await get_tree().process_frame
 	match str(_args.get("open", "")):
+		"cave", "islet", "atlas":
+			for s in w.sites:
+				if (s.type == "ruin" and _args.open != "islet") or (str(s.id).begins_with("isle_wreck_") and _args.open == "islet"):
+					Sites.state(s.id).seen = true
+					Sites.state(s.id).looted = true
+					if _args.open == "atlas":
+						map_window.open(player.global_position)
+						map_window.show_atlas()
+					else:
+						_enter_expedition(s)
+					break
+		"home":
+			var tid := GameState.current_town_id
+			GameState.Almanac.buy_room(tid)
+			if _args.has("estate") and GameState.player.rooms.has(tid):
+				GameState.player.gold = 1800
+				for purchase in ["upgrade", "upgrade", "orchard", "dog"]:
+					GameState.Home.purchase(tid, purchase)
+				GameState.player.dog_home = true
+				for entry in [[3, 4, "fern"], [10, 5, "table"], [10, 6, "stool"], [4, 2, "bookcase"], [9, 2, "bookcase"], [12, 7, "lamp"]]:
+					GameState.Home.arrange(tid, Vector2i(entry[0], entry[1]), entry[2], Vector2i(7, 8))
+				for site in w.sites:
+					if site.type == "ruin":
+						GameState.Almanac.discover(site)
+						GameState.player.rooms[tid].display = site.id
+						break
+			trade.open(tid, "Inn")
+			trade.enter_home()
+			if _args.has("page") and trade._home:
+				trade._home.select_page(str(_args.page).capitalize())
 		"trade", "notices", "inn", "stable", "tavern", "workshop", "traders", "smithy":
 			var tid := GameState.current_town_id
 			if tid == "":
 				tid = w.nearest_town(player.global_position).town.id
+			if _args.has("garden") and _args.open == "inn":
+				GameState.Almanac.buy_room(tid)
+				GameState.add_cargo("grain", 1)
+				GameState.Almanac.plant(tid, "grain")
+				for i in range(1, 5):
+					GameState.Almanac.grow(GameClock.day() + i)
 			trade.open(tid)
 			trade._tabs.current_tab = {"trade": 0, "notices": 1, "stable": 2, "inn": 3, "tavern": 4, "workshop": 5, "traders": 6, "smithy": 7}[str(_args.open)]
+			if _args.open == "traders" and _args.get("page") == "company":
+				GameState.Company.found("Oak & Anchor")
+				if _args.has("preview"):
+					trade._company_page("", str(_args.preview))
+				else:
+					GameState.Company.manage(tid, "Brewery")
+					GameState.Company.manage(tid, "Hire")
+					trade._company_page()
 		"harbour", "shipyard", "warehouse", "customs":
 			var ptid := GameState.current_town_id
 			if ptid == "":
@@ -861,16 +963,37 @@ func _run_debug_args() -> void:
 			if _args.has("mapzoom"):
 				map_window._canvas.zoom_at.call_deferred(float(_args.mapzoom), Vector2.ZERO)
 				map_window._canvas.centre_on.call_deferred(player.global_position / GameState.world.tile_size)
-		"journal", "ledger", "accounts":
+		"promises", "friend":
+			for v in get_tree().get_nodes_in_group("villagers"):
+				if v.town_id == GameState.current_town_id:
+					Errands._record(v.town_id, v.index, "You delivered my letter.")
+					if _args.open == "friend":
+						talk_window.open(v)
+						talk_window._promise()
+					else:
+						GameState.Community.Promises.act(v.town_id, v.index, "accept")
+						journal.open(player.global_position)
+						journal._show_public()
+					break
+		"journal", "ledger", "accounts", "records":
 			journal.open(player.global_position)
 			if str(_args.open) == "ledger":
 				journal._show_ledger()
 			elif str(_args.open) == "accounts":
 				journal._show_accounts()
+			elif str(_args.open) == "records":
+				journal._switch_page(true)
 		"build":
 			build_window.open()
-		"pack":
+		"pack", "calendar", "relics":
+			if _args.open == "relics":
+				for site in GameState.world.sites:
+					if GameState.player.relics.size() >= 5:
+						break
+					GameState.Almanac.discover(site)
 			inventory.open()
+			if _args.open != "pack":
+				inventory.show_page(str(_args.open).capitalize())
 		"menu", "settings", "controls", "load", "save_slots":
 			pause_menu.open()
 			if str(_args.open) == "settings":

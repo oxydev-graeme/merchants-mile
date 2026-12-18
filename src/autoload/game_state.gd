@@ -7,6 +7,9 @@ var world: WorldModel
 var markets: Dictionary = {}       ## town_id -> Market
 var quests: QuestSystem
 var market_events: MarketEvents   ## shortages, gluts, festivals; see src/economy/market_events.gd
+const Company := preload("res://src/economy/company.gd")
+const Home := preload("res://src/world/home.gd")
+const Almanac := preload("res://src/world/almanac.gd")
 var player: Dictionary = {}        ## gold, cargo {good: qty}, health, last_town, transport, pos (only in saves)
 var known_prices: Dictionary = {}  ## town_id -> {"t" (GameClock hour seen), "day", "hour", "buy": {g: int}, "sell": {g: int}, "stock": {g: int}}
 var visited: Dictionary = {}       ## town_id -> true
@@ -80,6 +83,7 @@ func new_game(seed_value: int = -1) -> void:
 	player = {
 		"gold": Content.cfg_i("player.start_gold", 200),
 		"cargo": {},
+		"relics": {}, "worn_relics": {}, "rooms": {}, "company": {}, "dog": "",
 		"health": Content.cfg_f("player.health_max", 100.0),
 		"last_town": start.id,
 		"transport": "",
@@ -122,8 +126,10 @@ func _build_markets() -> void:
 func _on_hour(_day: int, _hour: int) -> void:
 	if world == null:
 		return
+	var season := Almanac.season(_day)
+	var festival := Almanac.fair(_day)
 	for m in markets.values():
-		m.tick_hours(1.0)
+		m.tick_hours(1.0, season, festival)
 	quests.on_hour()
 	Standing.check_debts()
 	Workshops.tick()
@@ -137,6 +143,10 @@ func _on_day(day: int) -> void:
 	if world == null:
 		return
 	var near := world.town_position(str(player.get("last_town", world.towns[0].id)))
+	if Almanac.date(day) == 1:
+		Events.message.emit("%s begins. Check the Pack calendar for trade changes." % Almanac.season(day).name)
+	if Almanac.fair(day):
+		Events.message.emit("%s today. Check the Pack calendar for festival goods." % Almanac.season(day).fair)
 	market_events.on_day(day, near)
 	Prosperity.on_day()
 	TradingHouse.on_day()
@@ -144,6 +154,9 @@ func _on_day(day: int) -> void:
 	Ports.on_day()
 	Legacies.dawn(day)
 	Community.dawn(day)
+	Almanac.grow(day)
+	Home.dawn(day)
+	Company.dawn(day)
 
 
 ## Hear the news in a town (on entering it, or when something starts while you're there).
@@ -202,7 +215,7 @@ func health() -> float:
 
 
 func health_max() -> float:
-	return Content.cfg_f("player.health_max", 100.0)
+	return Content.cfg_f("player.health_max", 100.0) + Almanac.bonus("health")
 
 
 func heal(amount: float) -> void:
@@ -244,7 +257,7 @@ func base_capacity() -> float:
 
 
 func capacity() -> float:
-	return base_capacity() + float(transport().get("capacity", 0.0))
+	return base_capacity() + Almanac.bonus("capacity") + float(transport().get("capacity", 0.0))
 
 
 func cargo_weight() -> float:
@@ -315,6 +328,41 @@ func can_pick_up(id: int) -> bool:
 	return free_capacity() + 0.0001 >= wt
 
 
+## Cut before building. Keep existing regrowth timers for felled timber and quarried stone.
+func scythe(center: Vector2i) -> String:
+	if cargo_qty("scythe") < 1:
+		return "Buy a scythe at a market and carry it in your pack."
+	var chunks := {}
+	var count := 0
+	for y in range(center.y - 1, center.y + 2):
+		for x in range(center.x - 1, center.x + 2):
+			var t := Vector2i(x, y)
+			if not world.in_bounds(x, y) or world.is_override(t) or structures.has(t) or world.cleared.has(t):
+				continue
+			if not world.prop_covering(t).is_empty() or not world.tile_walkable(world.ground_at(x, y)):
+				continue
+			var tile := Content.entry_at("tiles", world.tile_at(x, y))
+			if tile.get("layer", "") == "object" and tile.id not in WorldModel.CUTTABLE:
+				continue
+			world.regrowing.erase(t)
+			world.cleared[t] = true
+			chunks[world.chunk_of_tile(t)] = t
+			count += 1
+	for tile in chunks.values():
+		Events.world_changed.emit(tile)
+	var collected := 0
+	var left := 0
+	for id in ground.keys():
+		var it: Dictionary = ground[id]
+		var offset := world.tile_of(Vector2(it.x, it.y)) - center
+		if maxi(absi(offset.x), absi(offset.y)) <= 1:
+			collected += pick_up(id)
+			if ground.has(id):
+				left += int(ground[id].qty)
+	Sfx.play("swing")
+	return "Cleared %d tiles. Gathered %d items." % [count, collected] + (" Pack full: %d left." % left if left else "")
+
+
 func _expire_ground() -> void:
 	var limit := GameClock.total_hours - Content.cfg_f("pickup.expire_hours", 48.0)
 	for id in ground.keys():
@@ -383,6 +431,10 @@ func transport() -> Dictionary:
 
 ## Walking speed multiplier from the transport; carts crawl off the road.
 func speed_mult(on_paved: bool) -> float:
+	return _transport_speed(on_paved) * (1.0 + Almanac.bonus("pace") * 0.01)
+
+
+func _transport_speed(on_paved: bool) -> float:
 	var t := transport()
 	if t.is_empty():
 		return 1.0
@@ -942,6 +994,7 @@ func to_save() -> Dictionary:
 		"accounts": accounts.duplicate(),
 		"structures": structures.values().map(func(x): return x.duplicate(true)),
 		"market_events": market_events.to_save(),
+		"cleared": world.cleared.keys().map(func(t): return [t.x, t.y]),
 		"mined": world.removed.keys().map(func(t): return [t.x, t.y, float(world.removed[t]) if float(world.removed[t]) != INF else -1.0]),
 		"regrowing": world.regrowing.keys().map(func(t): return [t.x, t.y, world.regrowing[t]]),
 		"ground": ground.values().map(func(x): return x.duplicate()),
@@ -967,6 +1020,8 @@ func from_save(d: Dictionary) -> void:
 	for tid in growth.keys():
 		if not world.town_by_id.has(tid):
 			growth.erase(tid)
+	for cell in d.get("cleared", []):
+		world.cleared[Vector2i(int(cell[0]), int(cell[1]))] = true
 	for m in d.get("mined", []):  # [x, y, hour it grows back (-1: never)]
 		var back := float(m[2]) if m.size() > 2 else 0.0
 		world.removed[Vector2i(int(m[0]), int(m[1]))] = INF if back < 0.0 else back
@@ -989,6 +1044,7 @@ func from_save(d: Dictionary) -> void:
 		if markets.has(tid):
 			markets[tid].from_save(mk[tid])
 	player = d.get("player", {})
+	player.merge({"relics": {}, "worn_relics": {}, "rooms": {}, "company": {}, "dog": ""})
 	Settlement.restore()
 	var cg := {}
 	for g in player.get("cargo", {}):  # JSON numbers come back as floats

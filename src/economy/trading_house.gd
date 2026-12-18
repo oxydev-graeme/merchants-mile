@@ -171,7 +171,7 @@ static func route_problem(route: Array) -> String:
 			return "No road joins %s and %s." % [GameState.town_name(str(s.town)), GameState.town_name(str(nxt.town))]
 		if str(s.get("buy", "")) != "":
 			any_buy = true
-			if int(s.get("max", 0)) <= 0:
+			if str(s.buy) != CAPTAIN and int(s.get("max", 0)) <= 0:
 				return "Give a top price for the %s at %s." % [str(Content.get_entry("goods", str(s.buy)).get("name", "")).to_lower(), GameState.town_name(str(s.town))]
 	if not any_buy:
 		return "Tell them to buy something somewhere."
@@ -355,7 +355,7 @@ static func _risk(tr: Dictionary) -> void:
 	var night := night_hours(float(tr.depart), float(tr.arrive))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([GameState.world.world_seed, "trader", int(tr.id), int(tr.trips)])
-	var risk := loss_chance(night, bool(tr.guard))
+	var risk := loss_chance(night, bool(tr.guard)) * GameState.Community.Stories.road_risk(tr.from, tr.to)
 	if GameState.community.get("station", {}).get("town", "") in [tr.from, tr.to]:
 		risk *= float(Content.single("legacies").community.safe_road_multiplier)
 	if rng.randf() >= risk:
@@ -371,7 +371,26 @@ static func _risk(tr: Dictionary) -> void:
 
 
 ## At a stop: sell what this stop doesn't buy, buy its good, note prices, send profit home.
+static func _manifest(cargo: Dictionary) -> String:
+	var items := PackedStringArray()
+	for g in cargo:
+		if int(cargo[g]) > 0:
+			items.append("%d %s" % [int(cargo[g]), str(Content.get_entry("goods", g).get("name", g)).to_lower()])
+	return ", ".join(items) if not items.is_empty() else "empty"
+
+
 static func _trade_at(tr: Dictionary, town: String) -> void:
+	if tr.get("independent", false):
+		_exchange(tr, town)
+		return
+	var before := _manifest(tr.cargo)
+	var purse := int(tr.capital)
+	_exchange(tr, town)
+	var log_lines: Array = tr.log
+	log_lines[-1] = "%s  Cargo: %s to %s. Purse: %d to %d." % [log_lines[-1], before, _manifest(tr.cargo), purse, int(tr.capital)]
+
+
+static func _exchange(tr: Dictionary, town: String) -> void:
 	var stop: Dictionary = tr.route[int(tr.stop)]
 	var buy := str(stop.get("buy", ""))
 	if buy == CAPTAIN:
@@ -435,6 +454,8 @@ static func _captain_trade(tr: Dictionary, town: String) -> void:
 			tr.cargo[g] = int(tr.cargo.get(g, 0)) + 1
 			tr.paid[g] = int(tr.paid.get(g, 0)) + p
 			n += 1
+	if tr.get("independent", false):
+		return
 	GameState.record_prices(town)
 	var home := int(tr.capital) - int(tr.stake)
 	if home > 0:

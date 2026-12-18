@@ -79,7 +79,11 @@ func _matches(entry: Dictionary) -> bool:
 
 
 func _refresh() -> void:
-	_rows = GameState.accounts.filter(_matches)
+	# The journal pauses play. Its unfiltered page can read the ledger directly.
+	if _days == 0 and _kind == 0 and _place == "" and _good == "":
+		_rows = GameState.accounts
+	else:
+		_rows = GameState.accounts.filter(_matches)
 	var incoming := 0
 	var outgoing := 0
 	var margin := 0

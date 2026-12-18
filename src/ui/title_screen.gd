@@ -141,6 +141,7 @@ var _tagline: Label
 var _menu_spacer: Control
 var _new_button: Button
 var _modal_root: Control
+var _world_seed := 0
 var _first_button: Button
 var _version: Label
 var _shot_viewport: SubViewport
@@ -170,6 +171,10 @@ func _ready() -> void:
 	_layout()
 	_first_button.grab_focus.call_deferred()
 	if not shot_path.is_empty():
+		if args.has("--open=chronicles"):
+			_open_chronicles.call_deferred()
+		elif args.has("--open=seed"):
+			_new_world.call_deferred()
 		_capture_after_delay(shot_path)
 
 
@@ -357,9 +362,11 @@ func _build_menu() -> void:
 		_first_button = _new_button
 	else:
 		_add_button(content, "Load game", _open_slots.bind("load"))
+	if not Legacies.chronicles().is_empty():
+		_add_button(content, "Chronicles", _open_chronicles)
 	_add_button(content, "Settings", _open_settings)
 	_add_button(content, "Quit", _quit)
-	_version = UiKit.label("v0.15", UiKit.BODY, UiKit.MUTED)
+	_version = UiKit.label("v" + str(ProjectSettings.get_setting("application/config/version")), UiKit.BODY, UiKit.MUTED)
 	_version.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_version)
 
@@ -576,6 +583,32 @@ func _play_slot(n: int) -> void:
 ## A new world goes into the first empty slot; with every slot full, pick one to replace.
 func _new_world() -> void:
 	_coin()
+	var parts := UiKit.modal(Vector2(430, 0))
+	_modal_root = parts[0]
+	add_child(_modal_root)
+	var body: VBoxContainer = parts[1]
+	body.add_child(UiKit.label("New world", UiKit.TITLE, UiKit.GOLD))
+	var field := LineEdit.new()
+	field.placeholder_text = "World seed (blank for random)"
+	field.max_length = 9
+	body.add_child(field)
+	var hint := UiKit.label("Use a number from 1 to 999999999.", 14, UiKit.MUTED)
+	body.add_child(hint)
+	var start := UiKit.button("Start journey", _choose_seed.bind(field, hint))
+	field.text_submitted.connect(func(_value): _choose_seed(field, hint))
+	body.add_child(start)
+	body.add_child(UiKit.button("Back", _close_settings))
+	field.grab_focus.call_deferred()
+
+
+func _choose_seed(field: LineEdit, hint: Label) -> void:
+	var value := field.text.strip_edges()
+	if value != "" and (not value.is_valid_int() or int(value) <= 0):
+		hint.modulate = Color.SALMON
+		field.grab_focus()
+		return
+	_world_seed = 0 if value == "" else int(value)
+	_close_settings()
 	var n: int = SaveSystem.free_slot()
 	if n == 0:
 		_open_slots("new")
@@ -586,7 +619,7 @@ func _new_world() -> void:
 func _start_new(n: int) -> void:
 	SaveSystem.use_slot(n)
 	SaveSystem.delete_slot(n)
-	GameState.new_game(-1)
+	GameState.new_game(_world_seed)
 	get_tree().change_scene_to_file(SCENE_MAIN)
 
 
@@ -601,6 +634,36 @@ func _open_slots(mode: String) -> void:
 	panel.back.connect(_close_settings)
 	panel.picked.connect(_play_slot if mode == "load" else _start_new)
 	body.add_child(panel)
+
+
+func _open_chronicles() -> void:
+	var parts := UiKit.modal(Vector2(540, 0))
+	_modal_root = parts[0]
+	add_child(_modal_root)
+	var body: VBoxContainer = parts[1]
+	body.add_child(UiKit.label("Founders of the Free Coast", UiKit.TITLE, UiKit.GOLD))
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.y = 260
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(scroll)
+	var pages := VBoxContainer.new()
+	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(pages)
+	for entry in Legacies.chronicles():
+		var row := HBoxContainer.new()
+		pages.add_child(row)
+		for good in ["salt", "grain", "smoked_fish" if entry.yard == "smokehouse" else "grain", entry.export]:
+			var icon := TextureRect.new()
+			icon.texture = Visuals.item(good)
+			if icon.texture == null:
+				icon.texture = Visuals.icon(good)
+			row.add_child(icon)
+		row.add_child(UiKit.label("  Day %d to %d   /   World %d" % [entry.day, entry.finished, entry.seed], 14, UiKit.GOLD))
+		var story := UiKit.label("%s of %s and %s of %s opened the %s. From %s to %s, the crossing now runs under the %s agreement. You retired with %d friends and %d independent traders." % [entry.seller, entry.port, entry.carter, entry.farm, entry.yard, entry.gate, entry.isle, entry.partner, entry.friends, entry.routes], 14)
+		story.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		pages.add_child(story)
+		pages.add_child(HSeparator.new())
+	body.add_child(UiKit.button("Back", _close_settings))
 
 
 func _open_settings() -> void:

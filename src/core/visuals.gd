@@ -106,8 +106,39 @@ static func icon(good_id: String) -> Texture2D:
 	var tex := _texture_from(ART_DIR + "icons/" + good_id + ".png")
 	if tex:
 		return tex
+	if good_id == "scythe":
+		return _scythe_icon()
 	var good := Content.get_entry("goods", good_id)
 	return placeholder("icon_" + good_id, Color.html(str(good.get("color", "#ff00ff"))), [12, 12])
+
+
+static func _scythe_icon() -> Texture2D:
+	if _cache.has("scythe_icon"):
+		return _cache["scythe_icon"]
+	var rows := [
+		"      #######   ",
+		"    ##sssssww#  ",
+		"   #sswwww##o#  ",
+		"  #sww#### #b#  ",
+		" #sw##    #ob#  ",
+		" #w#      #b#   ",
+		"#w#      #ob#   ",
+		"##     ###b#    ",
+		"       #oo#     ",
+		"       #b#      ",
+		"      #ob#      ",
+		"      #b#       ",
+		"     #ob#       ",
+		"     #b#        ",
+		"    #ob#        ",
+		"     ##         "]
+	var colors := {"#": Color("302332"), "s": Color("7890a2"), "w": Color("e5fbf7"), "o": Color("efb657"), "b": Color("a45a33")}
+	var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	for y in 16:
+		for x in 16:
+			img.set_pixel(x, y, colors.get(rows[y][x], Color.TRANSPARENT))
+	_cache["scythe_icon"] = ImageTexture.create_from_image(img)
+	return _cache["scythe_icon"]
 
 
 ## 32x32 inventory sprite for a good, or null (callers then show the 16x16 icon at 2x).

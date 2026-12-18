@@ -162,5 +162,5 @@ func take_down() -> void:
 func prompt() -> String:
 	var def := Content.get_entry("structures", structure_id)
 	var head := "Placing %s (%s)" % [str(def.name).to_lower(), GameState.cost_text(def.get("cost", {}))]
-	var keys := "Space/click build · X take down · B/Esc done"
+	var keys := "Space/click build · R scythe · X take down · B/Esc done"
 	return "%s · %s\n%s" % [head, keys, blocker] if blocker != "" else "%s · %s" % [head, keys]

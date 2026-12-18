@@ -15,6 +15,7 @@ var player: Player
 var context_prompt := ""  ## set by main each frame: build-mode help or a nearby structure's action
 var priority_prompt := ""  ## set by main each frame: shown even in town (a pedlar to trade with)
 var _time: Label
+var _season: Label
 var _where: Label
 var _hp: ProgressBar
 var _st: ProgressBar
@@ -42,6 +43,8 @@ func _ready() -> void:
 	p.add_child(v)
 	_time = UiKit.label("", 18)
 	v.add_child(_time)
+	_season = UiKit.label("", 13, UiKit.GOLD)
+	v.add_child(_season)
 	_where = UiKit.label("", 13, UiKit.MUTED)
 	v.add_child(_where)
 	_hp = _row(v, "Health", Color("#d65050"))
@@ -128,7 +131,12 @@ func _process(_delta: float) -> void:
 	if not GameState.has_game():
 		return
 	_time.text = "%s  ·  %s" % [GameClock.time_string(), GameClock.phase().capitalize()]
+	var day := GameClock.day()
+	var season := GameState.Almanac.season(day)
+	_season.text = "%s %d   /   %s" % [season.name, GameState.Almanac.date(day), season.fair if GameState.Almanac.fair(day) else "I  Calendar"]
 	var sky := Weather.label(str(Weather.now().id))
+	if season.name == "Winter" and sky == "Rain":
+		sky = "Snow"
 	if sky != "":
 		_time.text += "  ·  " + sky
 	var tid := GameState.current_town_id
@@ -219,6 +227,11 @@ func _update_service_tags() -> void:
 				add_child(l)
 				move_child(l, 0)
 				_svc_tags[key] = l
+			if s.id == "market_stall":
+				var story := GameState.legacy
+				l.text = "Market"
+				if tid == story.get("port", "") and int(story.step) >= 3:
+					l.text += " / " + str(story.get("yard", "Salt Road")).capitalize()
 			l.reset_size()
 			l.position = (xf * top - Vector2(l.size.x / 2.0, l.size.y)).round()
 	# Townsfolk you have errand business with: a gold "!" tag over them anywhere in their town,

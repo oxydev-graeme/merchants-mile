@@ -29,6 +29,8 @@ var _empty: Label
 var _cells: Dictionary = {}
 var _notices: VBoxContainer
 var _inn: VBoxContainer
+var _home: Control
+var _shop: Control
 var _stable: VBoxContainer
 var _tavern: VBoxContainer
 var _workshop: VBoxContainer
@@ -56,6 +58,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	visible = false
 	var m := UiKit.modal(Vector2(980, 560))
+	_shop = m[0]
 	add_child(m[0])
 	var v: VBoxContainer = m[1]
 	_title = UiKit.label("", 24)
@@ -238,6 +241,8 @@ func close() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if _home != null:
+		return
 	if not visible or _tabs.current_tab != 0 or not event is InputEventKey or not event.pressed:
 		return
 	if event.ctrl_pressed and event.keycode == KEY_F:
@@ -252,6 +257,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _home != null:
+		return
 	if visible and (event.is_action_pressed("ui_cancel") or (event.is_action_pressed("interact") and not _search.has_focus())):
 		close()
 		get_viewport().set_input_as_handled()
@@ -692,6 +699,16 @@ func _build_tavern() -> void:
 		r.custom_minimum_size = Vector2(820, 0)
 		_tavern.add_child(r)
 	# Maps of the region (Fog).
+	_tavern.add_child(UiKit.label("Treasure charts", 16, UiKit.GOLD))
+	if GameState.Almanac.chart().is_empty():
+		var chart := UiKit.button("Ask for a free chart to a ruined tower", func():
+			var result := GameState.Almanac.take_chart(town_id)
+			Events.message.emit(result)
+			_build_tavern())
+		chart.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		_tavern.add_child(chart)
+	else:
+		_tavern.add_child(UiKit.label("Search the tower at the golden X on M for a rare or better relic.", 14))
 	_tavern.add_child(UiKit.label("Maps", 16, UiKit.GOLD))
 	if Fog.has_map(town_id):
 		_tavern.add_child(UiKit.label("You have the map of the country round %s." % GameState.town_name(town_id), 14, UiKit.MUTED))
@@ -813,9 +830,92 @@ func _default_max(tid: String, g: String) -> int:
 	return maxi(1, roundi((float(seen) if seen > 0 else base) * 1.15))
 
 
+const Company := preload("res://src/economy/company.gd")
+
+
+func _company_action(action: String) -> void:
+	_company_page(Company.manage(town_id, action))
+
+
+func _company_page(message: String = "", preview: String = "") -> void:
+	UiKit.clear(_hire)
+	var c := Company.ledger()
+	var cfg := Company.rules()
+	var header := HBoxContainer.new()
+	_hire.add_child(header)
+	header.add_child(UiKit.button("Back to traders", _build_hire))
+	header.add_child(UiKit.label(str(c.get("name", "Start a company")), 18, UiKit.GOLD))
+	if message != "":
+		_hire.add_child(UiKit.label(message, 14, UiKit.GOLD))
+	if c.is_empty():
+		_hire.add_child(UiKit.label("Name your company, then open one workshop per town. Founding is free.", 14))
+		var field := LineEdit.new()
+		field.max_length = 24
+		field.placeholder_text = "Company name"
+		_hire.add_child(field)
+		var submit := func(): _company_page(Company.found(field.text))
+		field.text_submitted.connect(func(_value): submit.call())
+		_hire.add_child(UiKit.button("Found company", submit))
+		return
+	_hire.add_child(UiKit.label("Founded day %d    /    Net including setup %dg" % [c.since, c.net], 15))
+	var m: Market = GameState.markets[town_id]
+	var shop: Dictionary = c.shops.get(town_id, {})
+	_hire.add_child(UiKit.label("%s    /    %s" % [GameState.town_name(town_id), shop.get("type", "Open a workshop")], 17, UiKit.GOLD))
+	if shop.is_empty():
+		_hire.add_child(UiKit.label("Choose carefully. Each town has one permanent site. Hiring costs another %dg." % cfg.hire, 14))
+	for kind in cfg.shops:
+		if not shop.is_empty() and kind != shop.type:
+			continue
+		var r: Dictionary = cfg.shops[kind]
+		var row := HBoxContainer.new()
+		_hire.add_child(row)
+		if shop.is_empty():
+			row.add_child(UiKit.button("%s  %dg" % [kind, r.cost], _company_page.bind("", kind)))
+		var margin := Company.margin(m, r, int(r.wage))
+		row.add_child(UiKit.label("%s %dg  to  %s %dg    /    %dg wages    /    Margin %+dg" % [
+			r.input, m.buy_price(r.input), r.output, m.sell_price(r.output), r.wage, margin], 14, UiKit.GOOD if margin > 0 else UiKit.BAD))
+		if shop.is_empty() and preview == kind:
+			var costs := int(r.cost) + int(cfg.hire)
+			var cash := m.buy_price(r.input) + int(r.wage)
+			_hire.add_child(UiKit.label("Site and hire %dg    /    Keep %dg for the first batch at today's prices." % [costs, cash], 14))
+			var outlook := "No profitable batch at current prices."
+			if m.available(r.input) < 1:
+				outlook = "No local " + str(r.input) + " available today."
+			elif margin > 0:
+				outlook = "At this margin, %d batches would cover setup and hiring." % ceili(float(costs) / margin)
+			_hire.add_child(UiKit.label(outlook, 14, UiKit.GOLD))
+			var confirm := HBoxContainer.new()
+			_hire.add_child(confirm)
+			confirm.add_child(UiKit.button("Cancel", _company_page))
+			var buy := UiKit.button("Buy permanent %s for %dg" % [kind, r.cost], _company_action.bind(kind))
+			buy.disabled = GameState.gold() < int(r.cost)
+			confirm.add_child(buy)
+	if not shop.is_empty():
+		if shop.worker == "":
+			_hire.add_child(UiKit.button("Hire worker  %dg" % cfg.hire, _company_action.bind("Hire")))
+		else:
+			var staff := HBoxContainer.new()
+			_hire.add_child(staff)
+			staff.add_child(UiKit.button("Resume" if shop.paused else "Pause", _company_action.bind("Toggle")))
+			staff.add_child(UiKit.label("%s    /    %d shifts    /    %s" % [shop.worker, shop.shifts,
+				"Expert" if int(shop.shifts) >= int(cfg.expert_after) else "Apprentice"], 15))
+		_hire.add_child(UiKit.label(shop.report, 14, UiKit.GOLD))
+	var help := UiKit.label("Workers buy, make and sell at dawn. Keep enough gold for materials and wages per batch. They skip losses and shortages. After %d profitable shifts they can make two batches. %s takes first pick on even days, even if you pause." % [cfg.expert_after, cfg.rival], 14, UiKit.MUTED)
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hire.add_child(help)
+	if not c.shops.is_empty():
+		_hire.add_child(UiKit.label("Lifetime results", 16, UiKit.GOLD))
+	for tid in c.shops:
+		var s: Dictionary = c.shops[tid]
+		var state := "Vacant" if s.worker == "" else ("Paused" if s.paused else str(s.worker))
+		_hire.add_child(UiKit.label("%s %s   /   %s   /   Net %dg   /   %s earned %dg" % [
+			GameState.town_name(tid), s.type, state, s.net, cfg.rival, s.rival_net], 14))
+
+
 func _build_hire() -> void:
 	UiKit.clear(_hire)
 	_hire.add_child(UiKit.label("Your trading house", 18, UiKit.GOLD))
+	_hire.add_child(UiKit.button("Company  /  " + str(Company.ledger().get("name", "Found a company")), _company_page))
 	var why := TradingHouse.can_hire_in(town_id)
 	var intro := UiKit.label("Hire a trader to work a route for you: they buy at each stop, sell at the next, and send the profit home. %s" % (
 		"Hiring costs %d gold, plus a stake for them to trade with; wages are %d gold a day (%d with a guard, who makes night robbery much less likely)." % [TradingHouse.hire_fee(), TradingHouse.wage(false), TradingHouse.wage(true)]), 14, UiKit.MUTED)
@@ -856,6 +956,11 @@ func _build_hire() -> void:
 		var gb := OptionButton.new()
 		gb.add_item("(only sell)")
 		gb.set_item_metadata(0, "")
+		gb.add_item("Trader's choice")
+		gb.set_item_metadata(1, TradingHouse.CAPTAIN)
+		if s.buy == TradingHouse.CAPTAIN:
+			gb.select(1)
+		gb.tooltip_text = "Trader's choice uses your last prices at the next town. Visit that market first. No suitable margin means an empty trip."
 		for g in goods:
 			gb.add_item(str(g.name))
 			gb.set_item_metadata(gb.item_count - 1, str(g.id))
@@ -863,14 +968,14 @@ func _build_hire() -> void:
 				gb.select(gb.item_count - 1)
 		gb.item_selected.connect(func(k: int):
 			s.buy = str(gb.get_item_metadata(k))
-			s.max = _default_max(str(s.town), str(s.buy))
+			s.max = 0 if s.buy == TradingHouse.CAPTAIN else _default_max(str(s.town), str(s.buy))
 			_build_hire())
 		grid.add_child(gb)
 		var sp := SpinBox.new()
 		sp.min_value = 0
 		sp.max_value = 999
 		sp.value = int(s.max)
-		sp.editable = str(s.buy) != ""
+		sp.editable = str(s.buy) not in ["", TradingHouse.CAPTAIN]
 		sp.value_changed.connect(func(val: float):
 			s.max = int(val)
 			_hire_status())
@@ -1031,7 +1136,8 @@ func _smith_result(why: String, ok_text: String) -> void:
 
 func _build_inn() -> void:
 	UiKit.clear(_inn)
-	var cost := Content.cfg_i("economy.inn_cost", 5)
+	var owned: bool = GameState.player.rooms.has(town_id)
+	var cost := 0 if owned else Content.cfg_i("economy.inn_cost", 5)
 	var wake := Content.cfg_i("time.wake_hour", 7)
 	_inn.add_child(UiKit.label("The inn", 18, UiKit.GOLD))
 	var d := UiKit.label("Sleep safely until %02d:00 and wake fully rested. Markets keep trading while you sleep." % wake, 14, UiKit.MUTED)
@@ -1050,3 +1156,60 @@ func _build_inn() -> void:
 		_build_inn())
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_inn.add_child(b)
+	if owned:
+		_inn.add_child(UiKit.button("Enter your home", enter_home))
+		var room: Dictionary = GameState.player.rooms[town_id]
+		_inn.add_child(UiKit.label("Your room since day %d   /   Private garden" % int(room.since), 16, UiKit.GOLD))
+		var bed := preload("res://src/ui/garden_bed.gd").new()
+		bed.room = room
+		_inn.add_child(bed)
+		if int(room.get("left", 0)) > 0:
+			_inn.add_child(UiKit.button("Harvest %d %s" % [room.left, room.crop], _garden.bind("")))
+		elif room.has("crop"):
+			_inn.add_child(UiKit.label("%s    /    %d of %d growing days" % [str(room.crop).capitalize(), room.growth, Content.single("travel").crops[room.crop].days]))
+		else:
+			var buttons := HBoxContainer.new()
+			_inn.add_child(buttons)
+			for good in Content.single("travel").crops:
+				var crop: Dictionary = Content.single("travel").crops[good]
+				buttons.add_child(UiKit.button("Plant 1 %s   /   %d days" % [good, crop.days], _garden.bind(good)))
+		_inn.add_child(UiKit.label("Winter pauses growth. Grain ripening in autumn and herbs ripening in spring yield two extra units.", 14, UiKit.MUTED))
+	else:
+		var price := int(Content.single("travel").room_cost)
+		_inn.add_child(UiKit.label("Buy a permanent room in this town for free stays on every return.", 14))
+		var buy := UiKit.button("Buy room (%d gold)" % price, func():
+			var why := GameState.Almanac.buy_room(town_id)
+			Events.message.emit(why if why != "" else "The innkeeper hands you your own key.")
+			_refresh()
+			_build_inn())
+		buy.disabled = GameState.gold() < price
+		buy.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		_inn.add_child(buy)
+
+
+func _garden(good: String) -> void:
+	var result := GameState.Almanac.harvest(town_id) if good == "" else GameState.Almanac.plant(town_id, good)
+	Events.message.emit(result)
+	_refresh()
+	_build_inn()
+	_inn.add_child(UiKit.label(result, 14, UiKit.GOLD))
+
+
+func enter_home() -> void:
+	if _home != null or GameState.Home.local(town_id).is_empty():
+		return
+	var interior := preload("res://src/ui/home_window.gd").new()
+	interior.tid = town_id
+	interior.leave.connect(_leave_home)
+	_shop.hide()
+	_home = interior
+	add_child(interior)
+
+
+func _leave_home() -> void:
+	_home.process_mode = Node.PROCESS_MODE_DISABLED
+	_home.queue_free()
+	_home = null
+	_shop.show()
+	_refresh()
+	_build_inn()

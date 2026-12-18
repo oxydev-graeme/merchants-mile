@@ -2,6 +2,24 @@
 
 Open **J** and choose **Community**. You can make these decisions in any order and carry on playing after retirement. Permanent transfers ask for a second click. Closing the journal or changing pages cancels a pending transfer.
 
+## People and Promises
+
+A friend can ask for one unpaid delivery. Choose **Promise** to see what they need. Only **I promise** starts the deadline. You can still deliver a promise while an ordinary errand is active. Choose **Other news** if the carter greets you with news from the Salt Road.
+
+Bring the full amount to that resident by the end of the second day after accepting. For example, a promise made on day 3 is due by the end of day 5. Check **J > Community** for all promises. The Legacies page shows the earliest open one.
+
+- Deliver on time to become a confidant. If this friend later sends emergency gold, they send 10 extra.
+- Miss the deadline and this friend stops offering emergency aid. Choose **Make amends** and bring one extra unit of the same good to restore trust. They remember the delay. The extra 10 gold is only for on-time deliveries.
+- Both outcomes unlock the two stories below for residents without an assigned story. Neither resets a previous rescue.
+
+### The Night Bell
+
+Bring three timber and return two days later. Give the brother three days to mend the bell or pay a smith 21 gold to finish tomorrow. Sell the bell for 85 gold or hang it at the gate to halve the chance of night robbery on road trader legs to or from this town. This stacks with waystation protection.
+
+### The Seed Tin
+
+Bring four grain and return two days later. Pay 16 gold for a water cart or carry buckets for three days. Sell the seed for 70 gold or share it with local families. Shared seed supplies up to two grain each dawn until the market reaches its target stock.
+
 ## Personal stories
 
 Finish an errand or deliver a letter, then speak to a friend with **E** and choose **Personal**. Resolve any active errand first. If the carter wants to discuss the Salt Road, choose **Other news**. Selecting a title assigns that story to this person, even if you leave to fetch the goods. Each story runs once per world and each person can tell one. If your only established weaver is available, save them for The Last Bolt.
@@ -43,5 +61,5 @@ The Legacies page shows the earliest accepted deadline, tracked next action and 
 
 Save v16 adds GameState.community and optional fields on existing contacts. New daily effects are guarded by the last processed day. GameState stores independent traders separately and TradingHouse advances them on the normal hourly clock. Community tuning lives in data/legacies.json. Test with Godot 4.7 using:
 
-    godot --headless --path . res://tests/test_runner.tscn -- test_community test_traders test_errands test_sea test_save_roundtrip
+    godot --headless --path . res://tests/test_runner.tscn -- test_promises test_personal_stories test_community test_traders test_errands test_sea test_save_roundtrip
     godot --headless --path . res://tests/legacy_test.tscn

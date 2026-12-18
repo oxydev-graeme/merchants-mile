@@ -85,12 +85,18 @@ func clear_modifiers() -> void:
 	modifiers = {}
 
 
-func tick_hours(hours: float) -> void:
+func tick_hours(hours: float, season: Dictionary = {}, festival: bool = false) -> void:
+	var supply: Dictionary = season.get("supply", {})
+	var demand: Dictionary = season.get("demand", {})
 	var drift := Content.cfg_f("economy.drift_per_day", 0.25)
 	var d := hours / 24.0
 	for g in stock:
 		var s: float = stock[g]
-		s += (production_now(g) - consumption_now(g)) * d + (target[g] - s) * drift * d
+		var made := production_now(g) * float(supply.get(g, 1.0))
+		var used := consumption_now(g) * float(demand.get(g, 1.0))
+		if festival and g in season.goods:
+			used += 3.0 * depth
+		s += (made - used) * d + (target[g] - s) * drift * d
 		stock[g] = maxf(0.0, s)
 
 

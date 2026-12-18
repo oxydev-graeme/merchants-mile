@@ -141,7 +141,7 @@ static func look_around(pos: Vector2) -> Array:
 	var w := GameState.world
 	var out: Array = []
 	var r := SEE_TILES * w.tile_size
-	for s in w.sites:
+	for s in w.sites_near_chunk(pos):
 		if not is_seen(str(s.id)) and pos.distance_to(w.tile_center(s.tile)) < r:
 			state(str(s.id)).seen = true
 			out.append(s)
@@ -150,7 +150,7 @@ static func look_around(pos: Vector2) -> Array:
 
 ## The site within reach of `pos`, or {}.
 static func near(pos: Vector2) -> Dictionary:
-	for s in GameState.world.sites:
+	for s in GameState.world.sites_near_chunk(pos):
 		if pos.distance_to(base_of(s)) < REACH:
 			return s
 	return {}
@@ -162,6 +162,10 @@ static func prompt(site: Dictionary) -> String:
 			return "%s. You have rested here today." % name_of(site)
 		return "[E] Rest at the %s (heals you)" % name_of(site).to_lower()
 	if is_spent(site):
+		if site.type == "ruin":
+			return "[E] Descend into the cave"
+		if str(site.id).begins_with("isle_wreck_"):
+			return "[E] Row to the outlying islet"
 		return "%s, picked clean." % name_of(site)
 	return "[E] Search the %s" % name_of(site).to_lower()
 
@@ -195,6 +199,7 @@ static func use(site: Dictionary) -> Dictionary:
 		GameState.add_gold(gold, name_of(site))
 		names.append("%d gold" % gold)
 	var out := {"msg": "You search the %s and find %s." % [name_of(site).to_lower(), _list(names) if not names.is_empty() else "nothing worth carrying"]}
+	out.msg += GameState.Almanac.discover(site)
 	if d.has("night_wakes") and GameClock.is_night():
 		out.wake = d.night_wakes
 		out.msg += " Something stirs in the rubble."

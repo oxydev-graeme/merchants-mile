@@ -308,7 +308,22 @@ func _ready() -> void:
 			if main.talk_window.visible:
 				break
 		check(main.talk_window.visible, "clicking a townsperson walks up and talks to them")
+		Errands._record(vil.town_id, vil.index, "You delivered my letter.")
+		main.talk_window._ordinary_talk()
+		var buttons: HBoxContainer = main.talk_window._buttons
+		for button in buttons.get_children():
+			if button.text == "Promise":
+				button.pressed.emit()
+				break
+		check(buttons.get_child(0).text == "I promise", "friend previews promise")
+		buttons.get_child(0).pressed.emit()
+		await _frames(2)
+		var friend := Errands.memory(vil.town_id, vil.index)
+		check(GameState.Community.Promises.status(friend) == "open", "accept promise through dialogue")
 		main.talk_window.close()
+		main.journal._show_public()
+		check(main.journal._list.get_children().any(func(row): return row is Label and row.text.contains("by the end of day")), "Community lists promise deadline")
+		main.journal.close()
 		await _frames(2)
 	player.god_mode = false
 
@@ -476,7 +491,28 @@ func _ready() -> void:
 	await _frames(2)
 	check(main.map_window._canvas._detail != null, "zoom prepares detailed terrain")
 	main.map_window._canvas.reset_view()
+	main.map_window.show_atlas()
+	var tower: Dictionary = w2.sites.filter(func(s): return s.type == "ruin")[0]
+	main.map_window._locate(tower)
+	check(main.map_window._canvas.pin == tower.tile, "Atlas centres on discovery")
 	main.map_window.close()
+	main.teleport(Sites.base_of(tower) + Vector2(0, 8))
+	Sites.state(tower.id).looted = true
+	await _frames(3)
+	Input.parse_input_event(ev)
+	await _frames(3)
+	var view = main.ui.get_child(-1)
+	check(get_tree().paused and view.get("trip") != null, "E enters a searched tower")
+	if view.get("trip") != null:
+		view.feet = view.trip.CACHE
+		Input.parse_input_event(ev)
+		await _frames(2)
+		check(view.trip.record.get("cache", false), "E opens shared chest")
+		var exit_tower: Dictionary = view.trip.other
+		view.feet = view.trip.gate
+		Input.parse_input_event(ev)
+		await _frames(3)
+		check(not get_tree().paused and Sites.near(player.global_position) == exit_tower, "passage exits at paired tower")
 	main.console.open()
 	main.console.run("tp 0")
 	main.console.close()

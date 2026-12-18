@@ -20,12 +20,17 @@ var roads: Array = []           ## {a, b, cells: Array[Vector2i] (chunks), point
 var rivers: Array = []          ## {cells: Array[Vector2i] (chunks), lake: bool, points: Array[Vector2] (tiles)}
 var sites: Array = []           ## places of interest, {id, type, tile} (see Sites)
 var site_by_id: Dictionary = {}
+var _site_chunk := Vector2i.MAX
+var _site_count := -1
+var _nearby_sites: Array = []
 var river_chunks: Dictionary = {}  ## chunk -> true where a river runs (towns keep clear)
 var bridges: Array = []        ## road bridges, {mid, from, to, vertical} (tiles); each has a toll (Tolls)
 var bridge_tiles: Dictionary = {}  ## deck tile Vector2i -> index into bridges
 var fords: Array = []          ## Vector2i: the middle of each ford, a slow toll-free crossing (Tolls)
 var settlement_streets: Dictionary = {}  # One-cell paths need their full paving visible.
 var overrides: Dictionary = {}  ## chunk Vector2i -> {tile Vector2i -> tile index} (roads, plazas)
+const CUTTABLE := ["tall_grass", "flowers", "berry_bush", "berry_bush_bare", "herb_patch", "herb_patch_bare", "glowcap", "glowcap_bare", "cactus"]
+var cleared: Dictionary = {}  ## Permanently scythed ground, indexed by tile.
 var removed: Dictionary = {}    ## tile Vector2i -> game hour it grows back (INF: never): trees felled, rocks mined (saved)
 var regrowing: Dictionary = {}  ## tile Vector2i -> GameClock hour it fruits again: a picked bush shows its "bare" tile (saved)
 var _bare_of: Dictionary = {}   ## tile index -> its "bare" tile index (from the mine block), filled lazily
@@ -180,6 +185,8 @@ func _scatter(x: int, y: int) -> Array:
 			if not sc[i][2]:
 				return [sc[i][0], -1]
 			if removed.has(Vector2i(x, y)) or not prop_covering(Vector2i(x, y)).is_empty():
+				return [_biome_tile[b], -1]
+			if cleared.has(Vector2i(x, y)) and Content.entry_at("tiles", sc[i][0]).id in CUTTABLE:
 				return [_biome_tile[b], -1]
 			if regrowing.has(Vector2i(x, y)):
 				return [_biome_tile[b], bare_of(sc[i][0])]
@@ -397,6 +404,19 @@ func set_override(t: Vector2i, tile_index: int) -> void:
 
 
 # --- Coordinates -------------------------------------------------------------
+
+## Keep generation order so nearby wrecks have the same interaction priority.
+## A shipwreck can appear while the player is stationary.
+func sites_near_chunk(pos: Vector2) -> Array:
+	var chunk := chunk_of_tile(tile_of(pos))
+	if chunk != _site_chunk or sites.size() != _site_count:
+		_site_chunk = chunk
+		_site_count = sites.size()
+		var pad := ceili(maxf(Sites.SEE_TILES, Sites.REACH / tile_size + 1))
+		var area := Rect2i(chunk * chunk_size, Vector2i.ONE * chunk_size).grow(pad)
+		_nearby_sites = sites.filter(func(s): return area.has_point(s.tile))
+	return _nearby_sites
+
 
 func chunk_of_tile(t: Vector2i) -> Vector2i:
 	return Vector2i(floori(float(t.x) / chunk_size), floori(float(t.y) / chunk_size))

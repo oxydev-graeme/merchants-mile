@@ -7,7 +7,7 @@ extends Node
 ## the file older builds wrote). Saving, autosaves and loading all use the current slot; the
 ## title and the Esc menu pick which one that is.
 
-const VERSION := 18
+const VERSION := 24
 const MAX_SLOTS := 8
 
 var slot: int = 1
@@ -268,5 +268,31 @@ func _migrate(data: Dictionary) -> Dictionary:
 			data.game.community = {}
 		data.game.community.stories = {}
 		v = 18
+	if v < 19:
+		data.game.cleared = []
+		v = 19
+	if v < 20:
+		if data.game.has("player"):
+			data.game.player.merge({"relics": {}, "worn_relics": {}, "rooms": {}})
+		v = 20
+	if v < 21:
+		if data.game.has("player"):
+			data.game.player.merge({"dog": ""})
+		v = 21
+	if v < 22:
+		if data.game.has("player"):
+			data.game.player.merge({"company": {}})
+		v = 22
+	if v < 23:
+		# Old sites have no expedition records. Searched towers keep their loot state.
+		for site in data.game.get("sites", {}).values():
+			if site is Dictionary:
+				site.merge({"explored": false, "cache": false, "passage": false})
+		v = 23
+	if v < 24:
+		for person in data.game.get("contacts", {}).values():
+			if person is Dictionary:
+				person.merge({"promise": {}})
+		v = 24
 	data.version = v
 	return data

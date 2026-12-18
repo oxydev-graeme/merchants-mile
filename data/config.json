@@ -1,4 +1,5 @@
 {
+  "wildfire": { "chance": 0.08, "max_tiles": 12, "burn_seconds": 4.0, "spread_chance": 0.48, "duration": 18.0 },
   "scenery": {
     "density": {
       "grass": 0.19, "forest_floor": 0.24, "hills": 0.16, "swamp": 0.21,

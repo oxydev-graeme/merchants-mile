@@ -22,6 +22,12 @@ var clouds: ColorRect
 
 var _t := 0.0
 var _scan := 0.0
+var _shore: Array[Vector4] = []
+var _last_scan := Vector2i.MAX
+var _rabbits: Array[Dictionary] = []
+var _rabbit_rng := RandomNumberGenerator.new()
+var _rabbit_delay := 0.0
+var _rain_strength := 0.0
 var _glints: Array[Vector3] = []     ## world x, y, phase
 var _leaves: Array[Dictionary] = []
 var _flies: Array[Dictionary] = []
@@ -40,6 +46,7 @@ var _bird_tex: Dictionary = {}
 
 
 func _ready() -> void:
+	_rabbit_rng.seed = GameState.world.world_seed + 316
 	_hd = 1.0 / Visuals.density()
 	for id in ["water", "deep_water"]:
 		_water[Content.index_of("tiles", id)] = true
@@ -77,11 +84,15 @@ func _process(delta: float) -> void:
 	_scan -= delta
 	if _scan <= 0.0:
 		_scan = 0.5
-		_scan_water(pt)
+		if pt != _last_scan:
+			_last_scan = pt
+			_scan_water(pt)
 	_update_leaves(delta, wind)
 	_update_flies(delta, dark, rain)
 	_update_butterflies(delta, dark, rain)
 	_update_birds(delta)
+	_rain_strength = 0.0 if _biome == "desert" or GameState.Almanac.season(GameClock.day()).name == "Winter" else rain
+	_update_rabbits(delta, dark)
 	_update_clouds(delta, wind, dark, weather)
 	_update_calls(delta, dark, rain)
 	low.queue_redraw()
@@ -100,15 +111,26 @@ func _view_rect() -> Rect2:
 
 func _scan_water(pt: Vector2i) -> void:
 	_glints.clear()
+	_shore.clear()
 	var w := GameState.world
 	var ts := float(w.tile_size)
 	var density := Content.cfg_f("ambient.glint_density", 0.35)
+	# Sample the border once. Neighbours share the same water mask.
+	var water := {}
+	for y in range(pt.y - 13, pt.y + 14):
+		for x in range(pt.x - 21, pt.x + 22):
+			if w.in_bounds(x, y) and _water.has(w.ground_at(x, y)):
+				water[Vector2i(x, y)] = true
 	for dy in range(-12, 13):
 		for dx in range(-20, 21):
 			var x := pt.x + dx
 			var y := pt.y + dy
-			if not w.in_bounds(x, y) or not _water.has(w.ground_at(x, y)):
+			if not water.has(Vector2i(x, y)):
 				continue
+			for dir: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+				var next := Vector2i(x, y) + dir
+				if w.in_bounds(next.x, next.y) and not water.has(next):
+					_shore.append(Vector4((x + 0.5) * ts, (y + 0.5) * ts, dir.x, dir.y))
 			if WorldModel.hash2(x, y, 515) > density:
 				continue
 			var ox := WorldModel.hash2(x, y, 516) * (ts - 8.0) + 4.0
@@ -144,7 +166,8 @@ func _update_leaves(delta: float, wind: float) -> void:
 		rate = Content.cfg_f("ambient.leaf_rate", 1.4)
 	elif _biome == "swamp":
 		rate = 0.5
-	rate *= 1.0 + wind
+	var season := GameState.Almanac.season(GameClock.day())
+	rate *= (1.0 + wind) * (3.0 if season.name == "Autumn" else 1.0)
 	if randf() < rate * delta and _leaves.size() < 40:
 		var r := _view_rect()
 		var start := Vector2(randf_range(r.position.x - 40.0, r.end.x), r.position.y + randf_range(-10.0, r.size.y * 0.6))
@@ -406,7 +429,9 @@ func _update_calls(delta: float, dark: float, rain: float) -> void:
 
 
 func _draw_low() -> void:
+	_draw_water()
 	_draw_glints()
+	_draw_rabbits()
 	_draw_birds(low, false)
 
 
@@ -414,3 +439,90 @@ func _draw_high() -> void:
 	_draw_leaves()
 	_draw_butterflies()
 	_draw_birds(high, true)
+
+
+func _draw_water() -> void:
+	var half := GameState.world.tile_size * 0.5
+	for edge in _shore:
+		var normal := Vector2(edge.z, edge.w)
+		var tangent := normal.orthogonal()
+		var center := Vector2(edge.x, edge.y)
+		for i in 4:
+			var p := center + tangent * half * (0.5 * i - 0.75)
+			var wave := sin(p.dot(tangent) * 0.076 + _t * (2.4 + _rain_strength))
+			p += normal * (half - 3.0 + wave * 1.5)
+			var line := tangent * (1.6 + wave * 0.6)
+			low.draw_line((p - line).round(), (p + line).round(), Color(0.78, 0.95, 0.98, 0.36 + wave * 0.2 + _rain_strength * 0.13))
+	if _rain_strength > 0.05:
+		for g in _glints:
+			var age := fposmod(_t * 1.6 + g.z, 1.0)
+			if age < 0.55:
+				var p := Vector2(g.x, g.y)
+				var c := Color(0.84, 0.95, 1, (0.55 - age) * _rain_strength)
+				for side in [-1, 1]:
+					low.draw_rect(Rect2((p + Vector2(-age * 6, side * age * 3)).round(), Vector2(1 + floorf(age * 12), 1)), c)
+
+
+func _rabbit_space(t: Vector2i) -> bool:
+	var w := GameState.world
+	return w.is_walkable(t) and not w.is_override(t) and not GameState.structures.has(t) and Content.entry_at("tiles", w.ground_at(t.x, t.y)).id in ["grass", "forest_floor"]
+
+
+func _update_rabbits(delta: float, dark: float) -> void:
+	var w := GameState.world
+	var center := w.tile_of(player.global_position)
+	_rabbit_delay -= delta
+	if _rabbit_delay <= 0 and _rabbits.size() < 4 and dark < 0.45 and _rain_strength < 0.7 and GameState.current_town_id == "":
+		_rabbit_delay = 2.0
+		for attempt in 10:
+			var t := center + Vector2i(_rabbit_rng.randi_range(-12, 12), _rabbit_rng.randi_range(-7, 7))
+			if t.distance_to(center) >= 5 and _rabbit_space(t):
+				_rabbits.append({"tile": t, "from": w.tile_center(t), "pos": w.tile_center(t), "hop": 1.0, "wait": 0.8, "face": 1})
+				break
+	for b in _rabbits.duplicate():
+		var distance: float = b.pos.distance_to(player.global_position)
+		if distance > w.tile_size * 24 or dark > 0.8:
+			_rabbits.erase(b)
+			continue
+		var flee := distance < w.tile_size * 4 or _rain_strength > 0.7
+		if b.hop < 1.0:
+			b.hop = minf(1.0, b.hop + delta * (5 if flee else 3))
+			b.pos = b.from.lerp(w.tile_center(b.tile), b.hop)
+			continue
+		b.wait -= delta
+		if b.wait > 0 and not flee:
+			continue
+		b.wait = _rabbit_rng.randf_range(0.6, 3.0)
+		var best := -INF
+		var goal: Vector2i = b.tile
+		for dir: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var next: Vector2i = b.tile + dir
+			if not _rabbit_space(next):
+				continue
+			var score := _rabbit_rng.randf() + (next.distance_to(center) * 3 if flee else 0.0)
+			if score > best:
+				best = score
+				goal = next
+		if goal != b.tile:
+			if goal.x != b.tile.x:
+				b.face = signi(goal.x - b.tile.x)
+			b.from = b.pos
+			b.tile = goal
+			b.hop = 0.0
+
+
+func _draw_rabbits() -> void:
+	for b in _rabbits:
+		var p: Vector2 = b.pos.round()
+		low.draw_rect(Rect2(p - Vector2(4, 1), Vector2(9, 2)), Color("28203966"))
+		p.y -= roundf(sin(b.hop * PI) * 4)
+		low.draw_set_transform(p, 0, Vector2(b.face, 1))
+		low.draw_rect(Rect2(-4, -5, 8, 5), Color("644538"))
+		low.draw_rect(Rect2(-3, -6, 6, 5), Color("bd865b"))
+		low.draw_rect(Rect2(-5, -4, 2, 2), Color("fff0cb"))
+		var head := -7 if b.hop < 1.0 or b.wait < 1.2 else -5
+		low.draw_rect(Rect2(1, head, 5, 4), Color("d2a375"))
+		for x in [1, 3]:
+			low.draw_rect(Rect2(x, head - 4, 1, 4), Color("936045"))
+		low.draw_rect(Rect2(4, head + 1, 1, 1), Color("261e2a"))
+		low.draw_set_transform(Vector2.ZERO)

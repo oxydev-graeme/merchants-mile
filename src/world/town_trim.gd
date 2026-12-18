@@ -5,6 +5,8 @@ const DARK := Color("412d29")
 const OAK := Color("b67a49")
 const LINEN := Color("f3d9a0")
 const SHADOW := Color("30212c64")
+var frame := 0
+var yard := ""
 var kind: String
 var cloth: Color
 var seed_value: int
@@ -15,6 +17,9 @@ var radius: int
 
 func setup(town: Dictionary, id: String, at: Vector2, extent: Vector2) -> void:
 	kind = id
+	set_process(id in ["smithy", "workshop_hall", "market_stall", "inn", "tavern", "trading_house", "harbour_master"])
+	if id == "market_stall" and town.id == GameState.legacy.get("port", ""):
+		yard = GameState.legacy.get("yard", "")
 	var key := hash([GameState.world.world_seed, str(town.id)])
 	var palette: Array = Content.cfg("scenery.town_colours", ["#a9433d"])
 	cloth = Color(palette[key % palette.size()])
@@ -22,6 +27,15 @@ func setup(town: Dictionary, id: String, at: Vector2, extent: Vector2) -> void:
 	half = int(extent.x * 0.5)
 	height = int(extent.y)
 	radius = int(town.layout.get("plaza_radius", 5)) * GameState.world.tile_size
+
+
+func _process(_delta: float) -> void:
+	var tick := int(Time.get_ticks_msec() / 100) + seed_value % 17
+	if frame == tick:
+		return
+	frame = tick
+	if get_viewport_rect().grow(180).has_point(get_global_transform_with_canvas().origin):
+		queue_redraw()
 
 
 func _box(x: int, y: int, w: int, h: int, colour: Color) -> void:
@@ -40,8 +54,13 @@ func _draw() -> void:
 	if kind == "market_stall":
 		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 		_bunting()
-		_crate(-half - 10, -1, Color("bd4b37"))
-		_crate(-half - 20, -2, Color("df9b38"))
+		if yard == "smokehouse":
+			_smoking_rack(-half - 23)
+		elif yard == "depot":
+			_freight_cart(-half - 30)
+		else:
+			_crate(-half - 10, -1, Color("bd4b37"))
+			_crate(-half - 20, -2, Color("df9b38"))
 	elif kind.begins_with("house"):
 		var choice := rng.randi_range(0, 5)
 		if choice in [1, 2, 4]:
@@ -57,6 +76,39 @@ func _draw() -> void:
 		_planter(-half, 1, rng)
 	elif kind in ["warehouse", "shipyard", "smithy", "workshop_hall", "stable"]:
 		_crate(half - 5, -1, Color("778491") if kind == "smithy" else OAK)
+		if kind in ["smithy", "workshop_hall"]:
+			_workbench(-half + 1)
+
+
+func _workbench(x: int) -> void:
+	var working := GameClock.hour_f() >= 7 and GameClock.hour_f() < 18
+	_box(x - 1, -1, 18, 2, SHADOW)
+	_box(x, -8, 16, 3, DARK)
+	for dx in [1, 12]:
+		_box(x + dx, -5, 3, 5, WOOD)
+		_box(x + dx, -5, 1, 5, OAK)
+	if kind == "workshop_hall":
+		_box(x - 2, -10, 20, 3, OAK)
+		_box(x - 2, -10, 20, 1, LINEN)
+		if working:
+			var shift := roundi(sin(frame * 0.8) * 3)
+			_box(x + 4 + shift, -13, 10, 3, Color("b2c3cc"))
+			_box(x + 2 + shift, -14, 3, 4, WOOD)
+		return
+	_box(x + 4, -12, 8, 4, Color("414759"))
+	_box(x + 1, -13, 14, 2, Color("929ca7"))
+	if not working:
+		return
+	var k := frame % 16
+	_box(x + 3, -14, 8, 1, Color("ffb039"))
+	var pivot := Vector2(x + 16, -14)
+	var head := pivot + Vector2(-9, 0).rotated(0.2 + 1.15 * sin(minf(k / 10.0, 1.0) * PI))
+	draw_line(pivot, head, OAK, 2)
+	_box(roundi(head.x) - 2, roundi(head.y) - 2, 5, 4, DARK)
+	_box(roundi(head.x) - 2, roundi(head.y) - 2, 5, 1, Color("afbeca"))
+	if k >= 10 and k < 14:
+		for dx in [-2, -1, 1, 2]:
+			_box(x + 7 + dx * (k - 9), -15 - (k - 9) * (3 - absi(dx)), 1, 2, Color("ffcf52"))
 
 
 func _planter(x: int, y: int, rng: RandomNumberGenerator) -> void:
@@ -91,6 +143,7 @@ func _banner(x: int, y: int) -> void:
 	_box(x - 1, y - 2, 2, 10, DARK)
 	_box(x, y, 12, 2, DARK)
 	_box(x + 1, y, 10, 1, OAK)
+	x += roundi(sin(frame * 0.43) * 1.4)
 	_box(x + 3, y + 2, 8, 11, cloth.darkened(0.38))
 	_box(x + 4, y + 2, 6, 10, cloth)
 	_box(x + 4, y + 3, 6, 1, LINEN)
@@ -167,3 +220,38 @@ func _square() -> void:
 	_box(-5, -5, 10, 10, dark)
 	_box(-3, -3, 6, 6, gold)
 	_box(-2, -2, 4, 4, ink)
+
+
+func _smoking_rack(x: int) -> void:
+	_box(x - 2, -1, 25, 3, SHADOW)
+	for dx in [0, 18]:
+		_box(x + dx, -23, 3, 24, DARK)
+		_box(x + dx, -22, 1, 21, OAK)
+	_box(x - 1, -22, 23, 3, WOOD)
+	_box(x - 1, -22, 23, 1, LINEN)
+	for i in 3:
+		var left := x + 4 + i * 5
+		_box(left + 1, -19, 1, 4, LINEN)
+		_box(left, -16, 3, 2, Color("ad6544"))
+		_box(left, -13, 4, 6, DARK)
+		_box(left, -13, 3, 5, Color("da8650"))
+		_box(left, -12, 1, 3, LINEN)
+	_box(x + 3, -5, 15, 5, DARK)
+	_box(x + 4, -5, 13, 2, Color("c84e28"))
+	for i in 4:
+		_box(x + 5 + i * 3, -6 + (i + frame) % 2, 2, 2, Color("ffbc53"))
+
+
+func _freight_cart(x: int) -> void:
+	_box(x - 1, -1, 29, 3, SHADOW)
+	_crate(x, -8, LINEN)
+	_crate(x + 10, -8, Color("daaa51"))
+	_box(x - 1, -10, 23, 7, DARK)
+	_box(x + 20, -6, 9, 2, WOOD)
+	for i in 2:
+		_box(x, -9 + 3 * i, 21, 2, OAK)
+	for dx in [4, 17]:
+		var hub := Vector2(x + dx, -3)
+		draw_circle(hub, 4, DARK)
+		draw_circle(hub, 3, WOOD)
+		draw_circle(hub, 1, LINEN)

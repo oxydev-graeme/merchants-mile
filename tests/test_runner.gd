@@ -38,6 +38,12 @@ const TESTS := [
 	"test_towns",
 	"test_tavern",
 	"test_pedlars",
+	"test_expeditions",
+	"test_company",
+	"test_home",
+	"test_almanac",
+	"test_living_world",
+	"test_scythe",
 	"test_ground_items",
 	"test_foraging",
 	"test_buy_sell_all",
@@ -55,10 +61,12 @@ const TESTS := [
 	"test_settlement",
 	"test_community",
 	"test_personal_stories",
+	"test_promises",
 	"test_traders",
 	"test_wild_finds",
 	"test_sites",
 	"test_bounty",
+	"test_snow_camera",
 	"test_weather",
 	"test_perishables",
 	"test_tolls",
@@ -1220,6 +1228,352 @@ func _collect_all() -> void:
 		GameState.pick_up(id)
 
 
+func test_expeditions() -> void:
+	GameState.new_game(4242)
+	var expedition := preload("res://src/world/expedition.gd")
+	var old := SaveSystem._migrate({"version": 22, "game": {"sites": {"a": {"looted": true}}}})
+	check(old.game.sites.a.looted and not old.game.sites.a.cache, "v22 keeps tower loot")
+	var caves := 0
+	var islands := 0
+	var passage_id := ""
+	for site in GameState.world.sites:
+		if not expedition.eligible(site):
+			continue
+		var trip := expedition.new()
+		trip.setup(site)
+		var todo := [trip.start]
+		var visited := {}
+		while not todo.is_empty():
+			var p: Vector2i = todo.pop_back()
+			if visited.has(p):
+				continue
+			visited[p] = true
+			for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				if trip.floor_tiles.has(p + d):
+					todo.append(p + d)
+		check(visited.has(expedition.CACHE), "chest reachable")
+		check(trip.claim(trip.start) == 0, "must reach chest")
+		if trip.island:
+			islands += 1
+			for beacon in trip.beacons:
+				check(trip.claim(expedition.CACHE) == 0, "locked before both fires")
+				check(visited.has(beacon) and trip.light(beacon) and not trip.light(beacon), "reachable beacon lights once")
+			check(trip.claim(expedition.CACHE) > 0 and trip.claim(expedition.CACHE) == 0, "one islet cache")
+			check(trip.passage(trip.gate).is_empty(), "islet returns by boat")
+		elif not trip.other.is_empty() and trip.start == expedition.WEST:
+			caves += 1
+			check(visited.has(trip.gate) and trip.passage(trip.gate).is_empty(), "door hidden before cache")
+			var before := GameState.gold()
+			check(trip.claim(expedition.CACHE) == GameState.gold() - before, "reward posted")
+			var dest := trip.passage(trip.gate)
+			check(dest == trip.other and Sites.is_seen(dest.id), "exit revealed")
+			var reverse := expedition.new()
+			reverse.setup(dest)
+			check(reverse.floor_tiles == trip.floor_tiles and reverse.start == trip.gate, "same maze from far end")
+			check(reverse.claim(expedition.CACHE) == 0 and reverse.passage(reverse.gate) == site, "return without duplicate gold")
+			passage_id = site.id
+	check(islands > 0 and caves > 0, "both types generated")
+	GameState.from_save(JSON.parse_string(JSON.stringify(GameState.to_save())))
+	check(Sites.state(passage_id).cache and Sites.state(passage_id).passage, "saved passage")
+
+
+func test_company() -> void:
+	GameState.new_game(4242)
+	var company := GameState.Company
+	var tid: String = GameState.world.towns[0].id
+	GameState.current_town_id = tid
+	var old := SaveSystem._migrate({"version": 21, "game": {"player": {"gold": 13}}})
+	check(old.version == SaveSystem.VERSION and old.game.player.company == {} and old.game.player.gold == 13, "v21 migration")
+	check(company.found("  ") != "" and company.found(" Oak ") == "", "valid company name")
+	check(company.found("Other") != "", "cannot reset company")
+	GameState.player.gold = 0
+	check(company.manage(tid, "Brewery") != "", "check funds")
+	GameState.player.gold = 500
+	check(company.manage("elsewhere", "Brewery") != "", "local workshops only")
+	check(company.manage(tid, "Brewery") == "" and company.manage(tid, "Weavery") != "", "one site")
+	check(company.manage(tid, "Hire") == "" and GameState.gold() == 366, "setup and hiring")
+	var shop: Dictionary = company.ledger().shops[tid]
+	var m: Market = GameState.markets[tid]
+	for day in range(2, 8):
+		m.stock.grain = 500.0
+		m.stock.ale = 1.0
+		company.dawn(day)
+		company.dawn(day)
+		check(m.stock.grain == (497.0 if day == 7 else 498.0), "rival and worker, once per day")
+	check(shop.shifts == 6 and shop.rival_net > 0 and company.ledger().net == GameState.gold() - 500, "net and experience")
+	company.manage(tid, "Toggle")
+	var before := GameState.gold()
+	company.dawn(8)
+	check(GameState.gold() == before and m.stock.grain == 496.0, "rival continues during pause")
+	company.manage(tid, "Toggle")
+	m.stock.grain = 0.0
+	company.dawn(9)
+	check(GameState.gold() == before and shop.shifts == 6, "no materials")
+	GameState.from_save(JSON.parse_string(JSON.stringify(GameState.to_save())))
+	check(company.ledger().name == "Oak" and company.ledger().shops[tid].shifts == 6, "company restored")
+
+
+func test_home() -> void:
+	Controls.ensure()
+	GameState.new_game(4242)
+	var home := GameState.Home
+	var tid: String = GameState.world.towns[0].id
+	GameState.current_town_id = tid
+	var p := GameState.player
+	p.gold = 3000
+	GameState.Almanac.buy_room(tid)
+	var room := home.local(tid)
+	var feet := Vector2i(7, 8)
+	var tile := Vector2i(4, 5)
+	var start := GameState.gold()
+	home.arrange(tid, home.DOOR, "fern", feet)
+	home.arrange(tid, Vector2i(7, 3), "table", feet)
+	home.arrange(tid, feet, "lamp", feet)
+	check(GameState.gold() == start, "protect door, stations and feet")
+	home.arrange(tid, tile, "fern", feet)
+	var paid := GameState.gold()
+	check(paid == start - 8 and home.blocked(room, tile), "buy furniture")
+	home.arrange(tid, tile, "pack", feet)
+	home.arrange(tid, tile, "fern", feet)
+	check(GameState.gold() == paid and room.furniture.fern == 0, "move without charge")
+	GameState.add_cargo("grain", 25)
+	p.paid.grain = 10
+	home.transfer(tid, "grain", true, 25)
+	check(home.used(room) == 20 and GameState.cargo_qty("grain") == 5, "room storage cap")
+	home.transfer(tid, "grain", false, 20)
+	check(home.used(room) == 0 and GameState.cargo_qty("grain") == 25, "chest withdrawal")
+	home.transfer(tid, "grain", true, 20)
+	GameState.remove_cargo("grain", 5)
+	home.transfer(tid, "grain", false, 20)
+	check(GameState.paid_avg("grain") == 10, "chest keeps paid price")
+	check(not home.storable("fish") and not home.storable("axe") and not home.storable("parcel"), "chest exclusions")
+	GameState.add_cargo("fish", 1)
+	GameState.add_cargo("salt", 1)
+	home.cook(tid, 2)
+	check(GameState.cargo_qty("smoked_fish") == 1 and GameState.cargo_qty("fish") == 0, "preserve fish")
+	GameState.add_cargo("herbs", 1)
+	home.cook(tid, 0)
+	check(GameState.cargo_qty("herbs") == 1, "no wasted ingredients at full health")
+	p.health = 40
+	home.cook(tid, 0)
+	check(p.health == 70 and GameState.cargo_qty("herbs") == 0, "cook broth")
+	home.purchase(tid, "upgrade")
+	home.purchase(tid, "upgrade")
+	home.purchase(tid, "orchard")
+	home.purchase(tid, "dog")
+	var after := GameState.gold()
+	home.purchase(tid, "dog")
+	home.purchase(tid, "upgrade")
+	check(GameState.gold() == after and p.dog == "Pip" and room.level == 2, "unique companion and upgrade cap")
+	room.keeper = true
+	GameState.Almanac.plant(tid, "grain")
+	for d in range(21, 25):
+		GameState.Almanac.grow(d)
+		home.dawn(d)
+		home.dawn(d)
+	check(room.store.grain == 27 and room.left == 0 and room.apples == 8 and GameState.gold() == after - 4, "collect once and replant one seed")
+	room.store.grain = 150
+	room.left = 10
+	home.dawn(25)
+	check(room.left == 10 and GameState.gold() == after - 4, "full chest postpones work")
+	room.store.grain = 0
+	p.gold = 0
+	home.dawn(26)
+	check(room.left == 10 and GameState.gold() == 0, "no debt for caretaker")
+	GameState.current_town_id = ""
+	home.transfer(tid, "grain", true, 5)
+	check(home.used(room) == 0, "no remote deposits")
+	GameState.from_save(JSON.parse_string(JSON.stringify(GameState.to_save())))
+	GameState.current_town_id = tid
+	room = home.local(tid)
+	check(room.decor[str(tile)] == "fern" and room.level == 2 and room.keeper and GameState.player.dog == "Pip", "household survives reload")
+	var window := TradeWindow.new()
+	add_child(window)
+	window.open(tid, "Inn")
+	window.enter_home()
+	check(window._home != null and not window._shop.visible, "enter from inn")
+	var floor_view: Control = window._home.floor_view
+	Input.action_press("move_up")
+	floor_view._process(0.05)
+	Input.action_release("move_up")
+	floor_view._process(0.25)
+	check(floor_view.feet == Vector2i(7, 7), "indoor movement")
+	for tab in ["Furnish", "Chest", "Gallery", "Kitchen", "Grounds", "Home"]:
+		window._home.select_page(tab)
+	window._home.leave.emit()
+	check(window._home == null and window._shop.visible, "return to inn")
+	window.close()
+	window.queue_free()
+
+
+func test_almanac() -> void:
+	GameState.new_game(4242)
+	var book := GameState.Almanac
+	var p := GameState.player
+	var ruin: Dictionary = GameState.world.sites.filter(func(s): return s.type == "ruin")[0]
+	var loot := book.roll(ruin)
+	check(loot == book.roll(ruin), "seeded relic")
+	Sites.use(ruin)
+	Sites.use(ruin)
+	check(p.relics.size() == 1 and p.relics.has(ruin.id), "one treasure per ruin")
+	check(book.equip(ruin.id) == "" and p.worn_relics.size() == 1, "equip relic")
+	check(book.equip(ruin.id) == "" and p.worn_relics.is_empty(), "remove relic")
+	p.relics.test = {"slot": "Kit", "stats": {"capacity": 12, "pace": 5}}
+	p.relics.other = {"slot": "Kit", "stats": {"health": 6}}
+	var cap := GameState.capacity()
+	var hp := GameState.health_max()
+	book.equip("test")
+	check(GameState.capacity() == cap + 12 and is_equal_approx(GameState.speed_mult(true), 1.05), "passive bonuses")
+	GameState.add_cargo("grain", 500)
+	check(book.equip("other") != "" and p.worn_relics.Kit == "test", "reject overloaded swap")
+	p.cargo = {}
+	book.equip("other")
+	check(GameState.health_max() == hp + 6 and GameState.capacity() == cap, "replace within slot")
+	var tid: String = GameState.world.towns[0].id
+	GameState.current_town_id = tid
+	book.take_chart(tid)
+	var target := book.chart()
+	check(not target.is_empty() and target.id != ruin.id, "chart finds an unsearched tower")
+	Sites.use(target)
+	check(book.chart().is_empty() and p.relics[target.id].rank >= 1, "treasure clears chart and guarantees rare or better")
+	var gold := GameState.gold()
+	check(book.buy_room(tid) == "" and book.buy_room(tid) != "", "purchase room once")
+	check(GameState.gold() == gold - int(Content.single("travel").room_cost), "payment once")
+	GameState.add_cargo("grain", 1)
+	book.plant(tid, "grain")
+	book.grow(31)
+	check(p.rooms[tid].growth == 0, "winter pauses the garden")
+	for day in range(61, 65):
+		book.grow(day)
+		book.grow(day)
+	check(p.rooms[tid].left == 7, "autumn bonus applied once")
+	GameState.add_cargo("grain", 1000)
+	GameState.remove_cargo("grain", 2)
+	book.harvest(tid)
+	check(p.rooms[tid].left == 5, "partial harvest")
+	var data: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	GameState.from_save(data)
+	check(GameState.player.rooms[tid].left == 5, "uncollected grain saved")
+	check(GameState.player.rooms.has(tid) and GameState.health_max() == hp + 6, "room and equipment survive reload")
+	var migrated := SaveSystem._migrate({"version": 19, "game": {"player": {"gold": 50}}})
+	check(migrated.game.player.relics.is_empty() and migrated.game.player.gold == 50, "v19 migration")
+	check(book.season(1).name == "Spring" and book.season(41).name == "Spring" and book.season(40).name == "Winter", "year wraps")
+	var m := Market.new()
+	m.stock.grain = 20.0
+	m.target.grain = 20.0
+	m.production.grain = 10.0
+	m.tick_hours(24, book.season(21))
+	check(is_equal_approx(m.stock.grain, 36.0), "harvest supply")
+	m.stock.grain = 20.0
+	m.tick_hours(24, book.season(30), book.fair(30))
+	check(is_equal_approx(m.stock.grain, 33.0), "feast demand")
+	m.stock.grain = 20.0
+	m.tick_hours(24, book.season(31))
+	check(is_equal_approx(m.stock.grain, 26.5), "winter supply")
+	GameClock.set_time(29 * 24 + 22)
+	GameClock.skip_to_hour(7)
+	check(book.season(GameClock.day()).name == "Winter" and book.date(GameClock.day()) == 1, "sleep across season")
+
+
+func test_living_world() -> void:
+	GameState.new_game(4242)
+	var w := GameState.world
+	check(Villager.routine(8, 1, 2, 3, false) == 0, "market morning")
+	check(Villager.routine(10, 1, 2, 3, false) == 2, "workday")
+	check(Villager.routine(10, 1, 2, 3, true) == 3, "storm shelter")
+	check(Villager.routine(19, 1, 2, 3, false) == 3, "inn evening")
+	var traffic := preload("res://src/entities/traffic.gd").new()
+	var root := Node2D.new()
+	add_child(root)
+	root.add_child(traffic)
+	traffic.entities = root
+	traffic.player = Node2D.new()
+	root.add_child(traffic.player)
+	check(traffic.progress(6) == 0 and traffic.progress(13) == 1 and traffic.progress(20) == 0, "round trip")
+	Legacies.begin()
+	var s := GameState.legacy
+	s.exchange_day = GameClock.day()
+	s.voyage_day = GameClock.day()
+	GameClock.set_time(6)
+	traffic.player.position = w.town_position(s.port)
+	traffic._process(0)
+	check(traffic.active.has("land"), "day's successful trade has a cart")
+	check(traffic.active.land.carter != null, "carter accompanies the public cart")
+	var road := TradingHouse.path(s.port, s.farm)
+	for h in [8.0, 10.0, 13.0, 17.0]:
+		GameClock.set_time(h)
+		var at: Vector2 = Pedlars._along(road.points, traffic.progress(h) * float(road.length))[0]
+		traffic.player.position = w.tile_center(Vector2i.ZERO) + at * w.tile_size
+		traffic._process(0.1)
+		check(traffic.active.land.carter.position.length() <= 14.1, "carter follows route")
+	GameClock.set_time(9)
+	var sea := SeaLanes.route(s.gate, s.isle)
+	traffic.player.position = w.tile_center(Vector2i.ZERO) + SeaLanes.along(sea.points, float(sea.length) * 0.5) * w.tile_size
+	traffic._process(0.1)
+	check(traffic.active.has("sea") and traffic.active.sea.ship != null, "coaster follows the sea lane")
+	GameClock.set_time(21)
+	traffic._process(0)
+	check(traffic.active.is_empty(), "freight goes home")
+	var fire := preload("res://src/world/brush_fire.gd").new()
+	root.add_child(fire)
+	var home: Vector2i = w.towns[0].tile
+	check(not fire.strike(home), "town protected")
+	var patch := Vector2i.MAX
+	for i in 500:
+		var t := home + Vector2i(i + 12, 3)
+		if fire.fuel(t) and fire.fuel(t + Vector2i.RIGHT):
+			patch = t
+			break
+	check(patch != Vector2i.MAX, "wild vegetation")
+	if patch != Vector2i.MAX:
+		w.cleared[patch] = true
+		check(not fire.strike(patch), "scythe makes a firebreak")
+		w.cleared.erase(patch)
+		GameState.structures[patch + Vector2i.RIGHT] = {"id": "chest"}
+		check(not fire.strike(patch), "camp protected")
+		GameState.structures.erase(patch + Vector2i.RIGHT)
+		Weather.forced = "storm"
+		var spread := false
+		for seed_id in 8:
+			fire.cooldown = 0
+			fire.rng.seed = seed_id
+			check(fire.strike(patch), "wild strike")
+			for tick in 80:
+				fire._process(0.25)
+			spread = spread or fire.spent.size() > 1
+			check(fire.spent.size() <= 12 and fire.flames.is_empty(), "fire bounded and extinct")
+		check(spread, "flames can reach nearby fuel")
+		Weather.forced = ""
+	root.free()
+
+
+func test_scythe() -> void:
+	GameState.new_game(777)
+	var w := GameState.world
+	var t := _find_object(w, "berry_bush")
+	check(t != Vector2i.MAX, "bush for clearing")
+	if t == Vector2i.MAX:
+		return
+	GameState.scythe(t)
+	check(w.cleared.is_empty(), "requires a scythe")
+	check(GameState.markets.values()[0].available("scythe") > 0, "scythes sold at market")
+	GameState.add_cargo("scythe", 1)
+	var drop := GameState.drop_on_ground("grain", 1000, w.tile_center(t))
+	var far := GameState.drop_on_ground("grain", 1, w.tile_center(t + Vector2i(2, 0)))
+	var before := GameState.cargo_qty("grain")
+	GameState.scythe(t)
+	check(w.cleared.has(t) and w.is_walkable(t), "bush cleared")
+	check(GameState.ground.has(far) and GameState.ground.has(drop) and GameState.ground[drop].qty + GameState.cargo_qty("grain") == 1000 + before, "preserve distant items and overflow")
+	var tree := _find_object(w, "tree")
+	if tree != Vector2i.MAX:
+		GameState.scythe(tree)
+		check(not w.cleared.has(tree), "keep trees")
+	GameState.from_save(JSON.parse_string(JSON.stringify(GameState.to_save())))
+	check(GameState.world.cleared.has(t) and GameState.world.is_walkable(t), "clearing survives reload")
+	var old := SaveSystem._migrate({"version": 18, "game": {}})
+	check(old.game.cleared.is_empty(), "old worlds start uncut")
+
+
 func test_ground_items() -> void:
 	GameState.new_game(777)
 	var picked := []
@@ -1718,10 +2072,96 @@ func test_settlement() -> void:
 	page.free()
 
 
+func test_promises() -> void:
+	const Bonds := preload("res://src/quests/promises.gd")
+	const Stories := preload("res://src/quests/stories.gd")
+	var migrated := SaveSystem._migrate({"version": 23, "game": {"contacts": {"a": {"count": 2, "helped": 1}}}})
+	var old: Dictionary = migrated.game.contacts.a
+	check(migrated.version == 24 and Bonds.status(old) == "offer" and old.helped == 1, "old contacts keep history")
+	GameState.new_game(4242)
+	GameClock.set_time(8)
+	var tid: String = GameState.world.towns[0].id
+	GameState.current_town_id = tid
+	GameState.player.cargo = {}
+	GameState.player.gold = 0
+	Bonds.act(tid, 1, "accept")
+	check(Errands.memory(tid, 1).is_empty(), "no promises from strangers")
+	for idx in [1, 2]:
+		Errands._record(tid, idx, "Letter")
+		check(not Stories.available("watch", tid, idx), "friend must earn trust")
+		Bonds.act(tid, idx, "accept")
+		check(Bonds.status(Errands.memory(tid, idx)) == "open", "optional promise")
+	GameClock.advance(48)
+	var p := Errands.memory(tid, 1)
+	Bonds.act(tid, 1, "accept")
+	check(int(p.promise.due) == 3 and Bonds.status(p) == "open", "due date inclusive and cannot renew")
+	var qty := Bonds.quantity(p)
+	GameState.add_cargo(p.promise.good, qty - 1)
+	Bonds.act(tid, 1, "deliver")
+	check(GameState.cargo_qty(p.promise.good) == qty - 1 and not Bonds.trusted(p), "no partial delivery")
+	GameState.add_cargo(p.promise.good, 2)
+	GameState.current_town_id = ""
+	Bonds.act(tid, 1, "deliver")
+	check(not Bonds.trusted(p), "deliver in person")
+	GameState.current_town_id = tid
+	Bonds.act(tid, 1, "deliver")
+	Bonds.act(tid, 1, "deliver")
+	check(Bonds.status(p) == "kept" and GameState.cargo_qty(p.promise.good) == 1, "one delivery")
+	GameState.remove_cargo(p.promise.good, 1)
+	check(GameState.Community.relief_amount(p) == 35, "confidant offers bonus")
+	Errands._record(tid, 1, "Another letter")
+	GameClock.advance(48)
+	GameState.from_save(JSON.parse_string(JSON.stringify(GameState.to_save())))
+	GameState.current_town_id = tid
+	GameState.player.gold = 0
+	p = Errands.memory(tid, 1)
+	var late := Errands.memory(tid, 2)
+	check(Bonds.trusted(p) and int(p.count) == 2, "history survives errands and reload")
+	check(Bonds.status(late) == "late" and not GameState.Community.can_help(late), "missed deadline suspends aid")
+	GameState.add_cargo(late.promise.good, int(late.promise.qty))
+	Bonds.act(tid, 2, "deliver")
+	Bonds.act(tid, 2, "repair")
+	check(not Bonds.trusted(late), "late delivery requires extra goods")
+	GameState.add_cargo(late.promise.good, 1)
+	Bonds.act(tid, 2, "repair")
+	check(Bonds.status(late) == "mended" and GameState.Community.can_help(late), "aid restored")
+	check(GameState.Community.relief_amount(late) == 25, "late delivery retains ordinary relief")
+	check(Stories.begin("watch", tid, 1) and Stories.begin("seed", tid, 2), "both trusted paths unlock stories")
+	for id in ["watch", "seed"]:
+		var d: Dictionary = Stories.definitions()[id]
+		GameState.add_cargo(d.good, int(d.qty))
+		Stories.act(id, tid, int(Stories.records()[id].index), "give")
+	GameClock.advance(48)
+	Stories.act("watch", tid, 1, "patient")
+	Stories.act("seed", tid, 2, "patient")
+	GameClock.advance(72)
+	var snapshot: Dictionary = JSON.parse_string(JSON.stringify(GameState.to_save()))
+	var before := GameState.gold()
+	Stories.act("watch", tid, 1, "convoy")
+	Stories.act("seed", tid, 2, "mill")
+	Stories.act("seed", tid, 2, "mill")
+	check(GameState.gold() == before + 155 and Stories.road_risk(tid, "b") == 1.0, "private endings pay once")
+	GameState.from_save(snapshot)
+	Stories.act("watch", tid, 1, "guard")
+	Stories.act("seed", tid, 2, "share")
+	GameState.from_save(JSON.parse_string(JSON.stringify(GameState.to_save())))
+	check(GameState.gold() == before and Stories.road_risk("a", tid) == 0.5 and Stories.road_risk(tid, "b") == 0.5 and Stories.road_risk("a", "b") == 1.0, "bell covers only local roads")
+	var m: Market = GameState.markets[tid]
+	m.stock.grain = 0.0
+	GameState.Community.dawn(20)
+	GameState.Community.dawn(20)
+	check(m.available("grain") == 2, "shared seed supplies grain once each day")
+	m.stock.grain = int(m.target.grain) - 1
+	GameState.Community.dawn(21)
+	check(m.available("grain") == int(m.target.grain), "supply capped at target")
+	Stories.act("watch", tid, 1, "convoy")
+	check(Stories.records().watch.choice == "guard" and GameState.gold() == before, "permanent decision")
+
+
 func test_personal_stories() -> void:
 	const Stories = preload("res://src/quests/stories.gd")
 	var migrated := SaveSystem._migrate({"version": 17, "game": {"community": {"last": 10}}})
-	check(migrated.version == 18 and migrated.game.community.stories.is_empty() and migrated.game.community.last == 10, "v17 keeps community history")
+	check(migrated.version == SaveSystem.VERSION and migrated.game.community.stories.is_empty() and migrated.game.community.last == 10, "v17 keeps community history")
 	GameState.new_game(887078)
 	GameClock.set_time(8)
 	var tid := "isle_2"
@@ -1923,7 +2363,25 @@ func test_traders() -> void:
 	check(TradingHouse.hire(a, route, 300, false) == "", "hired a trader")
 	check(GameState.gold() == 5000 - 300 - TradingHouse.hire_fee(), "paid the fee and the stake")
 	var tr: Dictionary = GameState.traders[0]
+	check("Cargo: empty" in tr.log[-1] and "Purse: 300" in tr.log[-1], "first manifest records both cargo and stake")
 	check(int(tr.cargo.get(good, 0)) > 0, "they buy at the first stop (%d %s)" % [int(tr.cargo.get(good, 0)), good])
+	var autonomous := tr.duplicate(true)
+	autonomous.route[0].buy = TradingHouse.CAPTAIN
+	autonomous.route[0].max = 0
+	autonomous.stop = 0
+	autonomous.independent = true
+	autonomous.capital = 750
+	autonomous.cargo = {}
+	autonomous.paid = {}
+	check(TradingHouse.route_problem(autonomous.route) == "", "automatic road orders need no price ceiling")
+	var former_gold := GameState.gold()
+	var former_log: Array = autonomous.log.duplicate()
+	var former_prices := GameState.known_prices.duplicate(true)
+	GameState.known_prices.erase(b)
+	TradingHouse._trade_at(autonomous, a)
+	check(GameState.gold() == former_gold and int(autonomous.capital) == 750 and autonomous.cargo.is_empty(), "independent owner retains surplus and skips unknown markets")
+	check(autonomous.log == former_log, "no report from an independent trader")
+	GameState.known_prices = former_prices
 	var gold0 := GameState.gold()
 	var stock_b: float = GameState.markets[b].stock.get(good, 0.0)
 	GameClock.advance(TradingHouse.travel_hours(a, b) + 3.0)
@@ -2015,6 +2473,13 @@ func test_sites() -> void:
 	check(kinds.size() == Content.ids("sites").size(), "every kind of site appears (%s)" % str(kinds.keys()))
 	var again := WorldGen.generate(777)
 	check(again.sites.size() == w.sites.size() and again.sites[5].tile == w.sites[5].tile, "sites are deterministic")
+	# A runtime wreck must invalidate a previously empty chunk without moving.
+	var point := w.town_position(w.towns[0].id)
+	check(Sites.near(point).is_empty(), "no site at the plaza")
+	Ports.register_wreck({"id": "test_wreck", "tile": [w.tile_of(point).x, w.tile_of(point).y]})
+	check(Sites.near(point).get("id") == "test_wreck", "new shipwreck refreshes nearby sites")
+	for site in w.sites:
+		check(Sites.near(Sites.base_of(site)) == site, "interaction cache finds %s" % site.id)
 	# Searching a ruin: loot once, then nothing.
 	var ruin: Dictionary = w.sites.filter(func(s): return s.type == "ruin")[0]
 	var loot := Sites.loot_for(ruin)
@@ -2095,6 +2560,16 @@ func test_bounty() -> void:
 	var gold := GameState.gold()
 	check(GameState.quests.turn_in(q, tid) and GameState.gold() > gold, "paid on return")
 	check(Standing.points(tid) > 0.0, "and the town thinks better of you")
+
+
+func test_snow_camera() -> void:
+	var flake := Vector3(101, 49, 31)
+	var camera := Transform2D.IDENTITY.scaled(Vector2(3, 3))
+	var before := WeatherLayer._snow_position(flake, camera)
+	camera.origin += Vector2(-90, 30)
+	check(WeatherLayer._snow_position(flake, camera).is_equal_approx(before + camera.origin), "snow follows terrain during a pan")
+	camera = camera.scaled(Vector2(2, 2))
+	check(WeatherLayer._snow_position(flake, camera).is_equal_approx((before + Vector2(-90, 30)) * 2), "snow follows world zoom")
 
 
 func test_weather() -> void:

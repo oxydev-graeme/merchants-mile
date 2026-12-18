@@ -1,0 +1,56 @@
+{
+  "days": 10,
+  "expeditions": {
+    "cave_gold": 38, "island_gold": 65,
+    "caves": ["The Lantern Vault", "Chalk Hollows", "The Salt Steps", "Foxfire Cavern", "Copper Deep"],
+    "islets": ["Kestrel Cay", "Driftwood Key", "Pearl Shoal", "Little Beacon", "Saffron Cay"]
+  },
+  "company": {
+    "hire": 24, "expert_after": 5, "rival": "Copper Finch",
+    "staff": ["Nell", "Bram", "Iona", "Fenn", "Kit", "Sela", "Rune", "Vale"],
+    "shops": {
+      "Brewery": {"cost": 110, "wage": 2, "input": "grain", "output": "ale"},
+      "Weavery": {"cost": 210, "wage": 6, "input": "wool", "output": "cloth"}
+    }
+  },
+  "room_cost": 90,
+  "homes": [
+    {"name":"Inn room","price":90,"storage":20,"plots":1},
+    {"name":"Townhouse","price":240,"storage":60,"plots":2},
+    {"name":"Country estate","price":550,"storage":150,"plots":4}
+  ],
+  "furniture":{"stool":6,"fern":8,"table":14,"bookcase":18,"lamp":12,"rug":10},
+  "caretaker_fee":4,
+  "dog_fee":30,
+  "orchard_cost":60,
+  "recipes":[
+    {"name":"Herb broth","cost":{"grain":1,"herbs":1},"heal":30},
+    {"name":"Fisherman's stew","cost":{"fish":1,"herbs":1},"heal":50},
+    {"name":"Smoke fish","cost":{"fish":1,"salt":1},"good":"smoked_fish"}
+  ],
+  "crops": {
+    "grain":{"days":4,"yield":5,"season":"Autumn"},
+    "herbs":{"days":3,"yield":3,"season":"Spring"}
+  },
+  "seasons": [
+    {"name":"Spring","tint":"f6fff5","supply":{"herbs":1.35,"wool":1.2},"demand":{"tools":1.2},"fair":"Shearing Fair","goods":["wool","cloth"]},
+    {"name":"Summer","tint":"fff8e6","supply":{"fish":1.3,"grain":1.15},"demand":{"ale":1.3},"fair":"Lantern Tide","goods":["fish","ale"]},
+    {"name":"Autumn","tint":"ffe3bb","supply":{"grain":1.6},"demand":{"salt":1.3},"fair":"Harvest Feast","goods":["grain","wine"]},
+    {"name":"Winter","tint":"d3e4ff","supply":{"grain":0.65,"herbs":0.55,"fish":0.8},"demand":{"timber":1.4,"wool":1.3,"smoked_fish":1.3},"fair":"Hearth Night","goods":["timber","cloth"]}
+  ],
+  "rarities":[
+    {"name":"Uncommon","color":"9ad6a5","threshold":55},
+    {"name":"Rare","color":"82c4ff","threshold":85},
+    {"name":"Exceptional","color":"d0a0fa","threshold":97},
+    {"name":"Legendary","color":"ffcb69","threshold":100}
+  ],
+  "relics":[
+    {"name":"Salt Road Satchel","slot":"Kit","stat":"capacity","power":6},
+    {"name":"Ferryman's Boots","slot":"Kit","stat":"pace","power":3},
+    {"name":"Watchman's Coat","slot":"Kit","stat":"health","power":6},
+    {"name":"Copper Wayfinder","slot":"Charm","stat":"pace","power":2},
+    {"name":"Guild Seal","slot":"Charm","stat":"capacity","power":4},
+    {"name":"Amber Heart","slot":"Charm","stat":"health","power":5}
+  ],
+  "affixes":{"capacity":"of Burden","pace":"of the Wind","health":"of Resolve"}
+}

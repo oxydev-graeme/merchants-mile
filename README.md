@@ -4,9 +4,9 @@ A top-down pixel-art trading RPG set on a procedurally generated continent and i
 
 A fishing port has just landed a bumper catch. Do you take the fish inland before it spoils, buy salt and smoke it for a longer voyage, or bring grain back to the hungry port? Each choice changes what you carry, where you travel and how much time you can afford to lose.
 
-**[Download v0.18.1 Ã‚Â· Market Atlas](https://github.com/oxydev-graeme/merchants-mile/releases/tag/v0.18.1)**
+**[Download Merchant's Mile v1.0.0 for Windows and Linux](https://github.com/oxydev-graeme/merchants-mile/releases/tag/v1.0.0)**
 
-Extract the entire archive. On Windows, run `MerchantsMile.exe`. On Linux, run `./MerchantsMile.x86_64` from the extracted directory. Keep the game data alongside the executable.
+Extract the archive. Run `MerchantsMile.exe` on Windows or `./MerchantsMile.x86_64` on Linux. Back up older saves before upgrading. Version 1.0 writes save format 24.
 
 ## Your first day
 
@@ -14,6 +14,41 @@ Extract the entire archive. On Windows, run `MerchantsMile.exe`. On Linux, run `
 2. **Find a destination.** Ask around at the tavern, read the noticeboard or take a delivery job. A paid errand can cover the cost of exploring a new route.
 3. **Check the road.** Press **M** to see known towns, crossings and local danger. A nearby town across a river may be a long walk from the nearest bridge.
 4. **Keep a record.** Visit the next market to record its prices. Open **J** to compare towns, check deadlines and review transactions in Accounts. For a guided start, choose **Legacies > The Salt Road**.
+
+## Beyond the first day
+
+- Finish a resident's errand, then choose **Promise** in conversation. Check **J > Community** for deadlines, relationships and story progress. If you miss a deadline, return with one extra unit to make amends.
+- Keep or repair a promise to unlock **The Night Bell** and **The Seed Tin** under **Personal**. Each story needs a different friend. Your decisions affect road safety or the local grain market.
+
+- Press **M**, then **A** for the Atlas. Select a discovery to centre the map. Taverns give out tower charts.
+- Search a ruined tower and press **E** again. Walk with WASD or arrows. Open the chest with **E** and look for a blue arch to another tower. Esc returns to your entrance.
+- Search a wreck on an island shore and press **E** again to take a skiff to a nearby islet. Light both beacons in one visit to unlock the chest.
+
+- Open **Traders > Company** to name your firm for free. Preview costs before committing to a permanent workshop. Breweries pay 2 gold per batch and weaveries pay 6. Hire a worker and keep enough gold for materials and wages. Copper Finch competes for the same supplies, even while your worker is paused.
+- Check the company ledger for results across towns. After five profitable shifts a worker can complete two batches per day.
+
+- Ask at a tavern for a free treasure chart. Follow the golden X on M and search the tower with E. Open I > Relics to equip a kit and a charm. Unload cargo before removing a relic that you need for carrying capacity.
+- Check I > Calendar for changes to supply, demand and fairs. A year takes 40 game days. Fairs run on the last day of each ten-day season.
+- Buy a room at the inn for 90 gold, then choose **Enter your home**. Return to the same inn for free rest and a private garden. Your room, furniture, goods and crops stay in that town.
+
+### Your home
+
+Walk with WASD or the arrow keys. Press E near the bed, chest, stove, trophy shelf or exit. You can also click a station or use the tabs. Esc returns to the inn. Time pauses indoors until you rest.
+
+| Property | Purchase or upgrade | Storage | Plots |
+| --- | ---: | ---: | ---: |
+| Inn room | 90 gold | 20 units | 1 |
+| Townhouse | 240 gold | 60 units | 2 |
+| Country estate | 550 gold | 150 units | 4 |
+
+- **Furnish** lets you choose a piece and click an open tile. Use Pack away to move it without paying again. Keep a path to the door and each station. Rugs are walkable.
+- **Chest** stores ordinary durable goods. Hold Shift to transfer up to ten at once. **Gallery** displays a relic without changing equipment.
+- **Kitchen** uses ingredients from your pack. Cook broth or stew to heal, or preserve fish with salt.
+- **Grounds** plants all plots with one grain or herbs. Harvest after four or three growing days respectively. Winter pauses growth. From the townhouse onward a caretaker can harvest into storage and replant one seed for four gold per successful harvest. If storage or gold runs short, the crop waits.
+- **Orchards** cost 60 gold on an estate. Two apples ripen daily in autumn, up to 30 stored. Eat preserves made with three apples to recover 35 health.
+- **Pip** costs 30 gold to adopt. Choose whether your dog follows you or stays indoors.
+
+The world includes daily routines, working forges and saw benches, rabbits, visible freight, coastal lighting and storm fires. Watch for the public cart and coaster from 06:00 on successful trading days. A scythed strip stops brush fires. Fires burn out without damaging buildings or goods.
 
 ## Markets and the map
 
@@ -78,7 +113,7 @@ After dusk, a smuggler may visit a lit campfire with brandy, silk or tobacco. Or
 
 ## People, settlements and retirement
 
-Residents remember delivered letters and past favours. Visit friends again for news, personal requests or emergency help. You can sponsor a business, help an experienced trader become independent or dedicate a harbour granary. *The Brass Key* and *The Last Bolt* give you lasting choices about residents' futures. The [Community guide](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.1/docs/COMMUNITY.md) explains the consequences.
+Residents remember delivered letters and past favours. Visit friends again for news, personal requests or emergency help. You can sponsor a business, help an experienced trader become independent or dedicate a harbour granary. *The Brass Key* and *The Last Bolt* give you lasting choices about residents' futures. The [Community guide](https://github.com/oxydev-graeme/merchants-mile/blob/v1.0.0/docs/COMMUNITY.md) explains the consequences.
 
 Open **J > Legacies** to track an optional story. Press **L** on the map to find the current objective.
 
@@ -86,7 +121,7 @@ Open **J > Legacies** to track an optional story. Press **L** on the map to find
 - **The Last Atlas** takes you to three landmarks. Publishing your discoveries can attract competitors to your routes.
 - **A Town of Our Own** turns a camp into Market Square. Invite weavers or brewers, supply the first market days and build cottages. As the settlement grows, families source materials and export surplus through a neighbouring town.
 
-Manage households and name your settlement under **J > Community > Manage**. See [Living settlements](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.1/docs/SETTLEMENTS.md) for the founding requirements and delivery schedule. When you retire, your chronicle records the choices you made along the way.
+Manage households and name your settlement under **J > Community > Manage**. See [Living settlements](https://github.com/oxydev-graeme/merchants-mile/blob/v1.0.0/docs/SETTLEMENTS.md) for the founding requirements and delivery schedule. When you retire, your chronicle records the choices you made along the way.
 
 ## Default controls
 
@@ -97,6 +132,7 @@ Manage households and name your settlement under **J > Community > Manage**. See
 | Space or click a creature | Attack |
 | E / T | Interact / toggle torch |
 | I / B / X | Pack / build / dismantle |
+| R | Carry a market scythe to permanently clear the 3x3 area at your feet, including in build mode. Loose goods go into your pack until full. Cut plants do not yield crops. |
 | M / J | Map / journal |
 | F5 / F9 | Save / load |
 | F8 / Esc | Toggle sound / close a window or open the menu |
@@ -105,7 +141,7 @@ Manage households and name your settlement under **J > Community > Manage**. See
 
 ## Run from source
 
-Use the [v0.18.1 source tree](https://github.com/oxydev-graeme/merchants-mile/tree/v0.18.1) for the released game. The release builds use Godot 4.7.2 and GDScript. Run these commands from the project root with Godot on your PATH.
+Use the [v1.0.0 source tree](https://github.com/oxydev-graeme/merchants-mile/tree/v1.0.0) for the released game. The release builds use Godot 4.7.2 and GDScript. Run these commands from the project root with Godot on your PATH.
 
 ```bash
 godot --headless --path . --import
@@ -120,6 +156,6 @@ bash tools/shot.sh atlas --new --seed=777 --open=map --cmd=reveal --mapzoom=4 --
 
 The preview reveals the world and records prices for every town. In normal play, exploration and market visits uncover that information.
 
-[Development history](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.1/docs/STATUS.md) Ã‚Â· [Architecture](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.1/docs/ARCHITECTURE.md) Ã‚Â· [Adding content](https://github.com/oxydev-graeme/merchants-mile/blob/v0.18.1/docs/ADDING_CONTENT.md)
+[Development history](docs/STATUS.md) | [Architecture](docs/ARCHITECTURE.md) | [Adding content](docs/ADDING_CONTENT.md)
 
 Pixel art by Codex.

@@ -196,6 +196,8 @@ func _load(c: Vector2i) -> void:
 				if rail >= 0:
 					object_layer.set_cell(Vector2i(x, y), 0, Vector2i(variant, rail))
 				else:
+					if world.cleared.has(Vector2i(x, y)):
+						continue
 					var d := _decal_at(x, y, ground[i])
 					if d >= 0:
 						decal_layer.set_cell(Vector2i(x, y), 0, Vector2i(int(WorldModel.hash2(x, y, 313) * TilePalette.VARIANTS), d))

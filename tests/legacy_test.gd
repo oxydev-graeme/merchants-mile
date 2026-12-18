@@ -17,9 +17,10 @@ func take(key: String) -> void:
 
 func _ready() -> void:
 	await get_tree().process_frame
+	SaveSystem.slot_prefix = "user://test_legacy_"
 	var old := SaveSystem._migrate({"version": 11, "game": {}})
 	check(int(old.version) == SaveSystem.VERSION and old.game.legacy.is_empty(), "v11 migration")
-	for seed_id in [4242, 1, 2]:
+	for seed_id in [4242, 1, 53, 2]:
 		GameState.new_game(seed_id)
 		print("Seed ", seed_id)
 		for yard in ["smokehouse", "depot"]:
@@ -101,6 +102,8 @@ func _ready() -> void:
 						check(Ports.fare(nb.lane) == 0, "public fare")
 			take("retire" if yard == "depot" else "continue")
 			check(int(s.step) == 11, "ending")
+			if yard == "depot":
+				check(Legacies.chronicles().any(func(entry): return int(entry.seed) == seed_id and entry.yard == yard), "archive")
 			var runs := int(s.sailings)
 			Legacies.dawn(int(s.due))
 			check(int(s.sailings) == runs + 1, "route still sails")

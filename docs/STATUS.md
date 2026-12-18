@@ -2,6 +2,79 @@
 
 Update this at the end of every session: what changed, what's next, known issues.
 
+## v1.0.0 | Merchant's Mile (2026-12-18)
+
+- Release builds for Windows and Linux x64 use Godot 4.7.2. Save format stays at 24. See [release notes](releases/v1.0.0.md).
+- A purchase preview shows hiring cost, current materials and wages, break-even batches and warnings for unprofitable sites. Brewery wages are 2g per batch and weavery wages 6g. In the 40-day seed 4242 check with a funded business at every town, 8 of 43 breweries and 20 of 43 weaveries recovered setup costs, compared with 6 and 39 before tuning. Results vary by seed, local stock and trade.
+- Site prompts and discovery reuse candidates until the player changes chunk or a wreck appears. The accounts page skips copying the complete ledger when no filter is active. Run tools/release_check.tscn headless to repeat the site and workshop checks.
+- The 30-day route simulation on seeds 1, 2 and 3 averaged 144 gold/day using known prices and 85 on a fixed loop. The omniscient strategy averaged 1796. It is an upper bound, not a player target.
+
+## v0.26 development build | People and Promises (2026-12-18)
+
+- After a favour, choose Promise in conversation. Each resident has one optional unpaid request with an inclusive deadline. Keeping it improves emergency cash aid. Late delivery requires one extra unit to restore trust. Further errands preserve the outcome.
+- J > Community lists friends, deadlines, relationship history and personal stories. J > Legacies shows the earliest open promise. Each friend can host one story. The Night Bell and The Seed Tin unlock after keeping or repairing a promise. Their permanent endings change local road risk or grain supplies, or pay once.
+- Save v24 preserves earlier contacts and stories. Requests, dialogue and rewards live in data/legacies.json. See docs/COMMUNITY.md for details. Preview with --shot and --open=friend or --open=promises.
+- Next planned milestone is v1.0. Playtest the two-day deadline and the combined effect of road protection and market supply before release.
+
+## v0.25 development build | Uncharted Lands (2026-12-18)
+
+- M then A opens the Atlas. Select a discovery or known island port to centre the map. Blue dashed lines mark traversed passages.
+- Press E again at a searched ruined tower to enter a seeded maze. Pairs of towers share one chest and a two-way passage. An unpaired tower has a chest only. The far tower retains its own surface loot.
+- Searched island wrecks offer a skiff to a small walkable islet. Light both shore beacons during one visit. Personal shipwrecks never offer this trip. Both excursion types pause the surface world and return you to the entrance on Esc. Islets are separate scenes reached from existing islands. World generation and sea lanes are unchanged.
+- Save v23 stores progress under sites. Rewards and names live in data/travel.json. For previews use --open=cave, --open=islet or --open=atlas with --shot.
+- Next planned phase is v0.26 People and Promises. Playtest how shortcuts affect the value of long overland routes.
+
+## v0.24 development build | Merchant Dynasties (2026-12-18)
+
+- Traders > Company lets you name a firm, open one permanent workshop per town, hire a named worker and pause or resume production locally. The company ledger shows setup costs in net earnings and tracks rival operating profits separately.
+- At dawn a brewery converts grain to ale or a weavery converts wool to cloth through the local market. Workers skip shortages, losses and unaffordable orders. Experts can make a second batch after five successful shifts. Copper Finch gets first choice on even days and makes at most one batch per site each day.
+- Save v22 adds player.company. Rules live in data/travel.json and src/economy/company.gd. Preview with --open=traders --page=company --gold=500 in screenshot mode.
+- 75 focused checks and gameplay smoke passed. Long-run returns and competition still need balancing. Next planned phase is v0.25 Uncharted Lands.
+
+## v0.23 development build | Hearth and Home (2026-12-18)
+
+- Existing room owners can enter their home through the town inn. The indoor view uses the paused trade window. WASD or arrows move the player, E interacts and Esc returns to the inn. Rest explicitly advances the clock.
+- Room, townhouse and estate use the same floor plan with different finishes, storage and harvest multipliers. All use the inn entrance. No new outdoor building footprints. Furniture placement checks access to all four stations and the exit. Durable cargo keeps average purchase cost in the local chest. One relic can be displayed per home.
+- Cook, smoke fish, adopt Pip, hire a caretaker or grow an orchard. Harvest work stops without enough cash or storage. Pip follows the player and can stay indoors. Companion behaviour is visual only.
+- Save v21 retains v20 rooms and crops. New fields default to the original room tier. Rules live in data/travel.json and src/world/home.gd. For previews use --shot with --open=home, --open=home --estate --page=grounds or --dog --walk=right.
+- The focused rerun passed 126 checks including movement, room entry and exit, upgrades, storage, cooking, caretaker costs and reloads. Gameplay smoke and Legacy checks passed during development. Long-term upgrade economics and larger decoration collections still need playtesting.
+
+## v0.22 development build and first v0.23 feature (2026-12-18)
+
+- v0.21 Fortunes and Relics. Taverns offer one free chart at a time to the nearest unsearched tower by straight-line distance. The golden X on M marks it even in fog. Charted towers guarantee Rare or better. All towers and some wagon wrecks and abandoned camps yield seeded equipment. A player's sunken cargo never generates a relic. I > Relics holds one equipped kit and one charm plus the collection. Capacity checks protect swaps.
+- v0.22 The Four Seasons. Each season lasts ten days, starting with spring. I > Calendar lists the production and consumption multipliers applied at each hourly tick, including skipped time. Each fair adds daily demand of three units per market depth for each listed good. Weather uses seasonal lighting, autumn leaves and winter snow in place of rain. Fair effects are economic. Snow does not change collision or freeze rivers.
+- v0.23 first feature. Buy a room per town through the inn. Its private garden takes one grain or herbs. Harvest five grain after four growing days or three herbs after three. Autumn grain and spring herbs yield two extra. Winter pauses growth. Partial harvests wait for the player. The v0.23 entry above covers the completed indoor view.
+- Save v20 adds rooms, relics, equipment and an optional treasure target under player. The calendar derives from the existing clock. Content and tuning live in data/travel.json. Preview with --shot plus --open=relics, --open=calendar --day=24, --open=inn --garden --day=21 or --day=34 --cmd="weather rain".
+- Verification during development included 5,800 focused checks, campaign and gameplay smoke. A later 41-check run covered charts, gardens, map, tavern and save behaviour, followed by another passing smoke run. Counts overlap. Multi-year economic balancing and playtesting chart accessibility are still open.
+
+## v0.20 development build | Light and Atmosphere | 2026-12-18
+
+Dawn is rose coloured and dusk turns amber. Occupied windows spill light onto streets, lamps flicker and quay lanterns reflect offshore. Shoreline foam moves in bands. Rain follows gusts and draws rings on open water. The sky and local lights follow the clock.
+
+Storm flashes have an 8% chance to attempt ignition on nearby grass, hills or forest floor. Wind favours eastward spread and rain reduces spread and burn time. Roads, cleared tiles, town grounds and a two-tile buffer around structures block ignition. Each fire can reach 12 tiles over at most 18 seconds, with 30 seconds of cooldown. Fire is cosmetic, does no damage and clears on reload. Tune the wildfire section of data/config.json.
+
+## v0.19 development build | The Living World | 2026-12-18
+
+Residents favour the market in the morning and at lunch, work streets during the day and the inn in the evening or during storms. They use existing walk points. Watch the workbenches from 07:00 to 18:00. Rabbits graze and flee nearby movement. Loaded traders and independent owners pull carts. Fleet ships appear while under way.
+
+Successful daily Salt Road and Free Coast transactions mark the day in the existing legacy record. The visible cart and coaster leave at 06:00, stop at noon and return between 14:00 and 20:00. This timetable illustrates the dawn transfers without trading a second time. The journal shows the stops. Public freight has no extra cargo interactions.
+
+OpenGL preview arguments for seed 4242 with --shot include --freight=road --hour=10, --freight=sea --hour=9, --cmd="find port" --hour=20 and --cmd="tp 2152 1510;weather storm" --hour=19 --strike. The last forces a local ignition attempt for screenshots only.
+
+Focused runs passed 391 checks across town layout, weather, fire, clearing and settlements, then 118 checks covering the final carter and ship movement, traders and weather. Counts overlap. Gameplay smoke and campaign checks also passed. Long-session frame timing still needs profiling.
+
+## Working tree after v0.18.1 (2026-12-18)
+
+- Save v19 adds permanently cleared tiles. Carry a scythe from any market and press R to cut a 3x3 patch around your feet, also while building. Loose goods are collected up to capacity. Harvest plants before clearing if you want their yields. Trees, rocks, structures and roads are protected.
+- New world accepts a seed or a blank for a random start. Retiring creates a separate illustrated entry under Chronicles on the title screen. Each retirement writes its own local JSON file, independent of the eight playable slots. Existing retirements have no archive until recorded by this build.
+- Salt Road now scores the approach and return journey by connected road length. It prefers fishing ports and farming villages, checks salt and grain, and verifies a road to the mainland harbour. A regular harbour can host the yard when fishing ports are missing. On return, look for the smoking rack or loaded cart beside the market.
+- Traders can select Trader's choice at a road stop. This uses remembered destination stock and the same margin threshold as ships. Missing quotes can result in empty trips. Independent traders retain their proceeds. The journal shows cargo and purse changes per stop. Earlier reports opens the existing bounded log (five reports by road, eight by sea).
+- Reproduce the route check with Godot headless and res://tools/coast_sweep.tscn. Seeds 1 through 100 found one failure, 53. After the harbour fallback, 53 passed separately (456 road tiles) and both campaign branches passed on 4242, 1, 53 and 2. This checks the road graph, not walking collisions or elapsed play time.
+- res://tools/history_benchmark.tscn measures synthetic histories including disk and world regeneration. Full save/load in ms for 1k, 10k and 100k rows was 9/3198, 60/3221 and 436/3864 in one concurrent test run. At 100k rows opening Accounts took 202 ms and paging 13 ms.
+- The broad run passed 7,170 checks during development. Later targeted runs covered automatic trading, guidance, sea and community (99 checks) and the expanded Legacy scenarios. OpenGL previews checked seed entry, archive, trading reports and both yards. Use --shot with --yard=smokehouse or --yard=depot for the market previews and --open=records for the journal.
+- Outstanding validation includes actual travel to the first change (target 20-30 minutes), player discovery of Personal, natural trial margins, low-demand settlement growth, long-running independent routes, night combat with a cart and intermittent stalls on real saves. Check landmark accessibility and buyer routes separately. The original v0.12 lists below are historical.
+- Further design work includes conflicting Atlas clues and a traversable discovery, richer promises, escorts and missing caravans. World size remains fixed. The archive uses existing item art and a short account of the ending.
+
 ## v0.18.0 "Market Atlas" (2026-12-16)
 
 - Town reports show illustrated buy and sell grids, dated quotes and event banners. Journal, workshop and warehouse rows use the same goods art.
