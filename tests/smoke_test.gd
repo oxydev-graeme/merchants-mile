@@ -504,12 +504,12 @@ func _ready() -> void:
 	var view = main.ui.get_child(-1)
 	check(get_tree().paused and view.get("trip") != null, "E enters a searched tower")
 	if view.get("trip") != null:
-		view.feet = view.trip.CACHE
+		_walk_inside(view, view.trip.CACHE)
 		Input.parse_input_event(ev)
 		await _frames(2)
 		check(view.trip.record.get("cache", false), "E opens shared chest")
 		var exit_tower: Dictionary = view.trip.other
-		view.feet = view.trip.gate
+		_walk_inside(view, view.trip.gate)
 		Input.parse_input_event(ev)
 		await _frames(3)
 		check(not get_tree().paused and Sites.near(player.global_position) == exit_tower, "passage exits at paired tower")
@@ -537,3 +537,12 @@ func _frames(n: int) -> void:
 
 func _seconds(s: float) -> void:
 	await get_tree().create_timer(s).timeout
+
+
+func _walk_inside(view: Control, destination: Vector2i) -> void:
+	view.walk.walk_to(Vector2(destination) + Vector2(0.5, 0.5))
+	for i in 600:
+		view._process(1.0 / 30.0)
+		if view.walk.path.is_empty():
+			break
+	check(view.feet == destination, "walked through tower to %s" % destination)

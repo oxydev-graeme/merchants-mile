@@ -5,6 +5,8 @@ const CELL := 36
 const ORIGIN := Vector2(226, 124)
 signal leave(destination: Dictionary)
 var trip := Expedition.new()
+const IndoorWalk := preload("res://src/ui/indoor_walk.gd")
+var walk: IndoorWalk
 var feet: Vector2i
 var actor: SpriteAnimator
 var facing := Vector2.DOWN
@@ -19,6 +21,7 @@ func _ready() -> void:
 	_resize()
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	feet = trip.start
+	walk = IndoorWalk.new(feet, Rect2i(Vector2i.ZERO, Expedition.SIZE), _blocked)
 	actor = SpriteAnimator.new()
 	actor.setup("player")
 	actor.scale = Vector2(2, 2)
@@ -27,7 +30,7 @@ func _ready() -> void:
 	_caption(trip.title, 66, 24, UiKit.GOLD)
 	hint = _caption("", 98, 14, UiKit.TEXT)
 	feedback = _caption("", 604, 16, UiKit.GOLD)
-	_caption("WASD or arrows to walk     /     E to interact     /     Esc to return", 638, 14, UiKit.MUTED)
+	_caption("Click, WASD or arrows to walk     /     E to interact     /     Esc to return", 638, 14, UiKit.MUTED)
 	_update_hint()
 	get_tree().paused = true
 
@@ -51,21 +54,31 @@ func _point(p: Vector2i) -> Vector2:
 	return ORIGIN + Vector2(p) * CELL + Vector2.ONE * CELL / 2.0
 
 
+func _blocked(tile: Vector2i) -> bool:
+	return not trip.floor_tiles.has(tile)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		accept_event()
+		walk.walk_to((event.position - ORIGIN) / CELL)
+		queue_redraw()
+
+
 func _process(delta: float) -> void:
-	var goal := _point(feet) + Vector2(0, 11)
-	var moving := actor.position != goal
-	if moving:
-		actor.position = actor.position.move_toward(goal, delta * 230)
-	else:
-		var v := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-		if v.length() > 0.5:
-			facing = Vector2(signf(v.x), 0) if absf(v.x) > absf(v.y) else Vector2(0, signf(v.y))
-			var next := feet + Vector2i(facing)
-			if trip.floor_tiles.has(next):
-				feet = next
-				feedback.text = ""
-				_update_hint()
-	actor.animate(facing * 80 if moving else Vector2.ZERO, facing, delta)
+	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var had_target := not walk.path.is_empty()
+	walk.advance(delta, input)
+	if had_target and walk.path.is_empty():
+		queue_redraw()
+	actor.position = ORIGIN + walk.position * CELL + Vector2(0, 11)
+	if feet != walk.tile():
+		feet = walk.tile()
+		feedback.text = ""
+		_update_hint()
+	if walk.velocity.length() > 0.15:
+		facing = walk.velocity.normalized()
+	actor.animate(walk.velocity * 16, facing, delta)
 
 
 func _update_hint() -> void:
@@ -97,6 +110,8 @@ func _input(event: InputEvent) -> void:
 		leave.emit({})
 	elif event.is_action_pressed("interact"):
 		get_viewport().set_input_as_handled()
+		walk.stop()
+		queue_redraw()
 		if feet == trip.start:
 			leave.emit({})
 			return
@@ -153,6 +168,7 @@ func _draw() -> void:
 	if not trip.record.get("cache", false):
 		draw_rect(Rect2(c - Vector2(11, 7), Vector2(22, 5)), UiKit.GOLD)
 		draw_rect(Rect2(c - Vector2(3, 2), Vector2(6, 7)), UiKit.GOLD)
+	walk.draw_target(self, ORIGIN, CELL)
 
 
 func _skiff(c: Vector2) -> void:

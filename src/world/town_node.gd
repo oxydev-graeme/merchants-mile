@@ -21,6 +21,13 @@ const TITLES := {"Market": "The market", "Notices": "The notice board", "Inn": "
 ## the first tile you can stand on in front of one can be up to ~27 px below the sprite.
 const SERVICE_REACH := 30.0
 
+const Life := preload("res://src/world/village_life.gd")
+var _lots := {}
+var _doors := {}
+var _entrances := {}
+var _jobs: Array[String] = []
+var _next_visit := 0.0
+var _cursor := 0
 var town: Dictionary
 var _lamps: Array[PointLight2D] = []
 var _villagers: Array[Villager] = []
@@ -59,6 +66,10 @@ func rebuild() -> void:
 	_lamps.clear()
 	_villagers.clear()
 	_windows.clear()
+	_lots.clear()
+	_doors.clear()
+	_entrances.clear()
+	_jobs.clear()
 	_chimneys.clear()
 	_harbour = null
 	_build()
@@ -112,6 +123,7 @@ func _build() -> void:
 			v.workplace = jobs[i % jobs.size()] if not jobs.is_empty() else i % walk.size()
 			v.evening = inn
 			v.display_name = Errands.person_name(str(town.id), i)
+			v.door_used.connect(_open_door)
 			v.add_to_group("villagers")
 			add_child(v)
 			_villagers.append(v)
@@ -274,6 +286,12 @@ func _add_building(id: String, at: Vector2) -> void:
 		var trim := Trim.new()
 		trim.setup(town, id, at, tex.get_size())
 		s.add_child(trim)
+		if SERVICES.has(id):
+			var tab: String = SERVICES[id]
+			_lots[tab] = at
+			_doors[tab] = trim
+			if tab not in ["Market", "Notices", "Inn", "Tavern"]:
+				_jobs.append(tab)
 	var night := Visuals.sprite_or_null(id + "_night")
 	if night:  # windows that glow after dark, untouched by the night tint
 		if _unshaded == null:
@@ -331,6 +349,57 @@ func _puff_smoke(delta: float) -> void:
 		_chimneys[i] = c
 
 
+func _open_door(tab: String) -> void:
+	if _doors.has(tab):
+		_doors[tab].open_door()
+
+
+func _schedule(delta: float, hour: float) -> void:
+	if _villagers.is_empty():
+		return
+	_next_visit -= delta
+	if _next_visit > 0:
+		return
+	_next_visit = 0.28
+	if str(town.id) != GameState.current_town_id and not get_viewport_rect().grow(180).has_point(get_global_transform_with_canvas().origin):
+		return
+	_cursor = (_cursor + 1) % _villagers.size()
+	var v := _villagers[_cursor]
+	if v.talking:
+		return
+	var rain := Weather.state_at(GameClock.total_hours) in ["rain", "storm"] and str(town.biome) != "desert"
+	v.sheltering = rain
+	var tab := Life.destination(v.index, hour, rain, _jobs)
+	# Spread shoppers around the plaza instead of piling up on the stall.
+	if tab == "Market" and v.index != 0:
+		var stalls: Array = town.layout.walk
+		var stop := (v.index + floori(hour * 2)) % mini(stalls.size(), 5)
+		var aisle := "Shop%d" % stop
+		if aisle != v.destination:
+			var offset := Vector2.from_angle(v.index * 2.4) * 15
+			v.carrying = false
+			v.visit(aisle, position + Vector2(stalls[stop]) + offset)
+		return
+	if tab == "Freight":
+		var depot := "Warehouse" if _lots.has("Warehouse") else "Traders"
+		if v.destination in ["Market", depot] and (not v._route.is_empty() or v._wait > 0):
+			return
+		v.carrying = v.destination == "Market"
+		tab = depot if v.carrying else "Market"
+	else:
+		v.carrying = false
+	if tab == v.destination:
+		return
+	if not _lots.has(tab):
+		v.visit("", Vector2.ZERO)
+		return
+	if not _entrances.has(tab):
+		var at: Vector2 = position + _lots[tab]
+		_entrances[tab] = door_of(Rect2(at, Vector2.ZERO))
+	v.visit(tab, _entrances[tab])
+
+
+
 func _process(_delta: float) -> void:
 	var dark := GameClock.darkness()
 	var e := dark * 1.1 * Content.cfg_f("towns.lamp_energy", 0.9)
@@ -343,7 +412,8 @@ func _process(_delta: float) -> void:
 	for wnd in _windows:
 		var ph := float(wnd.get_meta("phase", 0.0))
 		var late := (h >= 23.0 or h < 5.0) and fposmod(ph * 7.3, 1.0) < 0.45
-		var want := 0.0 if late else smoothstep(0.3, 0.75, dark)
+		var threshold := 0.12 + 0.42 * fposmod(ph, 1.0)
+		var want := 0.0 if late else smoothstep(threshold, threshold + 0.35, dark)
 		wnd.modulate.a = want * (0.92 + 0.08 * sin(t * 5.0 + ph * 3.0))
 	_puff_smoke(_delta)
 	for b in _boats:  # moored boats ride the swell
@@ -351,8 +421,4 @@ func _process(_delta: float) -> void:
 			b.position.y = float(b.get_meta("y")) + sin(t * 1.3 + float(b.get_meta("phase"))) * 0.8
 	if _beacon:
 		_beacon.energy = dark * 1.6 * (0.85 + 0.15 * sin(t * 2.0))
-	# Most townsfolk go indoors after dark; a couple stay out.
-	var storm := Weather.state_at(GameClock.total_hours) == "storm" and GameState.world.biome_id(GameState.world.biome_at(town.tile.x, town.tile.y)) != "desert"
-	for i in _villagers.size():
-		_villagers[i].sheltering = storm
-		_villagers[i].indoors = dark > 0.6 and i >= 1 + _villagers.size() / 4
+	_schedule(_delta, h)

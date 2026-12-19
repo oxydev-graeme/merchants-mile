@@ -2,6 +2,12 @@
 
 Update this at the end of every session: what changed, what's next, known issues.
 
+## v1.1.0 | The Living Village (2026-12-19)
+
+Residents walk to work, visit the market and shelter from rain. Meet them inside town buildings, listen for price leads at tavern tables and inspect stock on display. The home and ten service interiors share continuous walking, diagonal input and click paths. Expeditions use the same controls. Save format remains 24.
+
+Run `bash tools/test.sh` for the release checks, including the interior and village scenes. See [release notes](releases/v1.1.0.md).
+
 ## v1.0.1 | Woodland graphics pass (2026-12-19)
 
 New tree silhouettes, terrain, ground detail, animals and seasonal shading share the HD grid. Wind moves crowns by whole texels. The title has a new riverbank, framing and compact menu layout. HUD meters and shortcut hints have higher contrast. World scale, collisions and save format are unchanged.
@@ -237,9 +243,8 @@ Save v12 migrates existing worlds without starting a story. Start with
 - **Rain splashes stay on the ground** where they land instead of sliding with the camera.
 - **Town buildings** (v0.10): every service is its own building round the square: market stall,
   notice board, inn, tavern, smithy, trading house (Traders), workshop yard (Workshop), and a stable
-  where the town sells animals (else that lot is a house). Walk up and press E: the town window
-  opens on that building's tab only. Gold name tags float over them when you're near. No
-  interiors (Graeme's call). Art from Codex round 12 (smithy, stable, trading house, workshop
+  where the town sells animals (else that lot is a house). Press E to enter, then E to use the counter or leave at the door.
+  Gold name tags float over nearby buildings. Outdoor market stalls and boards open directly. Art from Codex round 12 (smithy, stable, trading house, workshop
   yard, steel tools, swords, letter); `"stand_in"` in visuals.json covers any future building.
 - **Townsfolk**: every villager has a name. E beside one: a line of chatter (a price heard on the
   road, the weather, the country; data/chatter.json), or an **errand** (quest template "errand",

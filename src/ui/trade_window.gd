@@ -6,7 +6,7 @@ extends Control
 ## TradingHouse). The header shows the town's size and where you stand there (Standing).
 ## Smithy (mend, buy and upgrade tools and weapons: Gear).
 ## Each tab belongs to a building in the town (TownNode.SERVICES): walking up to the inn and
-## pressing E opens the window showing only the Inn tab. open() without a service shows them all
+## pressing E enters the inn. Its counter opens only the Inn tab. open() without a service shows them all
 ## (debug shots).
 ## Pauses the game while open. Market rows are built once per opening and updated in place,
 ## so keyboard focus survives a trade. Shift = 10 units, Ctrl = as many as possible.
@@ -31,6 +31,11 @@ var _notices: VBoxContainer
 var _inn: VBoxContainer
 var _home: Control
 var _shop: Control
+var _interior: Control
+var _room_floor: Control
+var _guide: Control
+var _conversation: TalkWindow
+var _back_to_room: Button
 var _stable: VBoxContainer
 var _tavern: VBoxContainer
 var _workshop: VBoxContainer
@@ -166,6 +171,9 @@ func _ready() -> void:
 	_hint.clip_text = true
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	foot.add_child(_hint)
+	_back_to_room = UiKit.button("Back to room", _show_room)
+	_back_to_room.hide()
+	foot.add_child(_back_to_room)
 	foot.add_child(UiKit.button("Close", close))
 	# open() refreshes unconditionally. Never reprice a hidden market on pack changes.
 	Events.inventory_changed.connect(func():
@@ -232,9 +240,136 @@ func open(p_town_id: String, p_service: String = "") -> void:
 	_reset_market()
 
 
+## Physical doorways lead into a room. Outdoor stalls still open directly.
+func visit(tid: String, tab: String) -> void:
+	open(tid, tab)
+	if not preload("res://src/ui/home_floor.gd").GOODS.has(tab):
+		return
+	var black := ColorRect.new()
+	black.color = Color.BLACK
+	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(black)
+	_interior = black
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	black.add_child(center)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 12)
+	center.add_child(body)
+	var title := UiKit.label(_title.text, 20, UiKit.GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(title)
+	var room := preload("res://src/ui/home_floor.gd").new()
+	_room_floor = room
+	room.service = tab
+	room.tid = tid
+	Sfx.set_room(tab.to_lower())
+	room.facing = Vector2.UP
+	room.interact.connect(_use_room)
+	body.add_child(room.framed())
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	actions.add_theme_constant_override("separation", 18)
+	body.add_child(actions)
+	actions.add_child(UiKit.label("Click or WASD to walk", 15, UiKit.MUTED))
+	var action := "Use counter" if room.staffed else "Ring bell"
+	var counter := UiKit.button("E   /   " + action, _use_room.bind("counter"))
+	actions.add_child(counter)
+	var leave := UiKit.button("Esc   /   Leave", close)
+	actions.add_child(leave)
+	room.at_door.connect(func(at_exit: bool):
+		counter.text = action if at_exit else "E   /   " + action
+		leave.text = "E or Esc   /   Leave" if at_exit else "Esc   /   Leave")
+	_guide = preload("res://src/ui/room_panel.gd").new()
+	black.add_child(_guide)
+	_guide.setup(room, tid, tab)
+	_guide.talk.connect(_meet)
+	_guide.changed.connect(_room_changed)
+	_back_to_room.show()
+	_show_room()
+	black.modulate = Color.BLACK
+	black.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).tween_property(black, "modulate", Color.WHITE, 0.32)
+	Sfx.play("creak", -13)
+
+
+func _room_changed() -> void:
+	_refresh()
+	if service == "Tavern":
+		_build_tavern()
+
+
+func _meet(person: Villager) -> void:
+	if not is_instance_valid(person) or _conversation:
+		return
+	_room_floor.walk.stop()
+	_interior.process_mode = Node.PROCESS_MODE_DISABLED
+	_conversation = TalkWindow.new()
+	_conversation.nested = true
+	add_child(_conversation)
+	_conversation.closed.connect(_end_conversation)
+	_conversation.open(person)
+
+
+func _end_conversation() -> void:
+	_conversation.queue_free()
+	_conversation = null
+	_interior.process_mode = Node.PROCESS_MODE_INHERIT
+	_room_changed()
+	_guide.overview()
+
+
+func _show_room() -> void:
+	_guide.overview()
+	_shop.hide()
+	_interior.process_mode = Node.PROCESS_MODE_INHERIT
+	_interior.show()
+
+
+func _use_room(station: String) -> void:
+	if station == "exit":
+		close()
+	else:
+		if not _room_floor.staffed:
+			Sfx.play("counter_bell", -8)
+		_room_floor.walk.stop()
+		_interior.hide()
+		_interior.process_mode = Node.PROCESS_MODE_DISABLED
+		_shop.show()
+
+
+func _exit_tree() -> void:
+	if _interior or _home:
+		Sfx.set_room("")
+
+
+func _clear_room() -> void:
+	if _interior:
+		_interior.hide()
+		_interior.process_mode = Node.PROCESS_MODE_DISABLED
+		_back_to_room.hide()
+		_interior.queue_free()
+		_interior = null
+		_room_floor = null
+		_guide = null
+		_shop.show()
+
+
 func close() -> void:
 	if not visible:
 		return
+	if _conversation:
+		_conversation.close()
+	if _interior:
+		var shade := ColorRect.new()
+		shade.color = Color.BLACK
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		get_parent().add_child(shade)
+		var fade := shade.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		fade.tween_property(shade, "modulate:a", 0.0, 0.26)
+		fade.tween_callback(shade.queue_free)
+	Sfx.set_room("")
+	_clear_room()
 	visible = false
 	get_tree().paused = false
 	closed.emit()
@@ -257,7 +392,11 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _home != null:
+	if _home != null or _conversation:
+		return
+	if _interior and _interior.visible and event.is_action_pressed("interact"):
+		_use_room(_room_floor.nearby())
+		get_viewport().set_input_as_handled()
 		return
 	if visible and (event.is_action_pressed("ui_cancel") or (event.is_action_pressed("interact") and not _search.has_focus())):
 		close()
@@ -1093,7 +1232,12 @@ func _build_smithy() -> void:
 		var why := Gear.can_upgrade(str(g))
 		var gid := str(g)
 		_smithy.add_child(_smith_row(str(up.to), "Your %s, reforged in steel: %s. %s" % [_good_name(gid), " + ".join(parts), why], "Forge", why == "", func():
-			_smith_result(Gear.upgrade(gid), "The smith forges you a %s." % _good_name(str(up.to)))))
+			var result := Gear.upgrade(gid)
+			_smith_result(result, "The smith forges you a %s." % _good_name(str(up.to)))
+			if result == "" and _interior:
+				_room_floor.commission = str(up.to)
+				_room_floor.finish_time = _room_floor.clock + 3.6
+				_show_room()))
 	if not any:
 		_smithy.add_child(UiKit.label("Bring an iron axe, pickaxe or sword (and some iron ore) and the smith will make steel of it.", 14, UiKit.MUTED))
 
@@ -1203,6 +1347,7 @@ func enter_home() -> void:
 	interior.leave.connect(_leave_home)
 	_shop.hide()
 	_home = interior
+	Sfx.set_room("home")
 	add_child(interior)
 
 
@@ -1210,6 +1355,7 @@ func _leave_home() -> void:
 	_home.process_mode = Node.PROCESS_MODE_DISABLED
 	_home.queue_free()
 	_home = null
+	Sfx.set_room(service.to_lower() if _interior else "")
 	_shop.show()
 	_refresh()
 	_build_inn()

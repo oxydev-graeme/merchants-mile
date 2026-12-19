@@ -1414,7 +1414,7 @@ func test_home() -> void:
 	check(window._home != null and not window._shop.visible, "enter from inn")
 	var floor_view: Control = window._home.floor_view
 	Input.action_press("move_up")
-	floor_view._process(0.05)
+	floor_view._process(0.22)
 	Input.action_release("move_up")
 	floor_view._process(0.25)
 	check(floor_view.feet == Vector2i(7, 7), "indoor movement")

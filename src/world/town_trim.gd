@@ -7,6 +7,14 @@ const LINEN := Color("f3d9a0")
 const SHADOW := Color("30212c64")
 var _density := Visuals.density()
 var frame := 0
+var door_time := 0.0
+
+
+func open_door() -> void:
+	door_time = 1.2
+	set_process(true)
+	queue_redraw()
+
 var yard := ""
 var kind: String
 var cloth: Color
@@ -31,6 +39,9 @@ func setup(town: Dictionary, id: String, at: Vector2, extent: Vector2) -> void:
 
 
 func _process(_delta: float) -> void:
+	if door_time > 0:
+		door_time = maxf(door_time - _delta, 0)
+		queue_redraw()
 	var tick := int(Time.get_ticks_msec() / 100) + seed_value % 17
 	if frame == tick:
 		return
@@ -53,6 +64,11 @@ func _draw() -> void:
 	if kind == "square":
 		_square()
 		return
+	if door_time > 0 and kind != "market_stall":
+		var gap := roundi(9 * sin(PI * door_time / 1.2))
+		_box(-5, -14, gap + 1, 14, Color("392431"))
+		_box(-5, -12, maxi(1, gap), 11, Color("efae50"))
+		_box(-5, 0, gap, 3, Color("ffe29477"))
 	# Keep the front path clear. The mirrored trim belongs to the same y-sort item.
 	draw_set_transform(Vector2.ZERO, 0, Vector2(side, 1))
 	if kind == "market_stall":

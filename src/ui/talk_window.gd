@@ -9,6 +9,7 @@ signal closed
 const Promises := preload("res://src/quests/promises.gd")
 const Stories = preload("res://src/quests/stories.gd")
 
+var nested := false
 var villager: Villager
 var _who: Label
 var _line: Label
@@ -51,7 +52,8 @@ func _ready() -> void:
 func open(v: Villager) -> void:
 	villager = v
 	v.talking = true
-	v.face(get_tree().get_first_node_in_group("player").global_position)
+	if not nested:
+		v.face(get_tree().get_first_node_in_group("player").global_position)
 	Events.villager_talked.emit(v.town_id, v.index)
 	_face.texture = Visuals.sprite(_still_id(v))
 	_who.text = v.display_name
@@ -267,7 +269,7 @@ func close() -> void:
 	visible = false
 	if is_instance_valid(villager):
 		villager.talking = false
-	get_tree().paused = false
+	get_tree().paused = nested
 	closed.emit()
 
 

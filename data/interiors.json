@@ -1,0 +1,12 @@
+{
+  "Inn":       {"left": 6, "right": 6, "cut": [4, 4], "counter": 0},
+  "Tavern":    {"left": 7, "right": 7, "cut": [0, 0], "counter": 0},
+  "Stable":    {"left": 5, "right": 8, "cut": [5, 0], "counter": 1},
+  "Smithy":    {"left": 8, "right": 5, "cut": [0, 5], "counter": -1},
+  "Workshop":  {"left": 6, "right": 8, "cut": [3, 0], "counter": 1},
+  "Traders":   {"left": 8, "right": 8, "cut": [1, 1], "counter": 0},
+  "Harbour":   {"left": 7, "right": 6, "cut": [1, 4], "counter": -1},
+  "Shipyard":  {"left": 5, "right": 7, "cut": [4, 1], "counter": 1},
+  "Warehouse": {"left": 8, "right": 6, "cut": [0, 3], "counter": -1},
+  "Customs":   {"left": 6, "right": 7, "cut": [4, 2], "counter": 0}
+}

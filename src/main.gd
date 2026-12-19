@@ -556,7 +556,7 @@ func use_at(pos: Vector2) -> Dictionary:
 				"marker": pos,
 				"goal": func() -> Vector2: return door,
 				"reached": func() -> bool: return GameState.current_town_id == tid and str(TownNode.service_near(town, player.global_position).get("tab", "")) == tab,
-				"use": func() -> void: trade.open(tid, tab),
+				"use": func() -> void: trade.visit(tid, tab),
 			}
 	return {}
 
@@ -601,7 +601,7 @@ func _interact_town() -> void:
 		return
 	var s := TownNode.service_near(GameState.world.town_by_id[tid], player.global_position)
 	if not s.is_empty():
-		trade.open(tid, str(s.tab))
+		trade.visit(tid, str(s.tab))
 		return
 	Events.message.emit("Walk up to a building to use it: the market stall, notice board, inn, tavern, smithy, trading house%s." % (" or stable" if TownNode.has_stable(GameState.world.town_by_id[tid]) else ""))
 

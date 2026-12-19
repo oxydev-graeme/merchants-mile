@@ -8,6 +8,14 @@ extends Node2D
 ## While you talk they stop and face you.
 
 const SPEED := 22.0
+signal door_used(tab: String)
+var destination := ""
+var inside := ""
+var carrying := false:
+	set(value):
+		if carrying != value:
+			carrying = value
+			queue_redraw()
 
 var indoors := false
 var town_id := ""
@@ -38,6 +46,7 @@ func setup(walk_points: Array, p_sprite_id: String, seed_value: int, junctions: 
 	_anim = SpriteAnimator.new()
 	_anim.setup(p_sprite_id)
 	_anim.material = Visuals.swap_material(p_sprite_id, seed_value)  # random clothes
+	_anim.show_behind_parent = true
 	add_child(_anim)
 	_wait = _rng.randf_range(0.0, 3.0)
 
@@ -57,24 +66,74 @@ func _process(delta: float) -> void:
 	var want := 0.0 if indoors else 1.0
 	modulate.a = move_toward(modulate.a, want, delta * 0.8)
 	visible = modulate.a > 0.01
-	if talking:
+	if talking or inside != "":
 		return
+	if carrying:
+		queue_redraw()
 	if _wait > 0.0:
 		_wait -= delta
 		_anim.animate(Vector2.ZERO, Vector2.DOWN, delta)
 		return
 	if _route.is_empty():
-		_plan()
+		if destination == "":
+			_plan()
+		else:
+			_anim.animate(Vector2.ZERO, Vector2.UP, delta)
 		return
 	var to := _route[0] - position
 	if to.length() < 2.0:
 		_route.remove_at(0)
 		if _route.is_empty():
-			_wait = _rng.randf_range(1.5, 6.0)
+			if destination == "":
+				_wait = _rng.randf_range(1.5, 6.0)
+			else:
+				_arrive()
 		return
-	var v := to.normalized() * SPEED
-	position += v * delta
+	var v := to.normalized() * SPEED * (1.65 if sheltering else 1.0)
+	position += (v * delta).limit_length(to.length())
 	_anim.animate(v, to.normalized(), delta)
+
+
+## A resident is present in a room only after actually reaching its door.
+func visit(tab: String, door: Vector2) -> void:
+	if talking or tab == destination:
+		return
+	if inside != "":
+		door_used.emit(inside)
+	inside = ""
+	indoors = false
+	destination = tab
+	_route.clear()
+	_wait = 0.0
+	if tab == "":
+		return
+	for point in Pathfinder.find_path(global_position, door):
+		_route.append(point - get_parent().global_position)
+	if _route.is_empty() and global_position.distance_to(door) > 6:
+		destination = ""
+		return
+	if _route.is_empty():
+		_route.append(door - get_parent().global_position)
+
+
+func _arrive() -> void:
+	if destination == "Market" or destination.begins_with("Shop"):
+		_wait = 2.5
+	elif carrying:
+		carrying = false
+		door_used.emit(destination)
+		_wait = 2.0
+		queue_redraw()
+	else:
+		inside = destination
+		indoors = true
+		door_used.emit(destination)
+
+
+func _draw() -> void:
+	if carrying:
+		draw_texture_rect(Visuals.item("parcel"), Rect2(-6, -12 + roundi(sin(Time.get_ticks_msec() * 0.009)), 12, 12), false)
+
 
 
 func follow_lane(points: Array, art: String, resident_seed: int) -> void:

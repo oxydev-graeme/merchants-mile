@@ -18,32 +18,41 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	room = Home.local(tid)
 	rules = Content.single("travel")
-	var modal := UiKit.modal(Vector2(914, 496))
-	add_child(modal[0])
-	var body: VBoxContainer = modal[1]
-	title = UiKit.label("", 20, UiKit.GOLD)
-	body.add_child(title)
-	var tabs := HBoxContainer.new()
-	body.add_child(tabs)
-	for tab in ["Home", "Furnish", "Chest", "Kitchen", "Gallery", "Grounds"]:
-		tabs.add_child(UiKit.button(tab, select_page.bind(tab)))
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tabs.add_child(spacer)
-	tabs.add_child(UiKit.button("Back to inn", leave.emit))
+	var black := ColorRect.new()
+	black.color = Color.BLACK
+	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(black)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	body.add_child(row)
+	row.add_theme_constant_override("separation", 28)
+	center.add_child(row)
 	floor_view = FloorView.new()
 	floor_view.room = room
 	floor_view.interact.connect(_interact)
 	floor_view.place.connect(_place)
-	row.add_child(floor_view)
+	row.add_child(floor_view.framed())
+	var panel := UiKit.panel()
+	panel.custom_minimum_size = Vector2(466, 600)
+	row.add_child(panel)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 10)
+	panel.add_child(body)
+	title = UiKit.label("", 20, UiKit.GOLD)
+	body.add_child(title)
+	var tabs := GridContainer.new()
+	tabs.columns = 3
+	body.add_child(tabs)
+	for tab in ["Home", "Furnish", "Chest", "Kitchen", "Gallery", "Grounds"]:
+		var button := UiKit.button(tab, select_page.bind(tab))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tabs.add_child(button)
 	scroll = ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(372, 352)
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(372, 260)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	row.add_child(scroll)
+	body.add_child(scroll)
 	menu = VBoxContainer.new()
 	menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	menu.add_theme_constant_override("separation", 8)
@@ -52,12 +61,15 @@ func _ready() -> void:
 	body.add_child(prompt)
 	message = UiKit.label("", 14, UiKit.GOLD)
 	body.add_child(message)
+	for line in [title, prompt, message]:
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(UiKit.button("Back to inn", leave.emit))
 	_refresh()
 
 
 func _process(_delta: float) -> void:
 	var near := floor_view.nearby()
-	prompt.text = "WASD to walk    /    E to interact    /    Esc to return to the inn"
+	prompt.text = "Click or WASD to walk    /    E to interact    /    Esc to return to the inn"
 	if near != "":
 		prompt.text += "    /    Nearby: " + near.capitalize()
 
@@ -81,6 +93,7 @@ func _interact(station: String) -> void:
 
 
 func select_page(tab: String) -> void:
+	floor_view.walk.stop()
 	page = tab
 	floor_view.brush = ""
 	message.text = ""
@@ -104,7 +117,7 @@ func _refresh() -> void:
 	if page == "Gallery" and room.get("display", "") != "":
 		_line("On display: " + str(GameState.player.relics[room.display].name), true)
 	var level := int(room.get("level", 0))
-	title.text = "%s   /   %s     -     %d gold     -     Day %d" % [GameState.town_name(tid), home.name, GameState.gold(), GameClock.day()]
+	title.text = "%s   /   %s\n%d gold   /   Day %d" % [GameState.town_name(tid), home.name, GameState.gold(), GameClock.day()]
 	match page:
 		"Home":
 			_line("Hearth and home", true)
@@ -232,12 +245,14 @@ func _display(id: String) -> void:
 
 
 func _brush(item: String) -> void:
+	floor_view.walk.stop()
 	floor_view.brush = item
 	message.text = "Selected: " + item.capitalize()
 
 
 func _place(t: Vector2i) -> void:
 	_done(Home.arrange(tid, t, floor_view.brush, floor_view.feet))
+	floor_view.walk.resolve_overlap()
 
 
 func _move(g: String, deposit: bool) -> void:

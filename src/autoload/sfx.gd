@@ -26,6 +26,9 @@ var _last_played: Dictionary = {}
 var _amb_day: AudioStreamPlayer
 var _amb_night: AudioStreamPlayer
 var _amb_rain: AudioStreamPlayer
+var _room_player: AudioStreamPlayer
+var _indoor_mix := 0.0
+var room_style := ""
 var _enabled := true
 signal fire_audio_ready
 var _fire_loader: Thread
@@ -99,7 +102,22 @@ func _exit_tree() -> void:
 		_fire_loader.wait_to_finish()
 
 
-func _process(_delta: float) -> void:
+## Called by TradeWindow for the entire visit, including counter menus.
+func set_room(style: String) -> void:
+	if style == room_style:
+		return
+	room_style = style
+	if not _enabled:
+		return
+	if _room_player:
+		_room_player.stop()
+		_room_player.queue_free()
+		_room_player = null
+	if style != "":
+		_room_player = _ambience_player("ambience_room_" + style)
+
+
+func _process(delta: float) -> void:
 	if _fire_loader and not _fire_loader.is_alive():
 		var sounds: Dictionary = _fire_loader.wait_to_finish()
 		_fire_loader = null
@@ -112,10 +130,13 @@ func _process(_delta: float) -> void:
 		return
 	var dark := GameClock.darkness()
 	var base := Content.cfg_f("audio.ambience_db", -16.0)
-	_amb_day.volume_db = _fade_db(base, 1.0 - dark)
-	_amb_night.volume_db = _fade_db(base, dark)
+	_indoor_mix = move_toward(_indoor_mix, 1.0 if _room_player else 0.0, delta * 4)
+	if _room_player:
+		_room_player.volume_db = _fade_db(base, _indoor_mix)
+	_amb_day.volume_db = _fade_db(base, (1.0 - dark) * (1.0 - _indoor_mix))
+	_amb_night.volume_db = _fade_db(base, dark * (1.0 - _indoor_mix))
 	if _amb_rain:
-		_amb_rain.volume_db = _fade_db(base + Content.cfg_f("audio.rain_db", 4.0), rain_level)
+		_amb_rain.volume_db = _fade_db(base + Content.cfg_f("audio.rain_db", 4.0), rain_level * (1.0 - 0.72 * _indoor_mix))
 
 
 func _fade_db(base: float, amount: float) -> float:

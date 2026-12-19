@@ -280,7 +280,7 @@ Graeme's second "new features" list.
   scaling to them. That breaks pillar 4 (no kill XP, avoiding fights is never wrong), and enemies
   that scale with you make levels pointless. Graeme agreed: harder country further from the start;
   progression stays money, gear and transport. Creature speed is capped so running stays possible.
-- **Service buildings, no interiors** (Graeme's choice): walk to the building, E opens its tab.
+- **Service buildings** open into walkable rooms on black. E uses the counter from anywhere except the doorway. Market stalls and notice boards open directly.
 - **Every town has every service building**; the stable lot is a house where no animals are sold,
   so a town that opens a stable later doesn't move anything.
 - **Tool tiers + wear**: gives iron ore and the smith a job and makes tools a running cost. Steel
