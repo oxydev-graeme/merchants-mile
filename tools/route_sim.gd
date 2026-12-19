@@ -505,7 +505,7 @@ func _neighbours(town: String) -> Array:
 
 ## Buy one ship of class `cls` at the best shipyard and give her the best two-port loop by live
 ## prices (or, with `lazy`, the first route that will do), then let `days` pass. The player
-## does nothing else. {"cls", "route", "per_day" (gold home per day, net of upkeep), "payback"
+## does nothing else. {"cls", "route", "per_day" (net gain per day, cargo at cost), "payback"
 ## (days to earn her price back), "sank"}.
 func fleet_run(cls: String, days: int, lazy: bool = false) -> Dictionary:
 	GameState.new_game(seed_value)
@@ -563,6 +563,13 @@ func fleet_run(cls: String, days: int, lazy: bool = false) -> Dictionary:
 	if alive and verbose:
 		for l in tr.log:
 			lines.append(str(l))
+	# A ship still at sea has working capital tied up in unsold goods.
+	# Value these at cost so the last departure isn't counted as a loss.
+	if alive:
+		for cost in tr.paid.values():
+			net += int(cost)
+	else:
+		net -= int(d.price)
 	var per_day := float(net) / days
 	return {"cls": cls, "route": "%s <> %s (%s / %s)%s" % [GameState.town_name(home), GameState.town_name(str(best.other)), route[0].buy, route[1].buy, " " + why if why != "" else ""],
 		"per_day": per_day, "payback": float(d.price) / per_day if per_day > 0.0 else INF, "sank": not alive}

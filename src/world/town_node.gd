@@ -119,6 +119,7 @@ func _build() -> void:
 			var v := Villager.new()
 			v.setup(walk, ["villager_a", "villager_b", "villager_c"][i % 3], hash(str(town.id)) + i * 7919, layout.get("junctions", {}))
 			v.town_id = str(town.id)
+			v._anim.self_modulate = Color(["d8f3ca","cbeaff","ffdcc9","ffceac","fff0c1"][inlay.district])
 			v.index = i
 			v.workplace = jobs[i % jobs.size()] if not jobs.is_empty() else i % walk.size()
 			v.evening = inn
@@ -286,6 +287,13 @@ func _add_building(id: String, at: Vector2) -> void:
 		var trim := Trim.new()
 		trim.setup(town, id, at, tex.get_size())
 		s.add_child(trim)
+		if id.begins_with("house"):
+			var walls := ShaderMaterial.new()
+			walls.shader = preload("res://src/world/regional_house.gdshader")
+			walls.set_shader_parameter("roof",Color(["65833d","427fab","bb6635","d49357","cfa64d"][trim.district]))
+			walls.set_shader_parameter("plaster",Color(["deb77e","fffaf0","969492","e7ab69","e5c990"][trim.district]))
+			walls.set_shader_parameter("phase",WorldModel.hash2(int(at.x),int(at.y),81)*0.22-0.11)
+			s.material = walls
 		if SERVICES.has(id):
 			var tab: String = SERVICES[id]
 			_lots[tab] = at

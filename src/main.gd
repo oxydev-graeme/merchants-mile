@@ -48,6 +48,9 @@ var _args: Dictionary = {}
 var cam: Camera2D
 
 
+var country_window := preload("res://src/ui/country_window.gd").new()
+var countryside := preload("res://src/world/backcountry.gd").new()
+
 func _ready() -> void:
 	Controls.ensure()
 	UiKit.install_theme()
@@ -82,6 +85,7 @@ func _ready() -> void:
 	life_low.name = "LifeLow"
 	add_child(life_low)
 
+	add_child(countryside)
 	entities = Node2D.new()
 	entities.name = "Entities"
 	entities.y_sort_enabled = true
@@ -234,6 +238,7 @@ func _ready() -> void:
 		entities.add_child(sn))
 	console = Console.new()
 	console.main = self
+	ui.add_child(country_window)
 	ui.add_child(console)
 	hud.pack_pressed.connect(func(): if not get_tree().paused: inventory.open())
 	hud.menu_pressed.connect(func(): if not get_tree().paused: pause_menu.open())
@@ -285,6 +290,11 @@ func _process(delta: float) -> void:
 	if hud.context_prompt == "" and GameState.current_town_id == "":
 		var site := Sites.near(player.global_position)
 		hud.context_prompt = Sites.prompt(site) if not site.is_empty() else Mining.prompt(player.global_position, player.facing)
+	if not build_mode.is_active():
+		if countryside.place!="":
+			hud.context_prompt = "[H] "+countryside.place
+		elif hud.context_prompt=="":
+			hud.context_prompt = "[F] Fish   [H] Field book" if countryside.water!="" else "[H] Estate & letters"
 	_look_t -= delta
 	if _look_t <= 0.0:
 		_look_t = 0.5
@@ -666,7 +676,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		_zoom_step(1.0 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0)
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("console") and not get_tree().paused:
+	if not get_tree().paused and not build_mode.is_active() and event.is_action_pressed("country"):
+		country_window.open(countryside.place)
+	elif not get_tree().paused and not build_mode.is_active() and event.is_action_pressed("fish"):
+		var water := preload("res://src/world/country.gd").bank(GameState.world.tile_of(player.global_position))
+		if water=="":
+			Events.message.emit("Stand within two tiles of water to fish.")
+		else:
+			country_window.open(countryside.place,water)
+	elif event.is_action_pressed("console") and not get_tree().paused:
 		console.open()
 	elif event.is_action_pressed("interact") and pedlars.near(player.global_position, REACH_PX) >= 0:
 		pedlar_window.open(pedlars.near(player.global_position, REACH_PX))

@@ -127,7 +127,10 @@ func sell_price(g: String) -> int:
 
 
 func sell_price_at(g: String, s: float) -> int:
-	return maxi(1, floori(price_at(g, s) * (1.0 - Standing.spread(town_id))))
+	# The previous buyer removed one unit. Never pay enough to profit by
+	# reversing that purchase, even at maximum standing or fractional stock.
+	var bid := floori(price_at(g, s) * (1.0 - Standing.spread(town_id)))
+	return maxi(1, mini(bid, buy_price_at(g, s + 1.0) - 1))
 
 
 func available(g: String) -> int:

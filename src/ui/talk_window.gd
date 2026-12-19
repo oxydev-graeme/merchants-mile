@@ -253,10 +253,23 @@ func _ask_for_work(tid: String, idx: int) -> void:
 
 
 func _bye(text: String) -> void:
+	_buttons.add_child(UiKit.button("Friendship", _friendship))
 	var b := UiKit.button(text, close)
 	_buttons.add_child(b)
 	_focus_first.call_deferred()
 
+
+const Country := preload("res://src/world/country.gd")
+
+func _friendship(msg: String="") -> void:
+	var f := Country.friend(villager.town_id,villager.index)
+	var date := int(f.birthday)
+	_line.text = "Birthday  %s %d%s    Friendship  %d\n%s" % [GameState.Almanac.season(date).name,GameState.Almanac.date(date)," (today)" if Country.birthday(f) else "",f.bond,f.memory if msg=="" else msg]
+	UiKit.clear(_buttons)
+	for choice in ["Gift","Dinner","Sell" if f.has("graduate") else "Teach"]:
+		var caption: String = {"Gift":"Give "+str(f.gift),"Dinner":"Invite for fish","Teach":"Teach 75g","Sell":"Sell fish 18g"}[choice]
+		_buttons.add_child(UiKit.button(caption,func(): _friendship(Country.social(f,choice))))
+	_buttons.add_child(UiKit.button("Back",_say))
 
 func _focus_first() -> void:
 	if visible and _buttons.get_child_count() > 0:

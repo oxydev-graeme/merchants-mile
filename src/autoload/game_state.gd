@@ -142,6 +142,7 @@ func _on_hour(_day: int, _hour: int) -> void:
 func _on_day(day: int) -> void:
 	if world == null:
 		return
+	preload("res://src/world/country.gd").dawn(day)
 	var near := world.town_position(str(player.get("last_town", world.towns[0].id)))
 	if Almanac.date(day) == 1:
 		Events.message.emit("%s begins. Check the Pack calendar for trade changes." % Almanac.season(day).name)
@@ -786,6 +787,7 @@ func buy(town_id: String, g: String, qty: int) -> int:
 	if n > 0:
 		stats.trades = int(stats.get("trades", 0)) + 1
 		record_gold(-spent, "Bought", town_id, g, n)
+		_track_market_flow(town_id, g, n)
 		stats.profit = int(stats.get("profit", 0)) - spent
 		Events.trade_done.emit(town_id, g, n, spent, true)
 		Events.inventory_changed.emit()
@@ -818,10 +820,30 @@ func sell(town_id: String, g: String, qty: int, above_cost: bool = false) -> int
 		record_gold(earned, "Sold", town_id, g, n, earned - roundi(basis * n) if basis > 0.0 else null)
 		stats.profit = int(stats.get("profit", 0)) + earned
 		Events.trade_done.emit(town_id, g, n, earned, false)
-		quests.credit_sale(town_id, g, receipts)
+		var returned := mini(n, local_purchases(town_id, g))
+		_track_market_flow(town_id, g, -n)
+		if returned < n:
+			quests.credit_sale(town_id, g, receipts.slice(returned))
 		Events.inventory_changed.emit()
 		record_prices(town_id)
 	return n
+
+
+# Supply notices pay bonuses for net deliveries. Track purchases outside the
+# pack so storing and retrieving the goods cannot reset today's local balance.
+func local_purchases(tid: String, g: String) -> int:
+	var flow: Dictionary = player.get("market_flow", {})
+	if int(flow.get("day", -1)) != GameClock.day():
+		return 0
+	return int(flow.get(tid + "/" + g, 0))
+
+
+func _track_market_flow(tid: String, g: String, change: int) -> void:
+	var flow: Dictionary = player.get("market_flow", {})
+	if int(flow.get("day", -1)) != GameClock.day():
+		flow = {"day": GameClock.day()}
+		player.market_flow = flow
+	flow[tid + "/" + g] = maxi(0, local_purchases(tid, g) + change)
 
 
 # --- What you paid, and trade quotes ------------------------------------------------

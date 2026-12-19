@@ -46,7 +46,7 @@ func _ready() -> void:
 
 ## --fleet: one ship of each class on the best loop and on a lazy one, per seed.
 func _fleet(seeds: Array, days: int) -> void:
-	print("Fleet sim: %d days, seeds %s. Gold home per day net of upkeep, and days to pay her price back." % [days, ",".join(seeds)])
+	print("Fleet sim: %d days, seeds %s. Net gain per day including cargo at cost, and days to recover the hull price." % [days, ",".join(seeds)])
 	for s in seeds:
 		print("\n== seed %s" % s)
 		for cls in Content.ids("ships"):

@@ -149,7 +149,10 @@ static func blocked(room: Dictionary, t: Vector2i) -> bool:
 
 
 static func arrange(tid: String, t: Vector2i, item: String, feet: Vector2i) -> String:
-	var room := local(tid)
+	return arrange_room(tid,local(tid),t,item,feet)
+
+
+static func arrange_room(tid: String, room: Dictionary, t: Vector2i, item: String, feet: Vector2i) -> String:
 	if room.is_empty():
 		return "Visit your home first."
 	var decor: Dictionary = room.get("decor", {})

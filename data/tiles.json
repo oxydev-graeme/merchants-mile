@@ -26,7 +26,7 @@
     { "id": "rock",         "layer": "object", "name": "Rock",          "color": "#6d6a66", "walkable": false, "pattern": "rock",
       "mine": { "tool": "pickaxe", "hits": 3, "yield": { "stone": [1, 2] }, "chance": { "iron_ore": [0.15, 1, 1] } } },
     { "id": "gem_rock",     "layer": "object", "name": "Crystal outcrop", "color": "#6d6a66", "walkable": false, "pattern": "crystal",
-      "mine": { "tool": "pickaxe", "hits": 6, "yield": { "gems": [1, 2], "stone": [1, 1] }, "chance": { "gems": [0.3, 1, 1] } } },
+      "mine": { "tool": "pickaxe", "hits": 6, "yield": { "gems": [1, 1], "stone": [1, 1] }, "chance": { "gems": [0.2, 1, 1] } } },
     { "id": "mountain", "decals": {"decal_scree": 0.04, "decal_rock_crack": 0.05}, "step": "dirt", "name": "Mountain",      "color": "#8f8c88", "blend": 20, "walkable": false, "pattern": "rock" },
     { "id": "desert_sand", "decals": {"decal_bones": 0.012, "decal_desert_scrub": 0.03, "decal_cracked_earth": 0.03}, "step": "sand", "name": "Desert sand",   "color": "#e0b96a", "blend": 70, "pattern": "speckle" },
     { "id": "cactus",       "layer": "object", "name": "Cactus",        "color": "#4e7d3a", "walkable": false, "pattern": "tree" },

@@ -9,7 +9,7 @@ echo "== merchant legacies"; timeout 360 godot --headless --path . res://tests/l
 [ "$a" = 0 ] && [ "$b" = 0 ] && [ "$c" = 0 ] || exit 1
 
 # Godot can exit successfully after a failed GDScript assertion.
-for scene in interiors village; do
+for scene in interiors village country country_controls economy_balance; do
   echo "== $scene"
   log=$(timeout 180 godot --headless --path . "res://tests/$scene.tscn" 2>&1)
   status=$?

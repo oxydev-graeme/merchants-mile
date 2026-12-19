@@ -408,7 +408,8 @@ func _update_calls(delta: float, dark: float, rain: float) -> void:
 	var night := dark > 0.6
 	var pool: Array[String] = []
 	if in_town:
-		pool.append("call_dog")
+		var district := preload("res://src/world/country.gd").region(GameState.world.town_by_id.get(GameState.current_town_id,{}))
+		pool.append(["call_owl" if night else "call_bird","call_gull","call_howl","call_crow","call_dog"][district])
 	else:
 		match _biome:
 			"forest":

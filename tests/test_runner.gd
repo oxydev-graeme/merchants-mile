@@ -312,6 +312,17 @@ func test_automatic_supplies() -> void:
 	GameState.add_cargo("cloth", 11)
 	check(qs.turn_in(left, tid) and GameState.cargo_qty("cloth") == 0, "accepted notice uses remaining cargo")
 	check(not qs.turn_in(left, tid), "cannot claim twice")
+	var local := {"town_id": tid, "template": "supply", "title": "2 grain", "state": "offer",
+		"reward_gold": 50, "duration_hours": 24, "data": {"good": "grain", "qty": 2}}
+	qs.accept(local)
+	GameState.markets[tid].stock.grain = 20
+	GameState.buy(tid, "grain", 2)
+	check(not qs.can_turn_in(local, tid), "local purchases cannot fill their own notice")
+	GameState.add_cargo("grain", 1)
+	GameState.sell(tid, "grain", 3)
+	check(int(local.data.sold) == 1, "mixed sale credits only net deliveries")
+	GameState.add_cargo("grain", 1)
+	check(qs.turn_in(local, tid), "remaining delivery after returns")
 
 
 func test_combat_timing() -> void:
@@ -2475,7 +2486,7 @@ func test_wild_finds() -> void:
 		var mk: Market = GameState.markets[tid]
 		check(not mk.is_producer("gems") and not mk.is_producer("glowcap") and not mk.is_producer("herbs"), "nobody makes rare finds (%s)" % tid)
 		if mk.is_consumer("gems"):
-			best = maxf(best, mk.price("gems") / 75.0)
+			best = maxf(best, mk.price("gems") / float(Content.get_entry("goods","gems").base_price))
 	check(best > 1.5, "cities pay well for gems (x%.2f)" % best)
 	check(Content.get_entry("structures", "apothecary").workshop.output == "medicine", "an apothecary turns herbs into medicine")
 

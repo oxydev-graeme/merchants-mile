@@ -3,6 +3,14 @@ extends QuestTemplate
 ## deadline. Pays more than selling the same goods would, so it's worth hauling for.
 
 
+# Limit the goods requested, preserving the per-unit reward for costly cargo.
+# A larger vehicle expands the order book, up to double the starter budget.
+func _order_limit(good: Dictionary, urgent: bool) -> int:
+	var budget := Content.cfg_i("quests.urgent_value", 240) if urgent else Content.cfg_i("quests.supply_value", 180)
+	var scale := clampf(sqrt(GameState.capacity() / GameState.base_capacity()), 1.0, 2.0)
+	return maxi(1, floori(budget * scale / maxf(1.0, float(good.base_price))))
+
+
 func generate(ctx: Dictionary) -> Dictionary:
 	var m: Market = ctx.market
 	var rng: RandomNumberGenerator = ctx.rng
@@ -19,6 +27,7 @@ func generate(ctx: Dictionary) -> Dictionary:
 	var qty := mini(rng.randi_range(int(param("min_qty", 8)), int(param("max_qty", 20))), max_fit)
 	if qty < 1:
 		return {}
+	qty = mini(qty, _order_limit(good, false))
 	var days := rng.randi_range(int(param("min_days", 3)), int(param("max_days", 5)))
 	return {
 		"title": "Supply %d %s" % [qty, str(good.name).to_lower()],
@@ -45,6 +54,7 @@ func generate_for_event(ev: Dictionary, rng: RandomNumberGenerator) -> Dictionar
 	var qty := mini(rng.randi_range(int(param("min_qty", 8)), int(param("max_qty", 20))), max_fit)
 	if qty < 1:
 		return {}
+	qty = mini(qty, _order_limit(good, true))
 	return {
 		"title": "Urgent: supply %d %s" % [qty, str(good.name).to_lower()],
 		"reward_gold": int(round(qty * float(good.base_price) * Content.cfg_f("quests.event_reward_mult", 2.6))),
@@ -60,7 +70,7 @@ func remaining(q: Dictionary) -> int:
 
 
 func can_complete(q: Dictionary, town_id: String) -> bool:
-	return town_id == q.town_id and GameState.cargo_qty(q.data.good) >= remaining(q)
+	return town_id == q.town_id and (remaining(q) == 0 or GameState.cargo_qty(q.data.good) >= remaining(q) + GameState.local_purchases(town_id, q.data.good))
 
 
 func complete(q: Dictionary) -> void:
@@ -72,6 +82,9 @@ func complete(q: Dictionary) -> void:
 
 func describe(q: Dictionary) -> String:
 	var good := Content.get_entry("goods", str(q.data.good))
+	var local := GameState.local_purchases(q.town_id, q.data.good)
+	if local > 0:
+		return "Bring %d %s. The first %d sold back here today count as returns." % [remaining(q), str(good.name).to_lower(), local]
 	if q.data.has("sold"):
 		return "%d delivered. Bring %d more. Sales count toward the reward." % [int(q.data.sold), remaining(q)]
 	if q.data.get("urgent", false):

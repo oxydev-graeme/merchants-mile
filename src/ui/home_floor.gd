@@ -5,6 +5,7 @@ signal place(tile: Vector2i)
 signal inspect(kind: String, index: int)
 var locals: Array[Villager] = []
 var tid := ""
+var district := 4
 var staffed := true
 var seat := Vector2i(-1, -1)
 var seated := false
@@ -65,6 +66,7 @@ func _ready() -> void:
 	var style := "home" if service == "" else service.to_lower()
 	backdrop = load("res://art/interiors/%s.png" % style)
 	var town: Dictionary = GameState.world.town_by_id.get(GameState.current_town_id, {})
+	district = preload("res://src/world/country.gd").region(GameState.world.town_by_id.get(tid,town))
 	dry = town.get("biome", "") == "desert"
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	if service != "":
@@ -394,6 +396,7 @@ func _draw() -> void:
 	var dark := GameClock.darkness()
 	_windows(sky, dark)
 	draw_texture(backdrop, Vector2(0, -24))
+	_regional_details()
 	if service == "":
 		_home_details()
 	else:
@@ -562,6 +565,69 @@ func _glow(center: Vector2, radius: float) -> void:
 		draw_circle(center, radius * (1.0 - i / 15.0), Color("ffab3808"))
 
 
+func _regional_details() -> void:
+	var fabric := Color(["698947","39749a","b46539","c24563","c98b37"][district])
+	for x in [63,168]:
+		for i in 8:
+			box(x+i,-9,1,15-absi(i-4),fabric.lightened(0.1*(i%2)))
+			box(x+i,6-absi(i-4),1,1,HONEY)
+		if district==0:
+			_furnish("fern",x-5,6)
+		elif district==1:
+			for i in 5:
+				box(x+i*2,5+i%2,1,9,Color("ece4c3"))
+		elif district==2:
+			_furnish("lamp",x-5,7)
+		elif district==3:
+			box(x-2,8,12,3,Color("5ebba8"))
+		else:
+			for i in 4:
+				box(x+2*i,6+i%2*2,1,7,HONEY)
+	if not room.has("wing"):
+		return
+	var ledger := preload("res://src/world/country.gd").book()
+	if not ledger.relics.is_empty():
+		var relic: String = ledger.get("display",ledger.relics.back())
+		match relic:
+			"Tide clock":
+				draw_circle(Vector2(120,23),8,DARK)
+				draw_circle(Vector2(120,23),6,HONEY)
+				draw_line(Vector2(120,23),Vector2(120,18),DARK)
+				draw_line(Vector2(120,23),Vector2(123,24),DARK)
+			"Glass apple":
+				draw_circle(Vector2(120,25),6,Color("61d6c4"))
+				box(117,21,2,3,Color.WHITE)
+				box(120,17,4,2,Color("84b553"))
+			_:
+				draw_texture_rect(Visuals.item("amber"),Rect2(111,14,17,18),false)
+	for f in ledger.friends.values():
+		if int(f.get("visit",0))==GameClock.day():
+			draw_texture_rect(Visuals.sprite(["villager_a","villager_b","villager_c"][int(f.index)%3]),Rect2(125,37+roundi(sin(clock*3)),21,24),false)
+			break
+	match room.wing:
+		"Kitchen":
+			for j in 4:
+				draw_texture_rect(Visuals.item(["fish","herbs","grain","salt"][j]),Rect2(88+j*16,5,16,16),false)
+				box(182+j*3,19-int(fmod(clock*9+j*3,14)),2,3,Color("ffefd788"))
+		"Library":
+			for x in [13,29,45,178,194,210]:
+				_furnish("bookcase",x,11)
+			_furnish("lamp",112,12)
+		"Workshop":
+			draw_texture_rect(Visuals.sprite("loom"),Rect2(90,-7,42,42),false)
+			draw_texture_rect(Visuals.item("tools"),Rect2(133,9,20,20),false)
+		"Conservatory":
+			for i in 11:
+				box(21+i*18,-11,17,20,Color("7dcba98c"))
+				_furnish("fern",21+i*18,10+i%2*5)
+		"Bedroom":
+			for x in [21,55]:
+				box(x,4,3,48,DARK)
+				box(x+1,5,1,43,HONEY)
+			for i in 39:
+				box(20+i,1,1,8+roundi(2*sin(i*0.5)),Color("963753"))
+			_furnish("rug",33,65)
+
 func _home_details() -> void:
 	var level := int(room.get("level", 0))
 	if level > 0:
@@ -591,7 +657,13 @@ func _home_details() -> void:
 		for i in range(1, 14):
 			var item: String = room.get("decor", {}).get(str(Vector2i(i, j)), "")
 			if item != "":
-				_furnish(item, i * 16, j * 16)
+				var paint: Dictionary = room.get("finish",{}).get(str(Vector2i(i,j)),{})
+				draw_set_transform(Vector2(i*32+16,j*32+16),int(paint.get("rotate",0))*PI/2,Vector2(2,2))
+				_furnish(item,-8,-8)
+				var dye := int(paint.get("dye",0))
+				if dye:
+					box(-6,-6,12,11,Color(["00000000","ce435c99","4379ca99","75b64299"][dye]))
+				draw_set_transform(Vector2.ZERO,0,Vector2(2,2))
 	if brush != "" and hover.x >= 0 and hover.x < 15 and hover.y >= 0 and hover.y < 11:
 		draw_rect(Rect2(Vector2(hover) * 16, Vector2(16, 16)), Color("ffde85"), false)
 

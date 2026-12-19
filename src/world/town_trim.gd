@@ -15,6 +15,7 @@ func open_door() -> void:
 	set_process(true)
 	queue_redraw()
 
+var district := 4
 var yard := ""
 var kind: String
 var cloth: Color
@@ -25,8 +26,9 @@ var radius: int
 
 
 func setup(town: Dictionary, id: String, at: Vector2, extent: Vector2) -> void:
+	district = preload("res://src/world/country.gd").region(town)
 	kind = id
-	set_process(id in ["smithy", "workshop_hall", "market_stall", "inn", "tavern", "trading_house", "harbour_master"])
+	set_process(id in ["square","smithy", "workshop_hall", "market_stall", "inn", "tavern", "trading_house", "harbour_master"])
 	if id == "market_stall" and town.id == GameState.legacy.get("port", ""):
 		yard = GameState.legacy.get("yard", "")
 	var key := hash([GameState.world.world_seed, str(town.id)])
@@ -63,7 +65,10 @@ func _draw() -> void:
 	var side := 1 if rng.randf() > 0.5 else -1
 	if kind == "square":
 		_square()
+		_fair()
 		return
+	if kind.begins_with("house") or kind=="inn":
+		_facade()
 	if door_time > 0 and kind != "market_stall":
 		var gap := roundi(9 * sin(PI * door_time / 1.2))
 		_box(-5, -14, gap + 1, 14, Color("392431"))
@@ -214,6 +219,79 @@ func _bunting() -> void:
 				for j in 6:
 					_box(dir * i - 2 + j / 2, y + 1 + j, 5 - 2 * (j / 2), 1, c)
 
+
+func _facade() -> void:
+	var edge := half-5
+	var top := -height+5
+	match district:
+		0:
+			for i in 14:
+				_box(-edge+i/4,-15+i,2,1,WOOD)
+				_box(-edge+i/4+1,-15+i,1,1,OAK)
+			for j in 9:
+				for i in 2+j%4:
+					_box(edge-j*2,-18+i*2+j%3,3,3,Color("385238"))
+					_box(edge-j*2,-18+i*2+j%3,2,1,Color("8caa46"))
+		1:
+			for side in [-1,1]:
+				var x: int = side*edge-2
+				_box(x,-15,5,14,Color("fff0cf"))
+				for i in 5:
+					_box(x,-14+i*2,5,1,Color("30609b"))
+			for j in 5:
+				for i in 5:
+					_box(edge+3+i*2,-10+j*2+i%2,1,1,LINEN)
+		2:
+			_box(edge-7,top-7,8,14,DARK)
+			for i in 5:
+				_box(edge-6,top-6+i*2,6,1,Color("a69b92"))
+			_box(edge-8,top-8,10,3,Color("c67845"))
+			for j in 3:
+				for i in range(-edge,edge-3,5):
+					if absi(i)>6:
+						_box(i,-7+j*2,4,2,Color("8a8483" if (i+j)%2 else "665d60"))
+			for i in 10:
+				_box(-5+i,top+absi(i-5),2,2,Color("d58b50"))
+		3:
+			for i in range(-edge,edge,4):
+				_box(i,-18,4,5,Color("e87547" if i%8<4 else "ffd872"))
+				_box(i,-13,3,2,Color("c34b54"))
+			for i in [-edge,edge-3]:
+				_box(i,-13,4,13,Color("dbab6e"))
+				_box(i,-13,1,13,LINEN)
+			_box(edge+3,-6,2,7,Color("508356"))
+			_box(edge+2,-4,5,2,Color("5b9947"))
+		4:
+			for i in range(-edge,edge):
+				_box(i,-19,1,2+posmod(i*7,3),Color("dfa84b" if i%2 else "bb8039"))
+			if seed_value%3==0:
+				_box(edge,-11,2,11,WOOD)
+				for i in 7:
+					_box(edge-5+i,-13+i%3,6,6,Color("65853c"))
+					_box(edge-3+i,-11+i%4,2,2,Color("d54a31"))
+
+func _fair() -> void:
+	var t := frame*0.1
+	var x := radius-18
+	if district==4:
+		_box(x,-22,8,20,LINEN)
+		for i in 4:
+			var dir := Vector2.from_angle(t*0.6+i*PI/2)
+			draw_line(Vector2(x+4,-20),Vector2(x+4,-20)+dir*14,WOOD,2)
+			draw_line(Vector2(x+4,-20)+dir*5,Vector2(x+4,-20)+dir*13,LINEN,3)
+	if district==3:
+		_box(x-6,-8,19,8,Color("b88055"))
+		_box(x-5,-8,17,4,Color("53b6b8"))
+		for i in 13:
+			_box(x-3+i,-17+roundi(pow(i-6,2)*0.26+sin(t*4)),1,2,Color("9bd9d5"))
+	if not GameState.Almanac.fair(GameClock.day()):
+		return
+	var ribbon := Color(["ef9790","f2ce61","e57a3c","8cc3e8"][floori((GameClock.day()-1.0)/GameState.Almanac.length())%4])
+	for i in 8:
+		var p := Vector2.from_angle(TAU*i/8)*minf(45,radius*0.6)
+		p.y += sin(t*3+i)*2
+		draw_texture_rect(Visuals.sprite("villager_a" if i%2 else "villager_c"),Rect2(p-Vector2(8,17),Vector2(16,18)),false)
+		_box(int(p.x)-3,int(p.y)-19,6,2,ribbon)
 
 func _square() -> void:
 	# A low-contrast stone inlay below the market. Town colours repeat on the flags.

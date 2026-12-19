@@ -100,8 +100,8 @@
     "default_target_stock": 30,
     "drift_per_day": 0.25,
     "elasticity": 0.9,
-    "min_mult": 0.35,
-    "max_mult": 3.0,
+    "min_mult": 0.45,
+    "max_mult": 2.4,
     "spread": 0.12,
     "market_depth": 3.0,
     "production_jitter": 0.2,
@@ -122,7 +122,7 @@
   "pedlars": { "count": 8, "speed_tiles_per_hour": 40, "rest_hours": 4, "goods": 3, "markup": 1.25, "buy_cut": 0.8, "buy_limit": 20, "show_within_tiles": 40 },
   "tavern": { "drink_cost": 3, "heal": 10, "rumours_per_day": 3, "rumour_radius_tiles": 900 },
   "transport": { "resale_fraction": 0.5 },
-  "quests": { "offers_per_town": 2, "event_reward_mult": 2.6, "event_effects": ["dear", "scarce"] },
+  "quests": { "offers_per_town": 2, "event_reward_mult": 2.2, "supply_value": 180, "urgent_value": 240, "event_effects": ["dear", "scarce"] },
   "standing": {
     "ranks": [
       { "name": "Stranger", "points": 0,   "spread_cut": 0.0,  "credit": 0,   "reward_mult": 1.0 },
