@@ -23,6 +23,7 @@ var _gold: Label
 var _cargo: Label
 var _prompt: Label
 var _log: VBoxContainer
+var _hints: PanelContainer
 var _keys: HBoxContainer
 var _tags: Dictionary = {}  ## town_id -> Label
 var _reputation: Label
@@ -34,21 +35,27 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	var p := UiKit.panel(0.85)
+	var p := UiKit.panel()
+	var frame := UiKit._box(Color("131e29ed"), Color("816746"), 1, 12)
+	frame.border_width_top = 2
+	frame.shadow_size = 3
+	frame.shadow_color = Color("12132455")
+	frame.shadow_offset = Vector2(2, 3)
+	p.add_theme_stylebox_override("panel", frame)
 	p.position = Vector2(12, 12)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(p)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
 	p.add_child(v)
-	_time = UiKit.label("", 18)
+	_time = UiKit.label("", 18, Color("ffe2ac"))
 	v.add_child(_time)
-	_season = UiKit.label("", 13, UiKit.GOLD)
+	_season = UiKit.label("", 13, Color("c6dca6"))
 	v.add_child(_season)
 	_where = UiKit.label("", 13, UiKit.MUTED)
 	v.add_child(_where)
-	_hp = _row(v, "Health", Color("#d65050"))
-	_st = _row(v, "Stamina", Color("#e0c040"))
+	_hp = _row(v, "Health", Color("#da6157"))
+	_st = _row(v, "Stamina", Color("#76bd92"))
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 16)
 	v.add_child(h)
@@ -71,22 +78,29 @@ func _ready() -> void:
 	pc.add_child(_prompt)
 
 	_log = VBoxContainer.new()
-	_place(_log, Control.PRESET_BOTTOM_LEFT, Rect2(14, -200, 620, 168))
+	_place(_log, Control.PRESET_BOTTOM_LEFT, Rect2(14, -216, 620, 168))
 	_log.alignment = BoxContainer.ALIGNMENT_END
 	_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_log)
 
+	_hints = PanelContainer.new()
+	_hints.add_theme_stylebox_override("panel", UiKit._box(Color("121b27e8"), Color("826c4e"), 1, 5))
+	_hints.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var strip := CenterContainer.new()
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(strip, Control.PRESET_CENTER_BOTTOM, Rect2(-420, -44, 840, 40))
+	add_child(strip)
+	strip.add_child(_hints)
 	_keys = HBoxContainer.new()
 	_keys.alignment = BoxContainer.ALIGNMENT_CENTER
 	_keys.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(_keys, Control.PRESET_CENTER_BOTTOM, Rect2(-390, -34, 780, 28))
-	add_child(_keys)
+	_hints.add_child(_keys)
 	for pair in [["WASD", "Walk"], ["Shift", "Run"], ["Space", "Strike"], ["Q", "Dodge"], ["E", "Use"], ["T", "Torch"], ["I", "Pack"], ["B", "Build"], ["M", "Map"], ["J", "Journal"], ["Esc", "Menu"]]:
 		var key := UiKit.label(pair[0], 13, UiKit.GOLD)
-		key.add_theme_stylebox_override("normal", UiKit._box(Color("#34281e"), Color("#946f42"), 2, 4))
+		key.add_theme_stylebox_override("normal", UiKit._box(Color("#343941"), Color("#756249"), 1, 4))
 		key.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_keys.add_child(key)
-		var action := UiKit.world_label(pair[1] + " ", 13, Color("#f1deba"))
+		var action := UiKit.label(pair[1] + "  ", 13, Color("#ede7cf"))
 		action.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_keys.add_child(action)
 
@@ -122,6 +136,10 @@ func _row(parent: Container, text: String, color: Color) -> ProgressBar:
 	l.custom_minimum_size = Vector2(64, 0)
 	h.add_child(l)
 	var b := UiKit.bar(color)
+	var fill := UiKit._box(color, color.darkened(0.28), 0, 0)
+	fill.border_width_bottom = 2
+	b.add_theme_stylebox_override("fill", fill)
+	b.add_theme_stylebox_override("background", UiKit._box(Color("0c151e"), Color("43505b"), 1, 0))
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(b)
 	return b
@@ -130,7 +148,9 @@ func _row(parent: Container, text: String, color: Color) -> ProgressBar:
 func _process(_delta: float) -> void:
 	if not GameState.has_game():
 		return
-	_time.text = "%s  ·  %s" % [GameClock.time_string(), GameClock.phase().capitalize()]
+	_time.text = GameClock.time_string()
+	if GameClock.phase() != "day":
+		_time.text += "  /  " + GameClock.phase().capitalize()
 	var day := GameClock.day()
 	var season := GameState.Almanac.season(day)
 	_season.text = "%s %d   /   %s" % [season.name, GameState.Almanac.date(day), season.fair if GameState.Almanac.fair(day) else "I  Calendar"]
@@ -162,7 +182,7 @@ func _process(_delta: float) -> void:
 	var task := Legacies.objective(player.global_position) if player and bool(Settings.get_value("show_hints")) else {}
 	_goal.visible = not task.is_empty()
 	_goal.text = task.get("text", "")
-	_keys.visible = bool(Settings.get_value("show_hints"))
+	_hints.visible = bool(Settings.get_value("show_hints")) and get_viewport_rect().size.x >= _hints.get_combined_minimum_size().x
 	_update_tags()
 	_update_service_tags()
 	_prompt.text = context_prompt

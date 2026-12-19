@@ -4,7 +4,7 @@ A top-down pixel-art trading RPG set on a procedurally generated continent and i
 
 A fishing port has just landed a bumper catch. Do you take the fish inland before it spoils, buy salt and smoke it for a longer voyage, or bring grain back to the hungry port? Each choice changes what you carry, where you travel and how much time you can afford to lose.
 
-**[Download Merchant's Mile v1.0.0 for Windows and Linux](https://github.com/oxydev-graeme/merchants-mile/releases/tag/v1.0.0)**
+**[Download Merchant's Mile v1.0.1 for Windows and Linux](https://github.com/oxydev-graeme/merchants-mile/releases/tag/v1.0.1)**
 
 Extract the archive. Run `MerchantsMile.exe` on Windows or `./MerchantsMile.x86_64` on Linux. Back up older saves before upgrading. Version 1.0 writes save format 24.
 
@@ -113,7 +113,7 @@ After dusk, a smuggler may visit a lit campfire with brandy, silk or tobacco. Or
 
 ## People, settlements and retirement
 
-Residents remember delivered letters and past favours. Visit friends again for news, personal requests or emergency help. You can sponsor a business, help an experienced trader become independent or dedicate a harbour granary. *The Brass Key* and *The Last Bolt* give you lasting choices about residents' futures. The [Community guide](https://github.com/oxydev-graeme/merchants-mile/blob/v1.0.0/docs/COMMUNITY.md) explains the consequences.
+Residents remember delivered letters and past favours. Visit friends again for news, personal requests or emergency help. You can sponsor a business, help an experienced trader become independent or dedicate a harbour granary. *The Brass Key* and *The Last Bolt* give you lasting choices about residents' futures. The [Community guide](https://github.com/oxydev-graeme/merchants-mile/blob/v1.0.1/docs/COMMUNITY.md) explains the consequences.
 
 Open **J > Legacies** to track an optional story. Press **L** on the map to find the current objective.
 
@@ -121,7 +121,7 @@ Open **J > Legacies** to track an optional story. Press **L** on the map to find
 - **The Last Atlas** takes you to three landmarks. Publishing your discoveries can attract competitors to your routes.
 - **A Town of Our Own** turns a camp into Market Square. Invite weavers or brewers, supply the first market days and build cottages. As the settlement grows, families source materials and export surplus through a neighbouring town.
 
-Manage households and name your settlement under **J > Community > Manage**. See [Living settlements](https://github.com/oxydev-graeme/merchants-mile/blob/v1.0.0/docs/SETTLEMENTS.md) for the founding requirements and delivery schedule. When you retire, your chronicle records the choices you made along the way.
+Manage households and name your settlement under **J > Community > Manage**. See [Living settlements](https://github.com/oxydev-graeme/merchants-mile/blob/v1.0.1/docs/SETTLEMENTS.md) for the founding requirements and delivery schedule. When you retire, your chronicle records the choices you made along the way.
 
 ## Default controls
 
@@ -141,7 +141,7 @@ Manage households and name your settlement under **J > Community > Manage**. See
 
 ## Run from source
 
-Use the [v1.0.0 source tree](https://github.com/oxydev-graeme/merchants-mile/tree/v1.0.0) for the released game. The release builds use Godot 4.7.2 and GDScript. Run these commands from the project root with Godot on your PATH.
+Use the [v1.0.1 source tree](https://github.com/oxydev-graeme/merchants-mile/tree/v1.0.1) for the released game. The release builds use Godot 4.7.2 and GDScript. Run these commands from the project root with Godot on your PATH.
 
 ```bash
 godot --headless --path . --import

@@ -3,6 +3,8 @@ shader_type canvas_item;
 // within their own atlas cell); rocks and everything else stay still. `sway_rows` flags which
 // atlas rows sway; `cell` is the atlas cell size in texels (Visuals.art_tile_size()).
 uniform float wind = 0.4;
+uniform int season = 0;
+uniform int tree_row = -1;
 uniform int wave_row = -1;
 uniform float cell = 24.0;
 uniform float sway_rows[96];
@@ -27,6 +29,17 @@ void fragment() {
 		float x0 = floor(texel.x / cell) * cell;
 		float sx = clamp(texel.x - dx, x0, x0 + cell - 1.0);
 		col = texture(TEXTURE, (vec2(sx, texel.y) + 0.5) * TEXTURE_PIXEL_SIZE);
+		if (season == 3) {
+			float frost = smoothstep(0.3, 0.62, col.g) * smoothstep(0.05, 0.46, up);
+			col.rgb = mix(col.rgb * vec3(0.83, 0.85, 1.06), vec3(0.71, 0.8, 0.87), frost);
+		} else if (season == 2 && col.g > max(col.r, col.b)) {
+			// The third sapling is evergreen.
+			if (row == tree_row && int(x0 / cell) != 2) {
+				col.rgb = mix(col.rgb, vec3(1.4, 0.86, 0.32) * col.g, smoothstep(0.17, 0.46, col.g));
+			} else if (row != tree_row) {
+				col.rgb *= vec3(1.29, 0.96, 0.8);
+			}
+		}
 	}
 	if (row == wave_row) {
 		float shimmer = sin(TIME * 2.4 + world_pos.x * 0.13 + world_pos.y * 0.31);

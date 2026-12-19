@@ -18,6 +18,14 @@ var _height := 0.0
 var _half_w := 0.0
 
 
+static func canopy_material() -> ShaderMaterial:
+	if sway_material == null:
+		sway_material = ShaderMaterial.new()
+		sway_material.shader = preload("res://src/shaders/sway_prop.gdshader")
+		sway_material.set_shader_parameter("density", Visuals.density())
+	return sway_material
+
+
 func setup(p: Dictionary, w: WorldModel) -> void:
 	info = p
 	entry = Content.entry_at("props", int(p.prop))
@@ -31,7 +39,7 @@ func setup(p: Dictionary, w: WorldModel) -> void:
 	_sprite.texture = Visuals.prop(str(entry.id), int(p.variant))
 	# Vary the silhouette, keeping the foot anchored to the original collider.
 	var variation := WorldModel.hash2(a.x, a.y, w.world_seed + 312)
-	_sprite.flip_h = variation < 0.5
+	_sprite.flip_h = not fades and variation < 0.5
 	# Small decorative groups share a prop's lifetime, not its collision shape.
 	var patch := WorldModel.hash2(a.x >> 4, a.y >> 4, w.world_seed + 392)
 	if WorldModel.hash2(a.x, a.y, w.world_seed + 391) < 0.12 + patch * 0.25:
@@ -40,17 +48,11 @@ func setup(p: Dictionary, w: WorldModel) -> void:
 			_detail = "fern" if patch < 0.5 else "fungi"
 		elif entry.id == "boulder":
 			_detail = "cairn" if patch > 0.7 else "shale"
-	if fades:
-		_sprite.scale.y = 0.87 + 0.26 * WorldModel.hash2(a.x, a.y, w.world_seed + 313)
-	_height = _sprite.texture.get_height() * _sprite.scale.y
+	_height = _sprite.texture.get_height()
 	_half_w = _sprite.texture.get_width() / 2.0
 	_sprite.offset = Vector2(0, -_sprite.texture.get_height() / 2.0)
 	if bool(entry.get("sway", false)):
-		if sway_material == null:
-			sway_material = ShaderMaterial.new()
-			sway_material.shader = load("res://src/shaders/sway_prop.gdshader")
-			sway_material.set_shader_parameter("hd", 1.0 / Visuals.density())
-		_sprite.material = sway_material
+		_sprite.material = canopy_material()
 	# No two trees quite alike: a slight random shade per prop (seeded by its spot, so it's stable).
 	var j := Content.cfg_f("props_tint_jitter", 0.07)
 	var k := WorldModel.hash2(a.x, a.y, 4242)
@@ -76,29 +78,20 @@ func setup(p: Dictionary, w: WorldModel) -> void:
 	add_child(body)
 
 
+const SHADOW := preload("res://art/hd/woodland/shadow.png")
+const DETAILS := preload("res://art/hd/woodland/understory.png")
+const DETAIL_INDEX := {"fern": 0, "fungi": 1, "cairn": 2, "shale": 3}
+
+
 func _draw() -> void:
-	if _detail.is_empty():
-		return
-	var base := Vector2(7 if fades else 12, 1)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2(_detail_side, 1))
-	draw_rect(Rect2(base + Vector2(-3, 0), Vector2(8, 2)), Color("#20201e55"))
-	match _detail:
-		"fungi":
-			for offset in [Vector2(-1, 0), Vector2(3, 1)]:
-				var p: Vector2 = base + offset
-				draw_rect(Rect2(p + Vector2(0, -3), Vector2(1, 3)), Color("#e5c999"))
-				draw_rect(Rect2(p + Vector2(-1, -4), Vector2(3, 2)), Color("#a44b2b"))
-				draw_rect(Rect2(p + Vector2(-1, -4), Vector2(2, 1)), Color("#ec9d58"))
-		"fern":
-			for tip in [Vector2(-3, -2), Vector2(-1, -5), Vector2(2, -4), Vector2(4, -2)]:
-				draw_line(base, base + tip, Color("#355233"), 2)
-				draw_rect(Rect2(base + tip, Vector2(2, 1)), Color("#9aae52"))
-		"shale", "cairn":
-			for i in 3:
-				var size := 6 - i * 2
-				var p := base + Vector2(-size / 2.0, -2 - 2 * i) if _detail == "cairn" else base + Vector2(i * 3 - 3, i % 2 - 2)
-				draw_rect(Rect2(p, Vector2(size, 2)), Color("#554d49"))
-				draw_rect(Rect2(p, Vector2(size - 1, 1)), Color("#aba090"))
+	var column := 0 if entry.id == "tree_large" else (1 if entry.id == "pine" else 2)
+	var unit := 1.0 / Visuals.density()
+	draw_texture_rect_region(SHADOW, Rect2(Vector2(-25, -16) * unit, Vector2(72, 30) * unit),
+		Rect2(column * 72, 0, 72, 30))
+	if not _detail.is_empty():
+		var x := (11 if fades else 17) * _detail_side
+		draw_texture_rect_region(DETAILS, Rect2(Vector2(x - 9, -8) * unit, Vector2(18, 12) * unit),
+			Rect2(int(DETAIL_INDEX[_detail]) * 18, 0, 18, 12))
 
 
 func texture() -> Texture2D:

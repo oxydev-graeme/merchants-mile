@@ -130,14 +130,19 @@ static func _paint(im: Image, kind: String, rng: RandomNumberGenerator) -> void:
 				im.set_pixel(x + 1, y - 6, Color.WHITE)
 			continue
 		if kind == "fern":
-			for dir: int in [-1, 1]:
-				for j in 5:
-					var stem := x + dir * j
-					var tip := y - 2 * j
-					im.fill_rect(Rect2i(stem - 1, tip, 3, 2), shade)
-					im.fill_rect(Rect2i(stem - 1, tip - 1, 3, 1), leaf)
-					im.set_pixel(stem - 1, tip - 1, light)
-			continue
+			# A single fan of arcing fronds, each with a shaded lower edge.
+			for side: int in [-1, 1]:
+				for frond in 3:
+					var height := rng.randi_range(5, 8) + 2 * frond
+					for j in 9:
+						var u := j / 8.0
+						var px := 11 + side * roundi(u * (9 - frond * 3))
+						var py := 20 - roundi(height * u * (2.4 - 1.5 * u))
+						im.fill_rect(Rect2i(px - 1, py, 3, 2), shade)
+						im.fill_rect(Rect2i(px - 1, py, 2, 1), Color("55864b"))
+						if j % 2 == 0:
+							im.set_pixel(px + side, py - 1, Color("85a553"))
+			return
 		for dir: int in [-1, 1]:
 			var h := rng.randi_range(2, 4)
 			for j in h:

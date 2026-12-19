@@ -37,21 +37,11 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 
+const PIP := preload("res://art/hd/woodland/dog.png")
+
+
 func _draw() -> void:
-	draw_set_transform(Vector2.ZERO, 0, Vector2(facing, 1))
-	draw_rect(Rect2(-6, -1, 13, 2), Color("31223977"))
-	var fur := Color("bc6731")
-	var cream := Color("ffe2a5")
-	var dark := Color("49282a")
-	var wag := roundi(2 * sin(step))
-	draw_line(Vector2(-4, -5), Vector2(-8, -8 + wag), fur, 2)
-	for x in [-4, 2]:
-		draw_rect(Rect2(x, -4, 2, 4 - (1 if walking and x * wag > 0 else 0)), dark)
-	draw_rect(Rect2(-5, -7, 10, 5), fur)
-	draw_rect(Rect2(-4, -4, 8, 2), cream)
-	draw_rect(Rect2(2, -8, 2, 5), Color("2fa9ac"))
-	draw_rect(Rect2(3, -11, 6, 6), fur)
-	draw_rect(Rect2(2, -11, 3, 5), dark)
-	draw_rect(Rect2(6, -7, 5, 2), cream)
-	draw_rect(Rect2(10, -8, 2, 2), dark)
-	draw_rect(Rect2(7, -10, 1, 2), dark)
+	draw_set_transform(Vector2.ZERO, 0, Vector2(facing, 1) / Visuals.density())
+	draw_rect(Rect2(-10, -1, 22, 2), Color("31223966"))
+	var frame := int(step) % 4 if walking else (1 if sin(step) > 0 else 3)
+	draw_texture_rect_region(PIP, Rect2(-15, -21, 32, 22), Rect2(frame * 32, 0, 32, 22))

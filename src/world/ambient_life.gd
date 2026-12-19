@@ -511,18 +511,15 @@ func _update_rabbits(delta: float, dark: float) -> void:
 			b.hop = 0.0
 
 
+const RABBIT := preload("res://art/hd/woodland/rabbit.png")
+
+
 func _draw_rabbits() -> void:
 	for b in _rabbits:
-		var p: Vector2 = b.pos.round()
-		low.draw_rect(Rect2(p - Vector2(4, 1), Vector2(9, 2)), Color("28203966"))
-		p.y -= roundf(sin(b.hop * PI) * 4)
-		low.draw_set_transform(p, 0, Vector2(b.face, 1))
-		low.draw_rect(Rect2(-4, -5, 8, 5), Color("644538"))
-		low.draw_rect(Rect2(-3, -6, 6, 5), Color("bd865b"))
-		low.draw_rect(Rect2(-5, -4, 2, 2), Color("fff0cb"))
-		var head := -7 if b.hop < 1.0 or b.wait < 1.2 else -5
-		low.draw_rect(Rect2(1, head, 5, 4), Color("d2a375"))
-		for x in [1, 3]:
-			low.draw_rect(Rect2(x, head - 4, 1, 4), Color("936045"))
-		low.draw_rect(Rect2(4, head + 1, 1, 1), Color("261e2a"))
+		var p: Vector2 = (b.pos / _hd).round() * _hd
+		low.draw_set_transform(p, 0, Vector2(b.face, 1) * _hd)
+		low.draw_rect(Rect2(-6, -1, 13, 2), Color("28203955"))
+		var lift := roundi(sin(b.hop * PI) * 6)
+		var frame := 2 if lift > 0 else (1 if b.wait >= 1.2 else 0)
+		low.draw_texture_rect_region(RABBIT, Rect2(-10, -17 - lift, 20, 18), Rect2(frame * 20, 0, 20, 18))
 		low.draw_set_transform(Vector2.ZERO)

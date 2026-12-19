@@ -32,6 +32,7 @@ const TESTS := [
 	"test_torch_good",
 	"test_terrain_blend",
 	"test_hartbridge",
+	"test_woodland_art",
 	"test_scenery",
 	"test_props",
 	"test_mining",
@@ -1050,6 +1051,25 @@ func test_hartbridge() -> void:
 	check(solids > 0 and manager._loaded.has(Vector2i(127, 170)) and manager._loaded.has(Vector2i(127, 171)), "Hartbridge scenery fixture loaded")
 	check(mismatches == 0, "Hartbridge tile physics matches terrain (%d mismatches, %d solid objects)" % [mismatches, solids])
 	manager.free()
+
+
+func test_woodland_art() -> void:
+	for id: String in ["pine", "tree_large"]:
+		var entry := Content.get_entry("props", id)
+		var size := Vector2(entry["size"][0], entry["size"][1])
+		var sheet := Visuals.load_texture(Visuals.WOODLAND + id + ".png")
+		var strip := Vector2(size.x * int(entry.variants), size.y)
+		check(sheet != null and sheet.get_size() == strip * Visuals.density(), id + " has every HD variant")
+		for i in int(entry.variants):
+			var sprite := Visuals.prop(id, i) as AtlasTexture
+			check(sprite != null and sprite.get_size() == size and sprite.region.position.x == i * size.x,
+				"%s variant %d has its own frame at world scale" % [id, i])
+	for id: String in ["grass", "forest_floor", "hills", "tree", "tall_grass"]:
+		var tiles := Visuals.load_texture(Visuals.WOODLAND + id + ".png")
+		check(tiles != null and tiles.get_size() == Vector2(4, 1) * Visuals.art_tile_size(), id + " tile grid")
+	for id: String in Content.ids("goods"):
+		var item := Visuals.pickup(id)
+		check(item != null and item.get_size() == Vector2(12, 12), id + " ground sprite at world scale")
 
 
 func test_scenery() -> void:

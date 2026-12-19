@@ -1,5 +1,9 @@
 # HD art log
 
+## Woodland pass
+
+Run `godot --headless --script res://tools/woodland.gd` from the project root, then `godot --headless --import`. This replaces all 15 PNGs in `art/hd/woodland/`. Change the generator to preserve edits across runs. Pines use 36 x 60 frames and oaks use 48 x 60. The three title layers use the 1040 x 490 stage grid.
+
 
 ## HD run 3
 

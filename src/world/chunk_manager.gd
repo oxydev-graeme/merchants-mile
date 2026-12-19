@@ -12,6 +12,8 @@ var world: WorldModel
 var layer: TileMapLayer          ## ground
 var decal_layer: TileMapLayer    ## randomised ground details (tiles.json "decals"), bridge rails
 var flora := preload("res://src/world/ground_flora.gd").new()
+var _terrain := ShaderMaterial.new()
+var _season_index := -1
 var _sway: ShaderMaterial
 var _decals: Dictionary = {}     ## ground tile index -> [[cumulative chance, decal index], ...]
 var _bridge_rows: Dictionary = {}  ## rail name -> tile index
@@ -33,13 +35,16 @@ func setup(w: WorldModel) -> void:
 	var ts := TilePalette.build()
 	# The TileSet is drawn at HD density; scale the layers so a cell is world.tile_size px.
 	var down := Vector2.ONE * float(world.tile_size) / ts.tile_size.x
+	_terrain.shader = preload("res://src/shaders/landscape.gdshader")
 	layer = TileMapLayer.new()
+	layer.material = _terrain
 	layer.tile_set = ts
 	layer.scale = down
 	add_child(layer)
 	for i in Content.cfg_i("blend.layers", 3):
 		var bl := TileMapLayer.new()
 		bl.tile_set = ts
+		bl.material = _terrain
 		bl.scale = down
 		add_child(bl)
 		blend_layers.append(bl)
@@ -64,6 +69,7 @@ func setup(w: WorldModel) -> void:
 	var ids := Content.ids("tiles")
 	for i in mini(ids.size(), 96):
 		rows[i] = 1.0 if bool(Content.get_entry("tiles", ids[i]).get("sway", false)) else 0.0
+	_sway.set_shader_parameter("tree_row", ids.find("tree"))
 	_sway.set_shader_parameter("sway_rows", rows)
 	_sway.set_shader_parameter("cell", float(ts.tile_size.x))
 	object_layer.material = _sway
@@ -100,6 +106,13 @@ func update_center(pos: Vector2, immediate: bool = false) -> void:
 
 func _process(_delta: float) -> void:
 	_fade_canopies()
+	var season_index := floori((GameClock.day() - 1.0) / GameState.Almanac.length()) % 4
+	if season_index != _season_index:
+		_season_index = season_index
+		_terrain.set_shader_parameter("season", season_index)
+		_sway.set_shader_parameter("season", season_index)
+		(flora.material as ShaderMaterial).set_shader_parameter("season", season_index)
+		PropNode.canopy_material().set_shader_parameter("season", season_index)
 	var wind := Wind.strength()
 	_sway.set_shader_parameter("wind", wind)
 	(flora.material as ShaderMaterial).set_shader_parameter("wind", wind)

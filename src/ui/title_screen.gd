@@ -5,7 +5,7 @@ extends Control
 const SCENE_MAIN := "res://scenes/main.tscn"
 const STAGE_SIZE := Vector2(1040, 490)
 const ART_ORIGIN := Vector2(-200, -65)
-const FRAME_CENTER := Vector2(320, 180)
+const FRAME_CENTER := Vector2(320, 192)
 const LOGO := preload("res://art/title/logo.png")
 const MOTION := preload("res://art/title/caravan.png")
 const TRACK := [
@@ -112,6 +112,7 @@ var _clouds: Sprite2D
 var _far: Sprite2D
 var _land: Sprite2D
 var _bridge_front: Sprite2D
+var _grove: Sprite2D
 var _near: Sprite2D
 var _canopy: Sprite2D
 var _windows: Sprite2D
@@ -275,9 +276,10 @@ func _build_background() -> void:
 		_birds.append(_cel(5 + i / 2))
 	_far = _layer(preload("res://art/title/far.png"), _make_shader(BLUR), Rect2(0, 154, 1040, 160))
 	_land = _layer(preload("res://art/title/mid.png"))
+	_grove = _layer(preload("res://art/hd/woodland/grove.png"))
 	for i: int in range(WATER.size()):
 		_water.append(_cel(11))
-	_near = _layer(preload("res://art/title/near.png"), _make_shader(BLUR), Rect2(0, 292, 1040, 198))
+	_near = _layer(preload("res://art/hd/woodland/bank.png"))
 	_windows = _layer(preload("res://art/title/lights.png"))
 	_glows = _layer(preload("res://art/title/glow.png"), _make_shader(ADDITIVE))
 
@@ -305,7 +307,7 @@ func _build_background() -> void:
 
 	_canopy_material = _make_shader(BLUR)
 	_canopy_material.set_shader_parameter("sway", true)
-	_canopy = _layer(preload("res://art/title/canopy.png"), _canopy_material, Rect2(0, 284, 1040, 196))
+	_canopy = _layer(preload("res://art/hd/woodland/frame.png"), _canopy_material)
 	for i: int in range(FOLIAGE.size() * 3):
 		_leaves.append(_cel(8))
 	for i: int in range(23):
@@ -335,10 +337,10 @@ func _build_menu() -> void:
 	_menu_center = CenterContainer.new()
 	_menu_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_menu_center)
-	_menu_panel = UiKit.panel(0.87)
+	_menu_panel = UiKit.panel(0.94)
 	var panel_style := _menu_panel.get_theme_stylebox("panel") as StyleBoxFlat
-	panel_style.bg_color = Color("#191e2be0")
-	panel_style.border_color = Color("#746959")
+	panel_style.bg_color = Color("#151c27ed")
+	panel_style.border_color = Color("#bc9159")
 	panel_style.border_width_top = 2
 	panel_style.border_width_bottom = 1
 	panel_style.border_width_left = 1
@@ -373,10 +375,10 @@ func _build_menu() -> void:
 
 func _add_button(parent: VBoxContainer, caption: String, action: Callable) -> Button:
 	var button: Button = UiKit.button(caption, action, UiKit.TITLE)
-	_button_style(button, &"normal", Color("#282c39ec"), Color("#596068"))
-	_button_style(button, &"hover", Color("#3f3c43f0"), Color("#a08a67"))
+	_button_style(button, &"normal", Color("#202b35ec"), Color("#44525a"))
+	_button_style(button, &"hover", Color("#493b32f0"), Color("#a08a67"))
 	_button_style(button, &"pressed", Color("#463749"), Color("#d49a48"))
-	_button_style(button, &"focus", Color.TRANSPARENT, Color("#e6c991"))
+	_button_style(button, &"focus", Color("#ffc56919"), Color("#f8cb80"))
 	button.focus_mode = Control.FOCUS_ALL
 	parent.add_child(button)
 	return button
@@ -395,21 +397,27 @@ func _layout() -> void:
 	if _stage == null:
 		return
 	var view: Vector2 = get_viewport_rect().size
-	var scene_scale: int = maxi(1, maxi(roundi(view.y / 360.0),
-		ceili(maxf(view.x / STAGE_SIZE.x, view.y / STAGE_SIZE.y))))
-	var native_view: Vector2 = (view / scene_scale).ceil().max(Vector2(2, 2))
+	# Preserve the bridge, caravan and camp at intermediate window heights.
+	var scene_scale := maxi(1, roundi(view.y / 360.0))
+	if view.y / scene_scale < 350 and scene_scale > 1 and view.y / (scene_scale - 1) <= 460:
+		scene_scale -= 1
+	var fit := maxf(view.x / STAGE_SIZE.x, view.y / 460.0)
+	var magnification := maxf(fit, minf(scene_scale, view.y / 350.0))
+	var native_view: Vector2 = (view / magnification).ceil().max(Vector2(2, 2))
 	_art_viewport.size = Vector2i(native_view)
 	_stage.position = (native_view * 0.5 - FRAME_CENTER).round()
-	_backdrop.size = native_view * scene_scale
+	_backdrop.size = (native_view * magnification).ceil()
 	_backdrop.position = ((view - _backdrop.size) * 0.5).round()
-	var logo_scale: int = 2 if view.y >= 920 and view.x >= 930 else 1
+	var logo_scale := clampi(mini(floori(view.x * 0.53 / LOGO.get_width()), roundi(view.y / 560.0)), 1, 4)
 	_logo.size = LOGO.get_size() * logo_scale
-	_layout_menu(view, scene_scale)
+	_layout_menu(view, clampi(roundi(view.y / 360.0), 1, 6))
 	_update_logo(view)
 
 
 func _layout_menu(view: Vector2, scene_scale: int) -> void:
 	var button_font: int = UiKit.FONT_PX * maxi(2, roundi(scene_scale * 0.75))
+	if view.y < 400:
+		button_font = UiKit.FONT_PX
 	var small_font: int = UiKit.FONT_PX * maxi(1, roundi(scene_scale * 0.42))
 	var spacing: int = maxi(4, roundi(scene_scale * 5.0 / 3.0))
 	var panel_style := _menu_panel.get_theme_stylebox("panel") as StyleBoxFlat
@@ -427,8 +435,9 @@ func _layout_menu(view: Vector2, scene_scale: int) -> void:
 	_menu_panel.custom_minimum_size.x = menu_width
 	_menu_center.size = _menu_panel.get_combined_minimum_size()
 	var menu_center: Vector2 = Vector2(maxf(menu_width * 0.5 + 20.0, view.x * 0.174),
-		maxf(view.y * 0.514, _logo.size.y + 24.0 + _menu_center.size.y * 0.5))
-	_menu_center.position = (menu_center - _menu_center.size * 0.5).round()
+		maxf(view.y * 0.514, _logo.size.y + view.y * 0.05 + _menu_center.size.y * 0.5))
+	_menu_center.position = (menu_center - _menu_center.size * 0.5).round().clamp(
+		Vector2(8, 8), (view - _menu_center.size - Vector2(8, 28)).max(Vector2(8, 8)))
 	_version.position = Vector2(6 * scene_scale, view.y - 5 * scene_scale
 		- _version.get_combined_minimum_size().y)
 
@@ -463,6 +472,7 @@ func _update_light() -> void:
 	_clouds.modulate = sky
 	_far.modulate = sky
 	_land.modulate = land
+	_grove.modulate = land
 	_bridge_front.modulate = land
 	_near.modulate = land
 	_canopy.modulate = land * Color("#c3c7cc")

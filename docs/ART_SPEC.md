@@ -1,5 +1,7 @@
 # Art spec (contract between the game and whoever makes the art)
 
+The woodland set in `art/hd/woodland/` takes precedence for oak and pine props, saplings, tall grass, grass, forest floor, hills and the scythe pickup. Keep all nine frames of each large tree in one horizontal strip. Each 16 world units spans 24 art pixels. The title layers, shadows and animal sheets are direct dependencies. See `art/hd/ART_LOG.md` for regeneration.
+
 The game runs fully greyboxed (coloured squares). Any PNG placed at the paths below is picked up
 automatically on the next run: **no code or data edits needed**. Missing files fall back to the
 placeholder, so art can arrive one file at a time.

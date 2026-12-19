@@ -5,6 +5,7 @@ const DARK := Color("412d29")
 const OAK := Color("b67a49")
 const LINEN := Color("f3d9a0")
 const SHADOW := Color("30212c64")
+var _density := Visuals.density()
 var frame := 0
 var yard := ""
 var kind: String
@@ -39,7 +40,10 @@ func _process(_delta: float) -> void:
 
 
 func _box(x: int, y: int, w: int, h: int, colour: Color) -> void:
-	draw_rect(Rect2(x, y, w, h), colour)
+	var density := _density
+	var origin := (Vector2(x, y) * density).round()
+	var end := (Vector2(x + w, y + h) * density).round()
+	draw_rect(Rect2(origin / density, (end - origin) / density), colour)
 
 
 func _draw() -> void:

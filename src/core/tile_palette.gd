@@ -24,6 +24,8 @@ static func build() -> TileSet:
 	tileset.set_physics_layer_collision_layer(0, 1)
 	tileset.set_physics_layer_collision_mask(0, 0)
 	var src := TileSetAtlasSource.new()
+	# Sway samples 24px cells directly. Padding would shift rows and leak adjacent art.
+	src.use_texture_padding = false
 	src.texture = ImageTexture.create_from_image(atlas)
 	src.texture_region_size = Vector2i(ts, ts)
 	tileset.add_source(src, 0)

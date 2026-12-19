@@ -2,6 +2,12 @@
 
 Update this at the end of every session: what changed, what's next, known issues.
 
+## v1.0.1 | Woodland graphics pass (2026-12-19)
+
+New tree silhouettes, terrain, ground detail, animals and seasonal shading share the HD grid. Wind moves crowns by whole texels. The title has a new riverbank, framing and compact menu layout. HUD meters and shortcut hints have higher contrast. World scale, collisions and save format are unchanged.
+
+Run `test_woodland_art` for frame and pickup sizes. For visual comparisons use seed 4242 at noon, `tp 2168 1533` for pines and `tp 2152 1526` for grassland. Check the title with and without saves before the next release.
+
 ## v1.0.0 | Merchant's Mile (2026-12-18)
 
 - Release builds for Windows and Linux x64 use Godot 4.7.2. Save format stays at 24. See [release notes](releases/v1.0.0.md).

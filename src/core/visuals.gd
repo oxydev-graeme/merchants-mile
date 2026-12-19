@@ -15,6 +15,7 @@ extends RefCounted
 
 const ART_DIR := "res://art/"
 const HD_DIR := "res://art/hd/"
+const WOODLAND := HD_DIR + "woodland/"
 
 static var _cache: Dictionary = {}
 
@@ -149,6 +150,10 @@ static func item(good_id: String) -> Texture2D:
 ## A tile's art at `art_ts` px per tile (HD art as drawn; older 16 px art scaled up by nearest
 ## neighbour so the two can mix while art is being redrawn), or null.
 static func tile_image(tile_id: String, art_ts: int = 0) -> Image:
+	if tile_id in ["tree", "grass", "forest_floor", "hills", "tall_grass"]:
+		var painted := load_image(WOODLAND + tile_id + ".png")
+		if painted:
+			return painted
 	var img := load_image(HD_DIR + "tiles/" + tile_id + ".png")
 	if img:
 		return img
@@ -165,7 +170,8 @@ static func pickup(good_id: String) -> Texture2D:
 	var key := "pickup:" + good_id
 	if _cache.has(key):
 		return _cache[key]
-	var tex := HdTexture.wrap(load_texture(HD_DIR + "pickups/" + good_id + ".png"), density())
+	var folder := WOODLAND if good_id == "scythe" else HD_DIR + "pickups/"
+	var tex := HdTexture.wrap(load_texture(folder + good_id + ".png"), density())
 	_cache[key] = tex
 	return tex
 
@@ -246,7 +252,11 @@ static func prop(id: String, variant: int) -> Texture2D:
 	var sz: Array = e.get("size", [16, 16])
 	var w := int(sz[0])
 	var h := int(sz[1])
-	var sheet := _art_texture("sprites/" + id + ".png")
+	var sheet: Texture2D
+	if id in ["tree_large", "pine"]:
+		sheet = HdTexture.wrap(_texture_from(WOODLAND + id + ".png"), density())
+	if sheet == null:
+		sheet = _art_texture("sprites/" + id + ".png")
 	var tex: Texture2D
 	if sheet:
 		var n := maxi(1, sheet.get_width() / w)
