@@ -78,7 +78,7 @@ static func _build() -> void:
 			image.blit_rect(stamp, Rect2i(0, 0, SIZE, SIZE), Vector2i(col, row) * SIZE)
 	var source := TileSetAtlasSource.new()
 	# The sway shader addresses the atlas by unpadded texel row.
-	source.use_texture_padding = false
+	source.use_texture_padding = true
 	source.texture = ImageTexture.create_from_image(image)
 	source.texture_region_size = Vector2i.ONE * SIZE
 	atlas = TileSet.new()

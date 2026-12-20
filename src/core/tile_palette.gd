@@ -26,8 +26,8 @@ static func build() -> TileSet:
 	tileset.set_physics_layer_collision_layer(0, 1)
 	tileset.set_physics_layer_collision_mask(0, 0)
 	var src := TileSetAtlasSource.new()
-	# Sway samples 24px cells directly. Padding would shift rows and leak adjacent art.
-	src.use_texture_padding = false
+	# Duplicate edge texels so fractional camera zoom cannot sample a neighbouring tile.
+	src.use_texture_padding = true
 	src.texture = ImageTexture.create_from_image(atlas)
 	src.texture_region_size = Vector2i(ts, ts)
 	tileset.add_source(src, 0)
@@ -56,7 +56,7 @@ static func build() -> TileSet:
 	var relief := TileSetAtlasSource.new()
 	relief.texture = preload("res://art/hd/woodland/alpine_bed.png")
 	relief.texture_region_size = tileset.tile_size
-	relief.use_texture_padding = false
+	relief.use_texture_padding = true
 	tileset.add_source(relief, ALPINE_SOURCE)
 	for y in ALPINE_SPAN:
 		for x in ALPINE_SPAN:

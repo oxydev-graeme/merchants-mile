@@ -94,12 +94,26 @@ func _check_expeditions() -> void:
 		else:
 			destinations.append(view.trip.gate)
 		for dest in destinations:
-			_click(view, view._point(dest))
-			for i in 600:
-				view._process(1.0 / 30.0)
-				assert(view.trip.floor_tiles.has(view.feet))
-				if view.walk.path.is_empty():
-					break
+			var steps := [dest]
+			if not island:
+				# The test chooses the turns. Each actual tower click must stay in one corridor.
+				var grid := AStarGrid2D.new()
+				grid.region = view.walk.bounds
+				grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+				grid.update()
+				for y in grid.region.size.y:
+					for x in grid.region.size.x:
+						var tile := Vector2i(x,y)
+						grid.set_point_solid(tile, view._blocked(tile))
+				steps = Array(grid.get_id_path(view.feet, dest)).slice(1)
+			for step in steps:
+				_click(view, view._point(step))
+				for i in 600:
+					view._process(1.0 / 30.0)
+					assert(view.trip.floor_tiles.has(view.feet))
+					if view.walk.path.is_empty():
+						break
+				assert(view.feet == step)
 			assert(view.feet == dest and view.walk.path.is_empty())
 		checked[island] = true
 		remove_child(view)
