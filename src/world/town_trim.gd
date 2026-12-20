@@ -7,11 +7,15 @@ const LINEN := Color("f3d9a0")
 const SHADOW := Color("30212c64")
 var _density := Visuals.density()
 var frame := 0
+var _flag_tick := -1
+const FLAGS := ["market_stall", "inn", "tavern", "trading_house", "harbour_master"]
 var door_time := 0.0
 
 
 func open_door() -> void:
-	door_time = 1.2
+	if not DOORS.has(kind):
+		return
+	door_time = 1.2 - minf(door_time, 1.2 - door_time)
 	set_process(true)
 	queue_redraw()
 
@@ -28,7 +32,7 @@ var radius: int
 func setup(town: Dictionary, id: String, at: Vector2, extent: Vector2) -> void:
 	district = preload("res://src/world/country.gd").region(town)
 	kind = id
-	set_process(id in ["square","smithy", "workshop_hall", "market_stall", "inn", "tavern", "trading_house", "harbour_master"])
+	set_process(id in ["windmill", "square","smithy", "workshop_hall", "market_stall", "inn", "tavern", "trading_house", "harbour_master"])
 	if id == "market_stall" and town.id == GameState.legacy.get("port", ""):
 		yard = GameState.legacy.get("yard", "")
 	var key := hash([GameState.world.world_seed, str(town.id)])
@@ -45,8 +49,10 @@ func _process(_delta: float) -> void:
 		door_time = maxf(door_time - _delta, 0)
 		queue_redraw()
 	var tick := int(Time.get_ticks_msec() / 100) + seed_value % 17
-	if frame == tick:
+	var flutter := int(Time.get_ticks_msec() / 50) if kind in FLAGS else 0
+	if frame == tick and kind != "windmill" and flutter == _flag_tick:
 		return
+	_flag_tick = flutter
 	frame = tick
 	if get_viewport_rect().grow(180).has_point(get_global_transform_with_canvas().origin):
 		queue_redraw()
@@ -69,11 +75,11 @@ func _draw() -> void:
 		return
 	if kind.begins_with("house") or kind=="inn":
 		_facade()
-	if door_time > 0 and kind != "market_stall":
-		var gap := roundi(9 * sin(PI * door_time / 1.2))
-		_box(-5, -14, gap + 1, 14, Color("392431"))
-		_box(-5, -12, maxi(1, gap), 11, Color("efae50"))
-		_box(-5, 0, gap, 3, Color("ffe29477"))
+	if door_time > 0:
+		_draw_door()
+	if kind == "windmill":
+		_windmill()
+		return
 	# Keep the front path clear. The mirrored trim belongs to the same y-sort item.
 	draw_set_transform(Vector2.ZERO, 0, Vector2(side, 1))
 	if kind == "market_stall":
@@ -101,82 +107,103 @@ func _draw() -> void:
 		_planter(-half, 1, rng)
 	elif kind in ["warehouse", "shipyard", "smithy", "workshop_hall", "stable"]:
 		_crate(half - 5, -1, Color("778491") if kind == "smithy" else OAK)
-		if kind in ["smithy", "workshop_hall"]:
+		if kind == "workshop_hall":
 			_workbench(-half + 1)
 
 
 func _workbench(x: int) -> void:
-	var working := GameClock.hour_f() >= 7 and GameClock.hour_f() < 18
-	_box(x - 1, -1, 18, 2, SHADOW)
-	_box(x, -8, 16, 3, DARK)
-	for dx in [1, 12]:
-		_box(x + dx, -5, 3, 5, WOOD)
-		_box(x + dx, -5, 1, 5, OAK)
-	if kind == "workshop_hall":
-		_box(x - 2, -10, 20, 3, OAK)
-		_box(x - 2, -10, 20, 1, LINEN)
-		if working:
-			var shift := roundi(sin(frame * 0.8) * 3)
-			_box(x + 4 + shift, -13, 10, 3, Color("b2c3cc"))
-			_box(x + 2 + shift, -14, 3, 4, WOOD)
-		return
-	_box(x + 4, -12, 8, 4, Color("414759"))
-	_box(x + 1, -13, 14, 2, Color("929ca7"))
-	if not working:
-		return
-	var k := frame % 16
-	_box(x + 3, -14, 8, 1, Color("ffb039"))
-	var pivot := Vector2(x + 16, -14)
-	var head := pivot + Vector2(-9, 0).rotated(0.2 + 1.15 * sin(minf(k / 10.0, 1.0) * PI))
-	draw_line(pivot, head, OAK, 2)
-	_box(roundi(head.x) - 2, roundi(head.y) - 2, 5, 4, DARK)
-	_box(roundi(head.x) - 2, roundi(head.y) - 2, 5, 1, Color("afbeca"))
-	if k >= 10 and k < 14:
-		for dx in [-2, -1, 1, 2]:
-			_box(x + 7 + dx * (k - 9), -15 - (k - 9) * (3 - absi(dx)), 1, 2, Color("ffcf52"))
+	draw_texture_rect(preload("res://art/hd/woodland/joinery.png"), Rect2(x-2,-15,20,16), false)
+	draw_texture_rect(Visuals.item("timber"), Rect2(x,-14,10,8), false)
 
 
 func _planter(x: int, y: int, rng: RandomNumberGenerator) -> void:
-	_box(x - 1, y, 13, 2, SHADOW)
-	_box(x, y - 4, 11, 5, DARK)
-	_box(x + 1, y - 3, 9, 3, WOOD)
-	_box(x + 1, y - 3, 8, 1, OAK)
-	var petals := [Color("ffd770"), Color("eb7961"), Color("c79ae1"), LINEN]
-	var petal: Color = petals[rng.randi() % petals.size()]
-	for i in 5:
-		var top := y - rng.randi_range(5, 8)
-		var xx := x + 2 * i
-		_box(xx, top, 3, y - 3 - top, Color("38603d"))
-		_box(xx, top, 1, 2, Color("8daa53"))
-		if i % 2 == 0:
-			_box(xx, top - 1, 3, 2, petal)
-			_box(xx + 1, top - 2, 1, 2, petal.lightened(0.4))
+	var slot := rng.randi_range(0,3)
+	draw_texture_rect_region(preload("res://art/hd/woodland/flower_boxes.png"), Rect2(x-1,y-9,13,10), Rect2(slot*26,0,26,20))
 
 
-func _hedge(x: int, y: int, rng: RandomNumberGenerator) -> void:
-	_box(x - 1, y, 16, 2, SHADOW)
+func _hedge(x: int, y: int, _rng: RandomNumberGenerator) -> void:
+	draw_texture_rect(preload("res://art/hd/woodland/hawthorn.png"), Rect2(x-4, y-11, 22, 12), false)
+
+
+func _windmill() -> void:
+	draw_texture_rect(preload("res://art/hd/woodland/post_mill.png"), Rect2(-20,-64,40,64), false)
+	var hub := Vector2(0,-41)
+	var angle := Time.get_ticks_msec() * 0.00035 + seed_value % 31
 	for i in 4:
-		var left := x + i * 3
-		var top := y - rng.randi_range(6, 10)
-		_box(left, top + 2, 6, y - top - 1, Color("304d35"))
-		_box(left + 1, top, 4, 6, Color("51733b"))
-		_box(left + 1, top, 3, 2, Color("91a751"))
-		_box(left + 3, top + 3, 2, 2, Color("b95236"))
+		draw_set_transform(hub, angle + i * PI / 2, Vector2.ONE * 0.5)
+		draw_texture(preload("res://art/hd/woodland/flax_sail.png"), Vector2(-14,-46))
+	draw_set_transform(hub, 0, Vector2.ONE * 0.5)
+	draw_rect(Rect2(-4,-3,8,6), DARK)
+	draw_rect(Rect2(-3,-4,6,8), DARK)
+	draw_rect(Rect2(-3,-3,6,5), WOOD)
+	draw_rect(Rect2(-2,-2,4,4), OAK)
+	draw_rect(Rect2(-1,-1,2,2), LINEN)
+	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+
+
+# Interior bounds in source texels, left/right arch insets per row, hinge style.
+const DOORS := {
+	"inn": [Rect2i(28,44,9,14), [Vector2i(3,2),Vector2i(2,1),Vector2i(0,1)], "left"],
+	"tavern": [Rect2i(35,50,10,14), [Vector2i(3,2),Vector2i(2,1)], "left"],
+	"trading_house": [Rect2i(26,34,7,12), [Vector2i(3,2),Vector2i(2,1)], "left"],
+	"harbour_master": [Rect2i(16,33,6,12), [], "left"],
+	"customs_house": [Rect2i(26,34,9,15), [], "right"],
+	"warehouse": [Rect2i(27,29,14,17), [], "pair"],
+	"stable": [Rect2i(14,38,28,18), [], "pair"],
+}
+
+
+func _draw_door() -> void:
+	var tex := Visuals.sprite(kind) as HdTexture
+	if not tex:
+		return
+	var spec: Array = DOORS[kind]
+	var door: Rect2i = spec[0]
+	var swing := smoothstep(0, 0.32, 1.2 - door_time) * smoothstep(0, 0.45, door_time)
+	draw_set_transform(Vector2(-half,-height), 0, Vector2.ONE / tex.k)
+	for row in door.size.y:
+		var inset: Vector2i = spec[1][row] if row < spec[1].size() else Vector2i.ZERO
+		if kind == "stable" and row >= 12:
+			inset.y = 3
+		var strip := Rect2(door.position.x + inset.x, door.position.y + row, door.size.x - inset.x - inset.y, 1)
+		var light := pow(float(row + 1) / door.size.y, 4)
+		draw_rect(strip, Color("241925").lerp(Color("cc8849"), light))
+		# Fold the painted planks and ironwork toward their hinges.
+		if spec[2] == "pair":
+			strip.size.x = door.size.x / 2
+			_leaf(tex.inner, strip, swing, false)
+			strip.position.x += strip.size.x
+			strip.size.x -= inset.y
+		_leaf(tex.inner, strip, swing, spec[2] != "left")
+	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+
+
+func _leaf(texture: Texture2D, source: Rect2, swing: float, right: bool) -> void:
+	var dest := source
+	dest.size.x = roundf(source.size.x * (1.0 - swing * 0.87))
+	if right:
+		dest.position.x = source.end.x - dest.size.x
+	if dest.size.x > 0:
+		draw_texture_rect_region(texture, dest, source, Color.WHITE.darkened(swing * 0.42))
 
 
 func _banner(x: int, y: int) -> void:
-	_box(x - 1, y - 2, 2, 10, DARK)
-	_box(x, y, 12, 2, DARK)
-	_box(x + 1, y, 10, 1, OAK)
-	x += roundi(sin(frame * 0.43) * 1.4)
-	_box(x + 3, y + 2, 8, 11, cloth.darkened(0.38))
-	_box(x + 4, y + 2, 6, 10, cloth)
-	_box(x + 4, y + 3, 6, 1, LINEN)
-	_box(x + 6, y + 5, 2, 5, LINEN)
-	_box(x + 5, y + 6, 4, 2, LINEN)
-	for i in 3:
-		_box(x + 3, y + 13 + i, 3 - i, 1, cloth)
-		_box(x + 8 + i, y + 13 + i, 3 - i, 1, cloth)
+	const SILK := preload("res://art/hd/woodland/silk_banner.png")
+	_box(x-1,y-2,2,9,DARK)
+	_box(x,y,12,2,DARK)
+	_box(x,y,11,1,OAK)
+	_box(x+11,y-1,1,2,LINEN)
+	var t := Time.get_ticks_msec() * 0.001 + seed_value % 17
+	var gust := 0.55 + 0.45 * sin(t * 1.27)
+	var origin := Vector2(x+3, y+1)
+	for row in 28:
+		var f := row / 27.0
+		var wave := t * 4.1 - f * 5.3
+		var drift := gust * f * f * (3.6 + sin(wave) * 2.5) + f * sin(wave * 1.7)
+		var shade := 0.13 * f * (1.0 + cos(wave))
+		var dest := Rect2(origin + Vector2(roundf(drift),row) * 0.5,Vector2(8,0.5))
+		draw_texture_rect_region(SILK,dest,Rect2(0,row,16,1),cloth.lightened(0.12).darkened(shade))
+		draw_texture_rect_region(SILK,dest,Rect2(16,row,16,1),Color.WHITE.darkened(shade))
 
 
 func _washing(x: int, y: int) -> void:
@@ -189,14 +216,14 @@ func _washing(x: int, y: int) -> void:
 
 
 func _crate(x: int, y: int, goods: Color) -> void:
-	_box(x - 1, y, 12, 2, SHADOW)
-	_box(x, y - 8, 10, 9, DARK)
-	_box(x + 1, y - 5, 8, 5, WOOD)
-	for i in 3:
-		_box(x + 1 + 3 * i, y - 9 + i % 2, 2, 3, goods)
-		_box(x + 1 + 3 * i, y - 9 + i % 2, 1, 1, goods.lightened(0.5))
-	_box(x, y - 6, 10, 1, OAK)
-	_box(x + 1, y - 3, 8, 1, OAK)
+	var slot := 1
+	if goods == Color("778491"):
+		slot = 2
+	elif goods == Color("bd4b37"):
+		slot = 0
+	elif goods == LINEN:
+		slot = 3
+	draw_texture_rect_region(preload("res://art/hd/woodland/goods_crates.png"), Rect2(x,y-9,11,10),Rect2(slot*22,0,22,20))
 
 
 func _bunting() -> void:
@@ -221,103 +248,55 @@ func _bunting() -> void:
 
 
 func _facade() -> void:
-	var edge := half-5
-	var top := -height+5
-	match district:
-		0:
-			for i in 14:
-				_box(-edge+i/4,-15+i,2,1,WOOD)
-				_box(-edge+i/4+1,-15+i,1,1,OAK)
-			for j in 9:
-				for i in 2+j%4:
-					_box(edge-j*2,-18+i*2+j%3,3,3,Color("385238"))
-					_box(edge-j*2,-18+i*2+j%3,2,1,Color("8caa46"))
-		1:
-			for side in [-1,1]:
-				var x: int = side*edge-2
-				_box(x,-15,5,14,Color("fff0cf"))
-				for i in 5:
-					_box(x,-14+i*2,5,1,Color("30609b"))
-			for j in 5:
-				for i in 5:
-					_box(edge+3+i*2,-10+j*2+i%2,1,1,LINEN)
-		2:
-			_box(edge-7,top-7,8,14,DARK)
-			for i in 5:
-				_box(edge-6,top-6+i*2,6,1,Color("a69b92"))
-			_box(edge-8,top-8,10,3,Color("c67845"))
-			for j in 3:
-				for i in range(-edge,edge-3,5):
-					if absi(i)>6:
-						_box(i,-7+j*2,4,2,Color("8a8483" if (i+j)%2 else "665d60"))
-			for i in 10:
-				_box(-5+i,top+absi(i-5),2,2,Color("d58b50"))
-		3:
-			for i in range(-edge,edge,4):
-				_box(i,-18,4,5,Color("e87547" if i%8<4 else "ffd872"))
-				_box(i,-13,3,2,Color("c34b54"))
-			for i in [-edge,edge-3]:
-				_box(i,-13,4,13,Color("dbab6e"))
-				_box(i,-13,1,13,LINEN)
-			_box(edge+3,-6,2,7,Color("508356"))
-			_box(edge+2,-4,5,2,Color("5b9947"))
-		4:
-			for i in range(-edge,edge):
-				_box(i,-19,1,2+posmod(i*7,3),Color("dfa84b" if i%2 else "bb8039"))
-			if seed_value%3==0:
-				_box(edge,-11,2,11,WOOD)
-				for i in 7:
-					_box(edge-5+i,-13+i%3,6,6,Color("65853c"))
-					_box(edge-3+i,-11+i%4,2,2,Color("d54a31"))
+	# Let the regional material colour the actual roof and plaster. Keep windows clear.
+	if district == 0 or (district == 4 and seed_value % 3 == 0):
+		_moss()
+
+
+func _moss() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var eave := 28 if kind == "house_c" else 21
+	draw_set_transform(Vector2(-half,-height), 0, Vector2.ONE / _density)
+	for tuft in rng.randi_range(2, 5):
+		var x := rng.randi_range(7, 19)
+		var y := eave - rng.randi_range(0, 2)
+		for dx in rng.randi_range(2, 5):
+			var h := rng.randi_range(1, 3)
+			draw_rect(Rect2(x+dx,y-h+2,1,h), Color("364032"))
+			draw_rect(Rect2(x+dx,y-h+1,1,h), Color("69743b"))
+			if rng.randf() < 0.55:
+				draw_rect(Rect2(x+dx,y-h+1,1,1), Color("a4a453"))
+	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+
 
 func _fair() -> void:
 	var t := frame*0.1
 	var x := radius-18
-	if district==4:
-		_box(x,-22,8,20,LINEN)
-		for i in 4:
-			var dir := Vector2.from_angle(t*0.6+i*PI/2)
-			draw_line(Vector2(x+4,-20),Vector2(x+4,-20)+dir*14,WOOD,2)
-			draw_line(Vector2(x+4,-20)+dir*5,Vector2(x+4,-20)+dir*13,LINEN,3)
-	if district==3:
-		_box(x-6,-8,19,8,Color("b88055"))
-		_box(x-5,-8,17,4,Color("53b6b8"))
-		for i in 13:
-			_box(x-3+i,-17+roundi(pow(i-6,2)*0.26+sin(t*4)),1,2,Color("9bd9d5"))
+	if district == 3:
+		var well := Visuals.sprite("well")
+		draw_texture(well,Vector2(x-12-well.get_width()*0.5,-well.get_height()))
 	if not GameState.Almanac.fair(GameClock.day()):
 		return
 	var ribbon := Color(["ef9790","f2ce61","e57a3c","8cc3e8"][floori((GameClock.day()-1.0)/GameState.Almanac.length())%4])
 	for i in 8:
 		var p := Vector2.from_angle(TAU*i/8)*minf(45,radius*0.6)
 		p.y += sin(t*3+i)*2
-		draw_texture_rect(Visuals.sprite("villager_a" if i%2 else "villager_c"),Rect2(p-Vector2(8,17),Vector2(16,18)),false)
-		_box(int(p.x)-3,int(p.y)-19,6,2,ribbon)
+		draw_texture(Visuals.sprite("villager_a" if i%2 else "villager_c"),p-Vector2(6,16))
+		_box(int(p.x)-3,int(p.y)-16,6,2,ribbon)
 
 func _square() -> void:
 	# A low-contrast stone inlay below the market. Town colours repeat on the flags.
-	var ink := Color(cloth.darkened(0.28), 0.63)
-	var gold := Color(LINEN, 0.75)
-	var dark := Color("473b3866")
 	var r := radius - 16
-	for i in 96:
-		var angle := i * TAU / 96
-		var point := (Vector2.from_angle(angle) * r).round()
-		_box(int(point.x) - 2, int(point.y) - 2, 5, 5, dark)
-		_box(int(point.x) - 1, int(point.y) - 1, 3, 3, gold if i % (2 + seed_value % 3) else ink)
-	# Each square has its own pattern of accent stones and compass points.
-	var petals := [4, 6, 8][seed_value % 3] as int
-	for i in petals:
-		var angle := i * TAU / petals
-		draw_set_transform(Vector2(0, 20), angle, Vector2.ONE)
-		var length := 18 if petals < 8 or i % 2 == 0 else 11
-		for j in length:
-			var width := 1 + floori(5.0 * (length - j) / length)
-			_box(-width, -j, width, 1, ink)
-			_box(0, -j, width, 1, gold)
-	draw_set_transform(Vector2(0, 20), 0.785398, Vector2.ONE)
-	_box(-5, -5, 10, 10, dark)
-	_box(-3, -3, 6, 6, gold)
-	_box(-2, -2, 4, 4, ink)
+	var count := maxi(16,roundi(TAU*r/4.0))
+	for i in count:
+		var angle := i * TAU / count
+		var p := (Vector2.from_angle(angle) * r * 2).round() / 2
+		var stone := Color("ccb58e88") if i%4 else Color(cloth,0.55)
+		draw_rect(Rect2(p-Vector2(1.5,1),Vector2(3,2.5)),Color("493b3966"))
+		draw_rect(Rect2(p-Vector2(1,1),Vector2(2,2)),stone)
+		draw_rect(Rect2(p-Vector2(1,1),Vector2(1.5,0.5)),Color("ffebc877"))
+	draw_texture_rect(preload("res://art/hd/woodland/compass_rose.png"),Rect2(-22,-2,44,44),false,Color(1,1,1,0.79))
 
 
 func _smoking_rack(x: int) -> void:
@@ -341,15 +320,4 @@ func _smoking_rack(x: int) -> void:
 
 
 func _freight_cart(x: int) -> void:
-	_box(x - 1, -1, 29, 3, SHADOW)
-	_crate(x, -8, LINEN)
-	_crate(x + 10, -8, Color("daaa51"))
-	_box(x - 1, -10, 23, 7, DARK)
-	_box(x + 20, -6, 9, 2, WOOD)
-	for i in 2:
-		_box(x, -9 + 3 * i, 21, 2, OAK)
-	for dx in [4, 17]:
-		var hub := Vector2(x + dx, -3)
-		draw_circle(hub, 4, DARK)
-		draw_circle(hub, 3, WOOD)
-		draw_circle(hub, 1, LINEN)
+	draw_texture_rect(preload("res://art/hd/woodland/sack_cart.png"),Rect2(x,-18,24,19),false)

@@ -165,6 +165,65 @@ func biome_road_cost(index: int) -> float:
 	return float(Content.entry_at("biomes", index).get("road_cost", 1.0))
 
 
+# One seeded woodland landmark per district at most. The inset keeps
+# neighbouring districts from putting two houses beside the same road.
+const MANOR_DISTRICT := 320
+const MANOR_MARGIN := 80
+var manor_doors := {}
+var _manor_clear := {}
+var _manors_ready := false
+
+static func woodland_kind(roll: int) -> String:
+	if roll % 11 != 0:
+		return ""
+	if roll % 23 == 0:
+		return ["Stones", "", "Fox"][roll % 3]
+	return "Caps" if roll % 4 == 0 else ""
+
+
+func prepare_manors() -> void:
+	if _manors_ready:
+		return
+	_manors_ready = true
+	for y in range(0, size_tiles(), MANOR_DISTRICT):
+		for x in range(0, size_tiles(), MANOR_DISTRICT):
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash([world_seed,x,y,"manor"])
+			var last := MANOR_DISTRICT - MANOR_MARGIN - 1
+			for attempt in 32:
+				var door := Vector2i(x,y) + Vector2i(rng.randi_range(MANOR_MARGIN,last),rng.randi_range(MANOR_MARGIN,last))
+				if not in_bounds(door.x+3,door.y+3) or biome_id(biome_at(door.x,door.y))!="forest":
+					continue
+				if not _manor_site(door):
+					continue
+				manor_doors[door] = rng.randi_range(0,2)
+				for dy in range(-3,4):
+					for dx in range(-2,3):
+						var cell := door + Vector2i(dx,dy)
+						_manor_clear[cell] = true
+						invalidate_props(cell)
+				break
+
+
+func _manor_site(door: Vector2i) -> bool:
+	for town in towns:
+		if town.tile.distance_to(door) < town_radius_px(town)/tile_size + 8:
+			return false
+	for site in sites:
+		if site.tile.distance_to(door) < 6:
+			return false
+	for dy in range(-2,3):
+		for dx in range(-1,2):
+			var t := door + Vector2i(dx,dy)
+			if is_override(t) or not tile_walkable(_scatter_ground(t.x,t.y)):
+				return false
+	return true
+
+
+func manor_rect(door: Vector2i) -> Rect2:
+	return Rect2(tile_center(door)-Vector2(18,20),Vector2(36,20))
+
+
 ## Ground tile ignoring roads and towns.
 func base_tile_at(x: int, y: int) -> int:
 	return _scatter(x, y)[0]
@@ -184,7 +243,7 @@ func _scatter(x: int, y: int) -> Array:
 		if hash2(x, y, world_seed + 31 * (i + 1)) < sc[i][1] * clump_factor(x, y, sc[i][3], i):
 			if not sc[i][2]:
 				return [sc[i][0], -1]
-			if removed.has(Vector2i(x, y)) or not prop_covering(Vector2i(x, y)).is_empty():
+			if _manor_clear.has(Vector2i(x, y)) or removed.has(Vector2i(x, y)) or not prop_covering(Vector2i(x, y)).is_empty():
 				return [_biome_tile[b], -1]
 			if cleared.has(Vector2i(x, y)) and Content.entry_at("tiles", sc[i][0]).id in CUTTABLE:
 				return [_biome_tile[b], -1]
@@ -255,7 +314,7 @@ func _roll_prop(block: Vector2i) -> Dictionary:
 		for dy in fp.y:
 			for dx in fp.x:
 				var t := a + Vector2i(dx, dy)
-				if not in_bounds(t.x, t.y) or is_override(t):
+				if not in_bounds(t.x, t.y) or is_override(t) or _manor_clear.has(t):
 					return {}
 				if not _prop_any_ground[pi] and (biome_at(t.x, t.y) != b or not _tile_walkable[_scatter_ground(t.x, t.y)]):
 					return {}

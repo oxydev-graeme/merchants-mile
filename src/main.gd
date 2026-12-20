@@ -75,6 +75,7 @@ func _ready() -> void:
 		_args.town = w.towns.find(w.town_by_id[GameState.legacy.port])
 	world_node = ChunkManager.new()
 	add_child(world_node)
+	w.prepare_manors()
 	world_node.setup(w)
 
 	# Under the y-sorted entities: footfall dust and ripples, water glints, birds on the ground.
@@ -91,6 +92,7 @@ func _ready() -> void:
 	entities.y_sort_enabled = true
 	add_child(entities)
 	world_node.prop_parent = entities
+	countryside.place_manors(entities)
 	for t in w.towns:
 		var tn := TownNode.new()
 		tn.setup(t, w)
@@ -293,8 +295,8 @@ func _process(delta: float) -> void:
 	if not build_mode.is_active():
 		if countryside.place!="":
 			hud.context_prompt = "[H] "+countryside.place
-		elif hud.context_prompt=="":
-			hud.context_prompt = "[F] Fish   [H] Field book" if countryside.water!="" else "[H] Estate & letters"
+		elif hud.context_prompt == "" and countryside.water != "":
+			hud.context_prompt = "[F] Fish"
 	_look_t -= delta
 	if _look_t <= 0.0:
 		_look_t = 0.5
@@ -308,6 +310,8 @@ func _process(delta: float) -> void:
 	hud.priority_prompt = "[E] Trade with %s, a travelling pedlar" % Pedlars.name_of(pi) if pi >= 0 else ""
 	if hud.priority_prompt == "" and _smuggler_in_reach():
 		hud.priority_prompt = "[E] Deal with %s, a smuggler" % Smugglers.name_of(_smuggler.tile, int(_smuggler.night))
+	if not build_mode.is_active() and countryside.near_manor(player.global_position):
+		hud.priority_prompt = "[E] Investigate abandoned manor"
 	_prev_pos = player.global_position
 	_update_cursor()
 
@@ -686,6 +690,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			country_window.open(countryside.place,water)
 	elif event.is_action_pressed("console") and not get_tree().paused:
 		console.open()
+	elif event.is_action_pressed("interact") and not build_mode.is_active() and countryside.near_manor(player.global_position):
+		country_window.manor_type = countryside.manor_type
+		country_window.open("Manor")
 	elif event.is_action_pressed("interact") and pedlars.near(player.global_position, REACH_PX) >= 0:
 		pedlar_window.open(pedlars.near(player.global_position, REACH_PX))
 	elif event.is_action_pressed("interact") and GameState.current_town_id == "" and _smuggler_in_reach():

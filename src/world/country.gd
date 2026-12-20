@@ -143,20 +143,33 @@ static func dawn(day: int) -> void:
 		b.mail.resize(mini(24,b.mail.size()))
 		Events.message.emit("Letter from %s  [H]" % f.name)
 
-static func folklore(action: String) -> String:
+static func folklore(action: String, variant: int = 0) -> String:
 	var b := book()
 	match action:
 		"Stones":
 			b.story = maxi(1,int(b.story))
-			return "Three names in the stone. Follow the blue caps to the keeper's manor."
+			var w := GameState.world
+			var here := w.tile_of(GameState.player_px)
+			var nearest := Vector2i.MAX
+			var distance := INF
+			for door: Vector2i in w.manor_doors:
+				if here.distance_to(door)<distance:
+					nearest = door
+					distance = here.distance_to(door)
+			if nearest!=Vector2i.MAX:
+				var bearing: String = ["east","southeast","south","southwest","west","northwest","north","northeast"][posmod(roundi(Vector2(nearest-here).angle()*4/PI),8)]
+				var clue := "Manor %d tiles %s, at %d, %d." % [roundi(distance),bearing,nearest.x,nearest.y]
+				b.direction = clue
+				return clue
+			return "Three names are carved into the stones."
 		"Manor":
 			if int(b.story)==0:
 				return "A seal of three stones bars the way."
 			if int(b.story)==1:
 				b.story = 2
 				b.relics.append("Heron pin")
-				return "The keeper ferried the last children to safety. Her pin lies in an empty cradle."
-			return "The cradle rocks gently in the empty house."
+				return "The keeper ferried the last children to safety. Her pin lies in %s." % ["an empty cradle","the clock case","a cracked planter"][variant]
+			return ["The cradle rocks gently in the empty house.","The long clock ticks without a key.","The vines bloom even in winter."][variant]
 		"Fox":
 			if int(b.trust)>=3:
 				return "The white fox greets you like an old friend."

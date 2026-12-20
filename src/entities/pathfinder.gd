@@ -35,6 +35,10 @@ static func _gather_towns(lo: Vector2i, hi: Vector2i) -> void:
 	_rects.clear()
 	var w := GameState.world
 	var box := Rect2(Vector2(lo) * w.tile_size, Vector2(hi - lo + Vector2i.ONE) * w.tile_size)
+	for door: Vector2i in w.manor_doors:
+		var manor := w.manor_rect(door)
+		if box.intersects(manor):
+			_rects.append(manor)
 	for town in w.towns:
 		var c := w.tile_center(town.tile)
 		if box.grow(w.town_radius_px(town) + 64.0).has_point(c):

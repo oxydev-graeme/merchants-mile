@@ -145,6 +145,12 @@ var _modal_root: Control
 var _world_seed := 0
 var _first_button: Button
 var _version: Label
+const Updates := preload("res://src/core/release_update.gd")
+var _release := {}
+var _busy := false
+var _installing := false
+var _updates: Button
+var _update_body: VBoxContainer
 var _shot_viewport: SubViewport
 
 
@@ -371,6 +377,25 @@ func _build_menu() -> void:
 	_version = UiKit.label("v" + str(ProjectSettings.get_setting("application/config/version")), UiKit.BODY, UiKit.MUTED)
 	_version.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_version)
+	if OS.has_feature("template") and (OS.get_name() in ["Windows","Linux"]) and DisplayServer.get_name() != "headless" and not OS.has_feature("editor"):
+		_setup_updates()
+
+
+func _setup_updates() -> void:
+	_updates = UiKit.button("Updates", _open_updates, UiKit.BODY)
+	add_child(_updates)
+	_updates.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_updates.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_updates.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_button_style(_updates, &"normal", Color("202b35ec"), Color("967649"))
+	_button_style(_updates, &"hover", Color("384457"), UiKit.GOLD)
+	_updates.hide()
+	var refresh := Timer.new()
+	refresh.wait_time = 1800
+	refresh.timeout.connect(_check_release)
+	add_child(refresh)
+	refresh.start()
+	_check_release.call_deferred()
 
 
 func _add_button(parent: VBoxContainer, caption: String, action: Callable) -> Button:
@@ -440,6 +465,96 @@ func _layout_menu(view: Vector2, scene_scale: int) -> void:
 		Vector2(8, 8), (view - _menu_center.size - Vector2(8, 28)).max(Vector2(8, 8)))
 	_version.position = Vector2(6 * scene_scale, view.y - 5 * scene_scale
 		- _version.get_combined_minimum_size().y)
+
+
+func _open_updates() -> void:
+	if _modal_root:
+		return
+	var parts := UiKit.modal(Vector2(480,0))
+	_modal_root = parts[0]
+	add_child(_modal_root)
+	_update_body = parts[1]
+	if _release.has("tag"):
+		_download_release()
+	else:
+		_refresh_updates()
+
+
+func _refresh_updates() -> void:
+	if not is_instance_valid(_update_body) or not _modal_root:
+		return
+	for child in _update_body.get_children():
+		_update_body.remove_child(child)
+		child.queue_free()
+	_update_body.add_child(UiKit.label("Game updates", UiKit.TITLE, UiKit.GOLD))
+	var message := str(_release.get("message","Checking GitHub..."))
+	if _installing:
+		message = "Downloading and verifying the release. Please leave the game open."
+	var label := UiKit.label(message,UiKit.BODY)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size.x = 390
+	_update_body.add_child(label)
+	if not _busy:
+		if _release.has("tag"):
+			_update_body.add_child(UiKit.button("Install " + _release.tag + " and restart", _download_release))
+		else:
+			_update_body.add_child(UiKit.button("Check again", _check_release))
+	if not _installing:
+		var back := UiKit.button("Back", _close_settings)
+		_update_body.add_child(back)
+		back.grab_focus.call_deferred()
+
+
+func _check_release() -> void:
+	if _busy or (_modal_root and not _update_body):
+		return
+	_updates.disabled = true
+	_release = {}
+	var current := str(ProjectSettings.get_setting("application/config/version"))
+	await _run_update_job(Updates.check.bind(current))
+
+
+func _download_release() -> void:
+	if _busy:
+		return
+	var exe := OS.get_executable_path()
+	if exe.get_file() != ("MerchantsMile.exe" if OS.get_name()=="Windows" else "MerchantsMile.x86_64"):
+		_release = {"message":"Restore the original game filename to install updates."}
+		_refresh_updates()
+		return
+	_installing = true
+	await _run_update_job(Updates.prepare.bind(_release,exe))
+
+
+func _restart_updated_game(path: String) -> int:
+	return OS.create_process(path,[])
+
+
+func _run_update_job(job: Callable) -> void:
+	_busy = true
+	_refresh_updates()
+	var result := []
+	var task := WorkerThreadPool.add_task(func(): result.append(job.call()))
+	while not WorkerThreadPool.is_task_completed(task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+	_release = result[0] if result else {"message":"Could not check for updates."}
+	if _release.has("ready"):
+		var error := Updates.install(OS.get_executable_path(),_release.ready,_restart_updated_game)
+		if error.is_empty():
+			get_tree().quit()
+			return
+		_release = {"message":error}
+	_installing = false
+	_busy = false
+	_updates.disabled = false
+	_updates.text = "Update to " + _release.tag if _release.has("tag") else "Updates"
+	_updates.tooltip_text = "Download, verify and restart the game" if _release.has("tag") else "Check GitHub releases"
+	_updates.reset_size()
+	_updates.position = size - _updates.size - Vector2(18,16)
+	_updates.add_theme_color_override("font_color", UiKit.GOLD if _release.has("tag") else UiKit.MUTED)
+	_updates.show()
+	_refresh_updates()
 
 
 func _process(delta: float) -> void:
@@ -689,6 +804,9 @@ func _open_settings() -> void:
 
 
 func _close_settings() -> void:
+	if _installing:
+		return
+	_update_body = null
 	if _modal_root == null:
 		return
 	if _first_button != _new_button and not SaveSystem.has_any_save():

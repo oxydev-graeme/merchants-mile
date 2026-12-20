@@ -24,11 +24,7 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(-1, -11, 3, 12), Color("4c342c"))
-	draw_rect(Rect2(-3, -15, 7, 8), Color("34252c"))
-	draw_rect(Rect2(-2, -14, 5, 6), Color("ed8d3b"))
-	draw_rect(Rect2(-1, -13, 3, 4), Color("fff6b6"))
-	draw_rect(Rect2(-4, -15, 9, 1), Color("b07640"))
+	draw_texture_rect(preload("res://art/hd/woodland/harbour_lamp.png"), Rect2(-4,-17,9,18),false)
 	for i in 9:
 		var p := seaward * (10 + 3 * i) + Vector2(2 * sin(phase + i), 0)
 		var tile := GameState.world.tile_of(global_position + p)

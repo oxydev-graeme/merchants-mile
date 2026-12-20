@@ -12,6 +12,7 @@ var heading := UiKit.label("",21,Color("ffcd79"))
 var page := ""
 var local := false
 var site := ""
+var manor_type := 0
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
@@ -53,6 +54,9 @@ func open(place: String="",water: String="") -> void:
 	_access()
 	get_tree().paused = true
 	show()
+	if site == "Manor":
+		_show("Manor")
+		return
 	_show(water if water!="" else ("Garden" if local and site in ["","Gate"] else "Book"))
 
 func _access() -> void:
@@ -103,6 +107,19 @@ func _show(title: String) -> void:
 		scene.interact.connect(func(_s): _show("Garden"))
 		scene.place.connect(_place)
 		_room()
+		return
+	if page=="Manor":
+		scene = preload("res://src/ui/manor_hall.gd").new()
+		scene.style = manor_type
+		stage.add_child(scene)
+		_say(["The keeper's nursery","The clockmaker's hall","The winter garden"][manor_type])
+		_text(C.folklore("Manor",manor_type))
+		if int(b.story)==0:
+			_text("Look for the standing stones in the forest, then return to this door.")
+		else:
+			_text("Heron pin")
+			_text(C.ANTIQUES["Heron pin"])
+		_button("Leave manor",close)
 		return
 	if page=="Book":
 		scene = null
@@ -160,7 +177,9 @@ func _book() -> void:
 		_text("Estate near %s   ·   gate %d, %d" % [GameState.town_name(b.town),b.x,b.y])
 		if local:
 			_button("Visit estate",_show.bind("Garden"))
-	if site in ["Stones","Fox","Manor"]:
+	if b.has("direction") and int(b.story)==1:
+		_text(b.direction)
+	if site in ["Stones","Fox"]:
 		_button(site,_lore.bind(site))
 	if not b.relics.is_empty() and local:
 		_text("Display on your mantel")

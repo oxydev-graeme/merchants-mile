@@ -86,8 +86,22 @@ func _build() -> void:
 	inlay.position.y = 512
 	inlay.setup(town, "square", Vector2.ZERO, Vector2.ZERO)
 	base.add_child(inlay)
+	var mill_lot := Vector2.INF
+	if inlay.district == 4:
+		for lot in layout.get("buildings", []):
+			var feet: Vector2 = lot[1]
+			if str(lot[0]).begins_with("house") and (mill_lot == Vector2.INF or feet.length_squared() > mill_lot.length_squared()):
+				mill_lot = feet
 	for b in layout.get("buildings", []):
-		_add_building(shown_id(town, str(b[0])), b[1])
+		var id := shown_id(town, str(b[0]))
+		if b[1] == mill_lot:
+			var mill := Trim.new()
+			mill.setup(town, "windmill", b[1], Visuals.sprite(id).get_size())
+			mill.position = b[1]
+			add_child(mill)
+			_add_base(id, b[1])
+		else:
+			_add_building(id, b[1])
 	var radius := Content.cfg_f("towns.lamp_radius", 64.0)
 	for p in layout.get("lamps", []):
 		var post := Sprite2D.new()
@@ -323,6 +337,10 @@ func _add_building(id: String, at: Vector2) -> void:
 		w.add_child(spill)
 	for c in Visuals.chimneys(id):
 		_chimneys.append(Vector3(at.x + c.x, at.y + c.y, randf() * 2.0))
+	_add_base(id, at)
+
+
+func _add_base(id: String, at: Vector2) -> void:
 	if NO_COLLISION.has(id):
 		return
 	var body := StaticBody2D.new()

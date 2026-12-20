@@ -163,42 +163,27 @@ func _draw() -> void:
 	if not trip.other.is_empty() and trip.record.get("cache", false):
 		_mark(trip.gate, Color("64dbff"))
 	var c := _point(Expedition.CACHE)
-	draw_rect(Rect2(c - Vector2(13, 9), Vector2(26, 20)), Color("291925"))
-	draw_rect(Rect2(c - Vector2(11, 7), Vector2(22, 16)), Color("985436"))
-	if not trip.record.get("cache", false):
-		draw_rect(Rect2(c - Vector2(11, 7), Vector2(22, 5)), UiKit.GOLD)
-		draw_rect(Rect2(c - Vector2(3, 2), Vector2(6, 7)), UiKit.GOLD)
+	if trip.record.get("cache",false):
+		draw_texture_rect(Visuals.sprite("chest"),Rect2(c-Vector2(12,7),Vector2(24,18)),false,Color("968885"))
+	else:
+		draw_texture_rect(Visuals.sprite("chest"),Rect2(c-Vector2(12,11),Vector2(24,22)),false)
 	walk.draw_target(self, ORIGIN, CELL)
 
 
 func _skiff(c: Vector2) -> void:
-	draw_rect(Rect2(c + Vector2(-16, 3), Vector2(32, 6)), Color("884328"))
-	draw_rect(Rect2(c + Vector2(-12, 9), Vector2(24, 4)), Color("522939"))
-	draw_rect(Rect2(c + Vector2(-3, -18), Vector2(3, 22)), Color("57353a"))
-	for i in 5:
-		draw_rect(Rect2(c + Vector2(0, -17 + i * 4), Vector2(3 + i * 3, 4)), Color("fff2c7"))
+	draw_texture_rect(Visuals.sprite("fishing_boat"),Rect2(c-Vector2(17,19),Vector2(34,32)),false)
 
 
 func _beacon(c: Vector2, lit: bool) -> void:
-	draw_rect(Rect2(c + Vector2(-11, 9), Vector2(22, 6)), Color("344255"))
-	draw_rect(Rect2(c + Vector2(-6, -6), Vector2(12, 15)), Color("76524a"))
-	draw_rect(Rect2(c + Vector2(-10, -10), Vector2(20, 6)), Color("312534"))
+	draw_texture_rect(preload("res://art/hd/woodland/fire_bowl.png"),Rect2(c-Vector2(14,13),Vector2(28,28)),false)
 	if lit:
-		draw_rect(Rect2(c + Vector2(-7, -22), Vector2(14, 13)), Color("ed642c"))
-		draw_rect(Rect2(c + Vector2(-3, -26), Vector2(6, 15)), Color("ffdc66"))
+		draw_texture_rect(Visuals.sprite("campfire"),Rect2(c-Vector2(10,24),Vector2(20,19)),false)
 	else:
-		draw_rect(Rect2(c + Vector2(-2, -24), Vector2(4, 9)), Color("fff4b5"))
-		draw_rect(Rect2(c + Vector2(-2, -14), Vector2(4, 3)), Color("fff4b5"))
+		draw_string(ThemeDB.fallback_font,c+Vector2(-3,-10),"!",HORIZONTAL_ALIGNMENT_LEFT,-1,17,UiKit.GOLD)
 
 
 func _palm(c: Vector2) -> void:
-	draw_rect(Rect2(c + Vector2(-10, 10), Vector2(22, 4)), Color("49362d55"))
-	for i in 5:
-		draw_rect(Rect2(c + Vector2(i - 4, 7 - i * 5), Vector2(6, 5)), Color("945134"))
-	for side in [-1, 1]:
-		for i in 4:
-			draw_rect(Rect2(c + Vector2(side * i * 5 - 3, -19 + i * i), Vector2(8, 7)), Color("195649"))
-			draw_rect(Rect2(c + Vector2(side * i * 4 - 3, -23 + i * i), Vector2(7, 5)), Color("329354"))
+	draw_texture_rect(preload("res://art/hd/woodland/palm.png"),Rect2(c-Vector2(19,29),Vector2(38,44)),false)
 
 
 func _mark(p: Vector2i, tint: Color) -> void:

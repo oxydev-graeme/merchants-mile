@@ -385,7 +385,7 @@ def architecture(plan):
 
 
 plans = json.loads(Path("data/interiors.json").read_text())
-for kind, (low, mid, light) in themes.items():
+for kind, (low, mid, light) in (themes.items() if __name__ == "__main__" else []):
     rng = Random(821)
     image = Image.new("RGBA", (240, 200))
     pen = ImageDraw.Draw(image)

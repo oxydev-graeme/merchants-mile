@@ -51,14 +51,10 @@ func _draw() -> void:
 		return
 	if carter:
 		draw_line(Vector2(0, -5), carter.position + Vector2(0, -5), Color("74452c"), 2)
-	draw_rect(Rect2(-8, -2, 16, 3), Color("30212c70"))
-	draw_rect(Rect2(-7, -9, 14, 7), Color("492e25"))
-	for x in [-6, 0]:
-		draw_rect(Rect2(x, -12, 5, 7), Color("d3a765"))
-		draw_rect(Rect2(x + 2, -12, 1, 7), Color("835239"))
-	draw_rect(Rect2(-7, -7, 14, 2), Color("b67442"))
+	draw_texture_rect(preload("res://art/hd/woodland/sack_cart.png"),Rect2(-6.67,-11.67,16,12.67),false)
 	for x in [-4, 4]:
 		var hub := Vector2(x, -2)
-		draw_circle(hub, 3, Color("392827"))
+
 		var spoke := Vector2.from_angle(phase) * 2
-		draw_line(hub - spoke, hub + spoke, Color("d99d58"))
+		draw_line(hub - spoke, hub + spoke, Color("d99d58"), 0.5)
+		draw_circle(hub, 0.65, Color("ffe2a0"))

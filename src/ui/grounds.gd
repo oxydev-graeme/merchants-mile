@@ -2,8 +2,8 @@ extends Control
 const Country := preload("res://src/world/country.gd")
 const Walk := preload("res://src/ui/indoor_walk.gd")
 const Ground := preload("res://art/interiors/grounds.png")
-const Wings := preload("res://art/interiors/wings.png")
-const Animals := preload("res://art/interiors/critters.png")
+const Wings := preload("res://art/hd/woodland/estate_detail.png")
+const Animals := preload("res://art/hd/woodland/estate_animals.png")
 signal action(item: String)
 var brush := ""
 var clock := 0.0
@@ -120,7 +120,7 @@ func _draw() -> void:
 		var rect := _wing_rect(i)
 		var x := rect.position.x
 		var y := rect.position.y
-		draw_texture_rect_region(Wings,rect,Rect2(Country.ROOMS.keys().find(wing)*40,0,40,80))
+		draw_texture_rect_region(Wings,rect,Rect2(Country.ROOMS.keys().find(wing)*120,0,120,240))
 		for j in 4:
 			var age := fmod(clock*6+j*4,16)
 			draw_circle(Vector2(x+10+sin(age*0.33),y+5-age),1+age*0.13,Color(1,0.94,0.8,0.55-age*0.03))
@@ -141,36 +141,27 @@ func _draw() -> void:
 			draw_line(Vector2(9+j*31%222,fmod(j*47+clock*120,189)),Vector2(8+j*31%222,fmod(j*47+clock*120,189)+5),Color("bfd8ea96"))
 
 func _animal(i: int,p: Vector2) -> void:
-	draw_texture_rect_region(Animals,Rect2(p.round(),Vector2(16,24)),Rect2(i*16,0,16,24))
+	var pose := 1 if sin(clock * 1.8 + i) > 0.4 else 0
+	draw_texture_rect_region(Animals, Rect2(p.snapped(Vector2.ONE / 3),Vector2(16,24)), Rect2(i*48,pose*72,48,72))
 
 func _plot(item: Dictionary,p: Vector2) -> void:
 	var t := clock+p.x+p.y
 	var ripe := GameClock.day()-int(item.day)>=int(Country.INTERVAL.get(item.kind,1))
 	match item.kind:
 		"Path":
-			draw_rect(Rect2(p,Vector2(16,16)),Color("dbb778"))
+			draw_texture_rect(preload("res://art/hd/woodland/garden_path.png"),Rect2(p,Vector2(16,16)),false)
 		"Fence":
-			for i in [2,11]:
-				draw_rect(Rect2(p+Vector2(i,0),Vector2(3,15)),Color("694331"))
-			for i in [3,8]:
-				draw_rect(Rect2(p+Vector2(0,i),Vector2(16,3)),Color("d39150"))
-			for j in 6:
-				draw_rect(Rect2(p+Vector2(j*2,minf(14,fmod(t+j*4,18)*2)),Vector2(2,1)),Color("e09637"))
+			draw_texture_rect(preload("res://art/hd/woodland/garden_fence.png"),Rect2(p,Vector2(16,16)),false)
 		"Pond":
-			draw_circle(p+Vector2(8,8),9,Color("38605a"))
-			draw_circle(p+Vector2(8,8),8,Color("4bb3b0"))
-			draw_rect(Rect2(p+Vector2(6+sin(t)*4,8),Vector2(5,2)),Color("235374"))
-			draw_line(p+Vector2(4,4),p+Vector2(9+sin(t),4),Color("a0e8cf"))
-		"Apple","Flowers","Herbs":
-			var tree: bool = item.kind=="Apple"
-			if tree:
-				draw_rect(Rect2(p+Vector2(6,-6),Vector2(4,20)),Color("694331"))
-			for j in 7:
-				var q := p+Vector2(8+cos(j)*6, (0 if tree else 9)+sin(j*2)*4)
-				draw_circle(q,7 if tree else 3,Color("316342"))
-				draw_circle(q-Vector2(0,2),6 if tree else 2,Color("569439"))
-				if ripe or item.kind=="Flowers":
-					draw_circle(q,2 if tree else 1,Color("eb5442" if tree else "ffe896"))
+			draw_texture_rect(preload("res://art/hd/woodland/garden_pool.png"),Rect2(p-Vector2.ONE,Vector2(18,18)),false)
+			draw_texture_rect(preload("res://art/hd/woodland/stream_fish.png"),Rect2(p+Vector2(5+sin(t)*3,8),Vector2(6,2)),false)
+			draw_line(p+Vector2(6,5),p+Vector2(10+sin(t),5),Color("a0e8cf"),0.4)
+		"Apple":
+			var tree := preload("res://art/hd/woodland/orchard_ripe.png") if ripe else preload("res://art/hd/woodland/orchard.png")
+			draw_texture_rect(tree,Rect2(p-Vector2(5,16),Vector2(26,32)),false)
+		"Flowers","Herbs":
+			var bush := preload("res://art/hd/woodland/herb_bloom.png") if ripe or item.kind=="Flowers" else preload("res://art/hd/woodland/herb_bed.png")
+			draw_texture_rect(bush,Rect2(p,Vector2(16,16)),false)
 		_:
 			_animal(["Chicken","Goat","Sheep","Horse"].find(item.kind),p+Vector2(sin(t)*2,-9+absf(sin(t*3))))
 
@@ -181,12 +172,8 @@ func _stream() -> void:
 		draw_line(p,p+Vector2(6+sin(clock+i)*4,0),Color("abe3cd36"))
 	for i in 7:
 		var p := Vector2(fposmod(clock*(8+i)+i*43,280)-20,49+i*18+sin(clock+i)*5)
-		var ink := Color("1025379e")
-		for j in 5:
-			var pad := absi(j-2)
-			draw_rect(Rect2(p+Vector2(pad*2,j),Vector2(14-pad*3,1)),ink)
-		draw_rect(Rect2(p+Vector2(-3,sin(clock*5+i)*2),Vector2(3,5)),ink)
-		draw_circle(p+Vector2(11,2),0.75,Color("95c0ae"))
+		var sway := sin(clock*5+i)
+		draw_texture_rect(preload("res://art/hd/woodland/stream_fish.png"),Rect2(p-Vector2(3,sway),Vector2(18,6.67)),false,Color(1,1,1,0.62))
 	if GameClock.is_night():
 		draw_rect(Rect2(0,0,240,200),Color("17133766"))
 		for i in 18:
@@ -199,8 +186,7 @@ func _stream() -> void:
 	var float_at := Vector2(120,98+sin(clock*3)*2+(9 if hit else 0))
 	draw_line(Vector2(78,130),float_at,Color("dbe4bf"))
 	draw_arc(Vector2(120,100),4+fmod(clock*12,17),0,TAU,30,Color("cefff0"))
-	draw_rect(Rect2(float_at-Vector2(2,6),Vector2(5,9)),Color.WHITE)
-	draw_rect(Rect2(float_at-Vector2(2,6),Vector2(5,5)),Color("e64931"))
+	draw_texture_rect(preload("res://art/hd/woodland/cork.png"),Rect2(float_at-Vector2(3,6),Vector2(6,10.67)),false)
 	if hit:
 		draw_string(ThemeDB.fallback_font,Vector2(98,68),"REEL!",HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("ffeb87"))
 		draw_rect(Rect2(80,75,80*(1-(cast-bite)/1.35),2),Color.WHITE)

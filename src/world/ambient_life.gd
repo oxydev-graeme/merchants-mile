@@ -512,7 +512,7 @@ func _update_rabbits(delta: float, dark: float) -> void:
 			b.hop = 0.0
 
 
-const RABBIT := preload("res://art/hd/woodland/rabbit.png")
+const RABBIT := preload("res://art/hd/woodland/rabbit_detail.png")
 
 
 func _draw_rabbits() -> void:
@@ -522,5 +522,5 @@ func _draw_rabbits() -> void:
 		low.draw_rect(Rect2(-6, -1, 13, 2), Color("28203955"))
 		var lift := roundi(sin(b.hop * PI) * 6)
 		var frame := 2 if lift > 0 else (1 if b.wait >= 1.2 else 0)
-		low.draw_texture_rect_region(RABBIT, Rect2(-10, -17 - lift, 20, 18), Rect2(frame * 20, 0, 20, 18))
+		low.draw_texture_rect_region(RABBIT, Rect2(-10, -17 - lift, 20, 18), Rect2(frame * 40, 0, 40, 36))
 		low.draw_set_transform(Vector2.ZERO)

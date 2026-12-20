@@ -88,14 +88,15 @@ func _ready() -> void:
 	_hints.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var strip := CenterContainer.new()
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(strip, Control.PRESET_CENTER_BOTTOM, Rect2(-420, -44, 840, 40))
+	_place(strip, Control.PRESET_BOTTOM_WIDE, Rect2(0, -44, 0, 40))
 	add_child(strip)
 	strip.add_child(_hints)
 	_keys = HBoxContainer.new()
+	_keys.add_theme_constant_override("separation", 3)
 	_keys.alignment = BoxContainer.ALIGNMENT_CENTER
 	_keys.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hints.add_child(_keys)
-	for pair in [["WASD", "Walk"], ["Shift", "Run"], ["Space", "Strike"], ["Q", "Dodge"], ["E", "Use"], ["T", "Torch"], ["I", "Pack"], ["B", "Build"], ["M", "Map"], ["J", "Journal"], ["Esc", "Menu"]]:
+	for pair in [["WASD", "Walk"], ["Shift", "Run"], ["Space", "Strike"], ["Q", "Dodge"], ["E", "Use"], ["T", "Torch"], ["I", "Pack"], ["B", "Build"], ["M", "Map"], ["J", "Journal"], ["H", "Estate & letters"], ["Esc", "Menu"]]:
 		var key := UiKit.label(pair[0], 13, UiKit.GOLD)
 		key.add_theme_stylebox_override("normal", UiKit._box(Color("#343941"), Color("#756249"), 1, 4))
 		key.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -103,6 +104,9 @@ func _ready() -> void:
 		var action := UiKit.label(pair[1] + "  ", 13, Color("#ede7cf"))
 		action.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_keys.add_child(action)
+	_keys.resized.connect(_fit_controls, CONNECT_DEFERRED)
+	get_viewport().size_changed.connect(_fit_controls)
+	_fit_controls.call_deferred()
 
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 8)
@@ -121,6 +125,25 @@ func _ready() -> void:
 
 
 ## Anchor a control to a screen edge/corner, then offset it (rect is relative to the anchor).
+func _fit_controls() -> void:
+	var room := get_viewport_rect().size.x - 16
+	var pairs := []
+	for i in range(0, _keys.get_child_count(), 2):
+		var key := _keys.get_child(i) as Label
+		var action := _keys.get_child(i+1) as Label
+		var width := key.get_combined_minimum_size().x + action.get_combined_minimum_size().x + 6
+		if key.text in ["H","E","I","Esc"]:
+			room -= width
+		else:
+			pairs.append([key,action,width])
+	for pair in pairs:
+		var fits: bool = room >= pair[2]
+		pair[0].visible = fits
+		pair[1].visible = fits
+		if fits:
+			room -= pair[2]
+
+
 func _place(c: Control, preset: int, rect: Rect2) -> void:
 	c.set_anchors_preset(preset)
 	c.offset_left = rect.position.x
