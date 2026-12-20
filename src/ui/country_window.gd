@@ -54,10 +54,13 @@ func open(place: String="",water: String="") -> void:
 	_access()
 	get_tree().paused = true
 	show()
+	if site in ["Stones","Fox","Trader"]:
+		_show(site)
+		return
 	if site == "Manor":
 		_show("Manor")
 		return
-	_show(water if water!="" else ("Garden" if local and site in ["","Gate"] else "Book"))
+	_show(water if water!="" else ("Garden" if local and site == "Gate" else "Book"))
 
 func _access() -> void:
 	local = b.town!="" and (b.town==GameState.current_town_id or site=="Gate")
@@ -107,6 +110,9 @@ func _show(title: String) -> void:
 		scene.interact.connect(func(_s): _show("Garden"))
 		scene.place.connect(_place)
 		_room()
+		return
+	if page in ["Stones","Fox","Trader"]:
+		_encounter()
 		return
 	if page=="Manor":
 		scene = preload("res://src/ui/manor_hall.gd").new()
@@ -177,18 +183,13 @@ func _book() -> void:
 		_text("Estate near %s   ·   gate %d, %d" % [GameState.town_name(b.town),b.x,b.y])
 		if local:
 			_button("Visit estate",_show.bind("Garden"))
-	if b.has("direction") and int(b.story)==1:
+	if b.has("direction"):
+		_text("Standing stones")
 		_text(b.direction)
-	if site in ["Stones","Fox"]:
-		_button(site,_lore.bind(site))
 	if not b.relics.is_empty() and local:
 		_text("Display on your mantel")
 		for relic in b.relics:
 			_button(relic,_display.bind(relic))
-	if site=="Trader":
-		for relic in ["Tide clock","Glass apple"]:
-			if relic not in b.relics:
-				_button(relic+"   90g",_lore.bind(relic))
 	_text("Watch for blue mushrooms in woodland. On full moons, look for the trader in the town square. Next full moon day %d." % (GameClock.day()+posmod(-GameClock.day(),8)))
 	_text("White fox trust   %d / 3" % mini(3,int(b.trust)))
 
@@ -196,9 +197,75 @@ func _display(relic: String) -> void:
 	b.display = relic
 	_say(C.ANTIQUES[relic])
 
+func _encounter() -> void:
+	scene = null
+	var card := UiKit.panel()
+	card.position = Vector2(46,54)
+	card.size = Vector2(628,492)
+	stage.add_child(card)
+	var column := VBoxContainer.new()
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation",22)
+	card.add_child(column)
+	var title := UiKit.label("",26,UiKit.GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(title)
+	var picture := TextureRect.new()
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.custom_minimum_size.y = 192
+	picture.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	column.add_child(picture)
+	var story := UiKit.label("",18)
+	story.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	story.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(story)
+	match page:
+		"Stones":
+			title.text = "The standing stones"
+			picture.texture = preload("res://art/hd/woodland/standing_stones.png")
+			story.text = "Three names lie hidden under the moss.\nBelow them, a heron holds a key in its beak.\n\nWhere the keeper sheltered the children,\nthree stones shall open the door."
+			var clue := C.folklore("Stones")
+			_say(clue)
+			if b.has("direction"):
+				_text("Manor location recorded in your field book.")
+			if int(b.story)==1:
+				_text("The seal has lifted. Press E at the manor door to investigate.")
+			else:
+				_text("The heron matches the keeper's pin you found.")
+		"Fox":
+			title.text = "The white fox"
+			var fox := AtlasTexture.new()
+			fox.atlas = preload("res://art/hd/woodland/estate_animals.png")
+			fox.region = Rect2(240,0,48,72)
+			picture.texture = fox
+			story.text = "A white tail slips between the ferns.\nThe fox pauses, one paw raised, and sniffs the air."
+			_say("White fox trust   %d / 3" % mini(3,int(b.trust)))
+			if int(b.trust)>=3:
+				_text("The fox greets you like an old friend.")
+			elif int(b.get("fed",0))==GameClock.day():
+				_text("The fox has eaten today. Come back tomorrow.")
+			elif GameState.cargo_qty("berries")>0:
+				_button("Offer one berry",_lore.bind("Fox"))
+			else:
+				_text("Bring a berry to earn its trust. You can feed it once a day.")
+		"Trader":
+			title.text = "The moon trader"
+			picture.texture = preload("res://art/hd/sprites/hired_trader.png")
+			story.text = "Beneath the lantern, a velvet cloth lies open.\nThe trader looks up. 'Only until dawn, friend.'"
+			_say("Choose a keepsake for your estate.")
+			var sold_out := true
+			for relic in ["Tide clock","Glass apple"]:
+				if relic not in b.relics:
+					sold_out = false
+					_text(C.ANTIQUES[relic])
+					_button("Buy %s   90g" % relic,_lore.bind(relic))
+			if sold_out:
+				_text("You own both keepsakes.")
+
 func _lore(item: String) -> void:
 	var result := C.folklore(item)
-	_show("Book")
+	_show(page)
 	_say(result)
 
 func _buy() -> void:

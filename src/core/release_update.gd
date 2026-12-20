@@ -1,7 +1,7 @@
 extends RefCounted
-## Private GitHub releases. gh handles its own credentials and redirects.
+## Public releases. Build URLs from the fixed repository and validated version.
 const REPO := "oxydev-graeme/merchants-mile"
-const LOGIN := "Sign in with GitHub CLI (gh auth login) using an account with repository access. Check your connection and try again."
+
 
 static func newer(tag: String, current: String) -> bool:
 	var pattern := RegEx.create_from_string("^v(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$")
@@ -28,26 +28,32 @@ static func select_release(data: Dictionary, current: String, windows: bool) -> 
 	return {"message":"The release has no verified package for this platform yet."}
 
 
-static func cli() -> String:
-	var windows := OS.get_name() == "Windows"
-	for folder in OS.get_environment("PATH").split(";" if windows else ":",false):
-		if not folder.is_absolute_path():
-			continue
-		var path := folder.path_join("gh.exe" if windows else "gh")
-		if FileAccess.file_exists(path):
-			return path
-	return ""
+static func _fetch_release(parent: Node, url: String, path := "") -> Dictionary:
+	var request := HTTPRequest.new()
+	parent.add_child(request)
+	request.timeout = 15 if path.is_empty() else 600
+	request.body_size_limit = 2097152 if path.is_empty() else 536870912
+	request.accept_gzip = false
+	request.download_file = path
+	var error := request.request(url, ["User-Agent: MerchantsMile", "Accept: application/vnd.github+json" if path.is_empty() else "Accept: application/octet-stream"])
+	if error != OK:
+		request.queue_free()
+		return {"message":"Unable to connect to GitHub. Try again later."}
+	var response: Array = await request.request_completed
+	request.queue_free()
+	if response[1] in [403,429]:
+		return {"message":"GitHub is limiting requests. Try again later."}
+	if response[0] != HTTPRequest.RESULT_SUCCESS or response[1] != 200:
+		return {"message":"Could not retrieve the release from GitHub. Check your connection and retry."}
+	return {"body":response[3]}
 
 
-static func check(current: String) -> Dictionary:
-	var gh := cli()
-	if gh.is_empty():
-		return {"message":"Install GitHub CLI to check private releases, then sign in with gh auth login."}
-	var out := []
-	if OS.execute(gh, ["api","--hostname","github.com","repos/"+REPO+"/releases/latest"],out) != 0:
-		return {"message":LOGIN}
-	var data = JSON.parse_string("".join(out))
-	if not data is Dictionary:
+static func check(parent: Node, current: String) -> Dictionary:
+	var response := await _fetch_release(parent,"https://api.github.com/repos/"+REPO+"/releases/latest")
+	if response.has("message"):
+		return response
+	var data = JSON.parse_string(response.body.get_string_from_utf8())
+	if not data is Dictionary or not data.has("tag_name") or not data.get("assets") is Array:
 		return {"message":"Could not read the release information."}
 	return select_release(data,current,OS.get_name()=="Windows")
 
@@ -76,20 +82,31 @@ static func unpack(archive: String, digest: String, target: String) -> bool:
 	return not folder.is_link(target.get_file()) and FileAccess.set_unix_permissions(target,493) == OK
 
 
-static func prepare(release: Dictionary, exe: String) -> Dictionary:
+static func prepare(parent: Node, release: Dictionary, exe: String) -> Dictionary:
 	var dir := exe.get_base_dir().path_join(".mile-" + Crypto.new().generate_random_bytes(10).hex_encode())
 	if DirAccess.make_dir_absolute(dir) != OK:
 		return {"message":"Move the game to a writable folder before updating."}
 	var archive := dir.path_join(release.name)
 	var target := dir.path_join(exe.get_file())
-	var code := OS.execute(cli(), ["release","download",release.tag,"--repo","github.com/"+REPO,"--pattern",release.name,"--dir",dir])
-	var ready := code == 0 and unpack(archive,release.hash,target)
+	var url: String = "https://github.com/"+REPO+"/releases/download/"+release.tag+"/"+release.name
+	var response := await _fetch_release(parent,url,archive)
+	if response.has("message"):
+		if FileAccess.file_exists(archive):
+			DirAccess.remove_absolute(archive)
+		discard(target)
+		return response
+	var result := []
+	var task := WorkerThreadPool.add_task(func(): result.append(unpack(archive,release.hash,target)))
+	while not WorkerThreadPool.is_task_completed(task):
+		await parent.get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+	var ready := not result.is_empty() and bool(result[0])
 	if FileAccess.file_exists(archive):
 		DirAccess.remove_absolute(archive)
 	if ready:
 		return {"ready":target}
 	discard(target)
-	return {"message":LOGIN if code != 0 else "Package verification or extraction failed. The game was left unchanged."}
+	return {"message":"Package verification or extraction failed. The game was left unchanged."}
 
 
 static func discard(target: String) -> void:

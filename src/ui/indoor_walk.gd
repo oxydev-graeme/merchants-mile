@@ -44,6 +44,17 @@ func _fits(point: Vector2) -> bool:
 	return true
 
 
+## A maze click chooses one visible stretch of floor, never a route around a wall.
+func walk_straight(point: Vector2) -> bool:
+	var end := Vector2i(point.floor())
+	var goal := Vector2(end) + CENTER
+	if not _fits(goal) or not _clear(position, goal):
+		return false
+	stop()
+	path.append(goal)
+	return true
+
+
 func walk_to(point: Vector2) -> void:
 	var end := Vector2i(point.floor())
 	if not bounds.has_point(end) or blocked.call(end):

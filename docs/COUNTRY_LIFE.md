@@ -27,7 +27,7 @@ Build a 600 gold cottage to unlock five wings. Click a wing or select it in the 
 
 Talk to a villager and choose Friendship. Favourite gifts count triple on birthdays. An invitation costs a fish and brings a guest tomorrow. With two friendship points, teach a neighbour for 75 gold. Four days later they will buy one fish per day through the same dialogue. Check letters while travelling. Seasonal fairs bring a crowd to the square.
 
-Blue mushrooms grow in small clusters by woodland encounters. Standing stones give a bearing and coordinates for the nearest manor. Look for the nursery, clock tower or winter garden. Press H near the stones or white fox. Approach the abandoned manor and press E to investigate. The moon trader appears in town squares at night every eighth day. Choose a keepsake in your field book while at home to change the mantel display.
+Blue mushrooms grow in small clusters by woodland encounters. Standing stones give a bearing and coordinates for the nearest manor. Look for the nursery, clock tower or winter garden. Press E at the stones to lift the seal and record the clue. Press H to read it again. Use E to approach the white fox or moon trader, then choose whether to offer a berry or buy a keepsake. Approach the abandoned manor and press E to investigate. The moon trader appears in town squares at night every eighth day. Choose a keepsake in your field book while at home to change the mantel display.
 
 ## Verification
 

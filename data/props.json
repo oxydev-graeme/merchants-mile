@@ -6,6 +6,6 @@
       "mine": { "tool": "axe", "hits": 5, "yield": { "timber": [2, 3] }, "verb": "chop", "done": "fell", "material": "wood" } },
     { "id": "boulder", "name": "Boulder", "size": [32, 22], "variants": 3, "footprint": [2, 1], "color": "#77736c", "shape": "boulder", "collider": [18, 8],
       "mine": { "tool": "pickaxe", "hits": 6, "yield": { "stone": [3, 5] }, "chance": { "iron_ore": [0.35, 1, 2] } } },
-    { "id": "crag", "name": "Crag", "size": [40, 48], "variants": 2, "footprint": [2, 2], "color": "#8a8682", "shape": "crag", "any_ground": true, "collider": [20, 12] }
+    { "id": "crag", "name": "Crag", "size": [80, 72], "variants": 12, "footprint": [2, 2], "color": "#8a8682", "shape": "crag", "any_ground": true, "collider": [20, 12] }
   ]
 }

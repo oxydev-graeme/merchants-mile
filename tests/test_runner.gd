@@ -1065,7 +1065,7 @@ func test_hartbridge() -> void:
 
 
 func test_woodland_art() -> void:
-	for id: String in ["pine", "tree_large"]:
+	for id: String in ["pine", "tree_large", "crag"]:
 		var entry := Content.get_entry("props", id)
 		var size := Vector2(entry["size"][0], entry["size"][1])
 		var sheet := Visuals.load_texture(Visuals.WOODLAND + id + ".png")
@@ -1075,7 +1075,7 @@ func test_woodland_art() -> void:
 			var sprite := Visuals.prop(id, i) as AtlasTexture
 			check(sprite != null and sprite.get_size() == size and sprite.region.position.x == i * size.x,
 				"%s variant %d has its own frame at world scale" % [id, i])
-	for id: String in ["grass", "forest_floor", "hills", "tree", "tall_grass"]:
+	for id: String in ["grass", "forest_floor", "hills", "tree", "tall_grass", "mountain"]:
 		var tiles := Visuals.load_texture(Visuals.WOODLAND + id + ".png")
 		check(tiles != null and tiles.get_size() == Vector2(4, 1) * Visuals.art_tile_size(), id + " tile grid")
 	for id: String in Content.ids("goods"):

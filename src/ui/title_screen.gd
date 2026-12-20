@@ -511,7 +511,7 @@ func _check_release() -> void:
 	_updates.disabled = true
 	_release = {}
 	var current := str(ProjectSettings.get_setting("application/config/version"))
-	await _run_update_job(Updates.check.bind(current))
+	await _run_update_job(Updates.check.bind(self,current))
 
 
 func _download_release() -> void:
@@ -523,7 +523,7 @@ func _download_release() -> void:
 		_refresh_updates()
 		return
 	_installing = true
-	await _run_update_job(Updates.prepare.bind(_release,exe))
+	await _run_update_job(Updates.prepare.bind(self,_release,exe))
 
 
 func _restart_updated_game(path: String) -> int:
@@ -533,12 +533,7 @@ func _restart_updated_game(path: String) -> int:
 func _run_update_job(job: Callable) -> void:
 	_busy = true
 	_refresh_updates()
-	var result := []
-	var task := WorkerThreadPool.add_task(func(): result.append(job.call()))
-	while not WorkerThreadPool.is_task_completed(task):
-		await get_tree().process_frame
-	WorkerThreadPool.wait_for_task_completion(task)
-	_release = result[0] if result else {"message":"Could not check for updates."}
+	_release = await job.call()
 	if _release.has("ready"):
 		var error := Updates.install(OS.get_executable_path(),_release.ready,_restart_updated_game)
 		if error.is_empty():

@@ -540,9 +540,34 @@ func _seconds(s: float) -> void:
 
 
 func _walk_inside(view: Control, destination: Vector2i) -> void:
-	view.walk.walk_to(Vector2(destination) + Vector2(0.5, 0.5))
-	for i in 600:
-		view._process(1.0 / 30.0)
-		if view.walk.path.is_empty():
+	# Only the test knows the route. Drive the same click handler as the player.
+	var grid := AStarGrid2D.new()
+	grid.region = view.walk.bounds
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	grid.update()
+	for y in grid.region.size.y:
+		for x in grid.region.size.x:
+			var cell := Vector2i(x,y)
+			grid.set_point_solid(cell, view._blocked(cell))
+	var route := grid.get_id_path(view.feet, destination)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	for i in range(1, route.size()-1):
+		if route[i]-route[i-1] != route[i+1]-route[i]:
+			click.position = view._point(route[i+1])
+			view._gui_input(click)
+			check(view.walk.path.is_empty(), "tower clicks cannot round a corner")
+			break
+	for i in range(1, route.size()):
+		if i+1 < route.size() and route[i]-route[i-1] == route[i+1]-route[i]:
+			continue
+		click.position = view._point(route[i])
+		view._gui_input(click)
+		for frame in 300:
+			view._process(1.0 / 30.0)
+			if view.walk.path.is_empty():
+				break
+		if view.feet != route[i]:
 			break
 	check(view.feet == destination, "walked through tower to %s" % destination)

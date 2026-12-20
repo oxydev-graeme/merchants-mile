@@ -30,7 +30,8 @@ func _ready() -> void:
 	_caption(trip.title, 66, 24, UiKit.GOLD)
 	hint = _caption("", 98, 14, UiKit.TEXT)
 	feedback = _caption("", 604, 16, UiKit.GOLD)
-	_caption("Click, WASD or arrows to walk     /     E to interact     /     Esc to return", 638, 14, UiKit.MUTED)
+	var click_hint := "Click to walk" if trip.island else "Click along a clear corridor"
+	_caption(click_hint + "     /     WASD or arrows     /     E to interact     /     Esc to return", 638, 14, UiKit.MUTED)
 	_update_hint()
 	get_tree().paused = true
 
@@ -61,7 +62,14 @@ func _blocked(tile: Vector2i) -> bool:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
-		walk.walk_to((event.position - ORIGIN) / CELL)
+		var target: Vector2 = (event.position - ORIGIN) / CELL
+		if trip.island:
+			walk.walk_to(target)
+		elif not walk.walk_straight(target):
+			feedback.text = "A wall blocks the way. Click the next turn."
+		else:
+			feedback.text = ""
+			_update_hint()
 		queue_redraw()
 
 

@@ -6,6 +6,8 @@ extends RefCounted
 ## Solid terrain fills its cell; solid scenery uses smaller collision polygons on layer 1.
 
 const VARIANTS := 4
+const ALPINE_SOURCE := 2
+const ALPINE_SPAN := 16
 
 
 static func build() -> TileSet:
@@ -49,6 +51,20 @@ static func build() -> TileSet:
 				var data := src.get_tile_data(coords, 0)
 				data.add_collision_polygon(0)
 				data.set_collision_polygon_points(0, 0, octagon if is_object else square)
+	# A continuous 16-tile relief replaces independent rock stamps. Retain the
+	# same full-tile physics polygons used for impassable mountain ground.
+	var relief := TileSetAtlasSource.new()
+	relief.texture = preload("res://art/hd/woodland/alpine_bed.png")
+	relief.texture_region_size = tileset.tile_size
+	relief.use_texture_padding = false
+	tileset.add_source(relief, ALPINE_SOURCE)
+	for y in ALPINE_SPAN:
+		for x in ALPINE_SPAN:
+			var cell := Vector2i(x,y)
+			relief.create_tile(cell)
+			var rock := relief.get_tile_data(cell,0)
+			rock.add_collision_polygon(0)
+			rock.set_collision_polygon_points(0,0,square)
 	return tileset
 
 

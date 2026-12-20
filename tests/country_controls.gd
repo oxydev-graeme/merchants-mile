@@ -37,6 +37,17 @@ func _ready() -> void:
 	await press(KEY_ESCAPE)
 	check(not ui.visible and not get_tree().paused,"Close book")
 	var w := GameState.world
+	var start_time := GameClock.total_hours
+	GameClock.set_time(7*24+22)
+	main.teleport(w.town_position(GameState.current_town_id))
+	await get_tree().create_timer(0.3).timeout
+	var purse := GameState.gold()
+	await press(KEY_E)
+	check(ui.page=="Trader" and ui.visible and GameState.gold()==purse,"Moon trader opens without charging")
+	await capture("moon-trader")
+	await press(KEY_ESCAPE)
+	GameClock.set_time(start_time)
+	await get_tree().create_timer(0.25).timeout
 	var p := w.tile_of(main.player.global_position)
 	w.set_override(p+Vector2i.RIGHT,Content.index_of("tiles","water"))
 	await press(KEY_F)
@@ -90,7 +101,29 @@ func _ready() -> void:
 				ui._show("Manor")
 				await capture("hall%d" % style)
 		await press(KEY_ESCAPE)
-		preload("res://src/world/country.gd").folklore("Stones")
+		var here := w.tile_of(main.player.global_position)
+		main.countryside.sites[here] = "Fox"
+		await get_tree().create_timer(0.25).timeout
+		var berries := GameState.cargo_qty("berries")
+		await press(KEY_E)
+		check(ui.visible and ui.page=="Fox" and GameState.cargo_qty("berries")==berries,"Fox opens without feeding")
+		await capture("fox")
+		await press(KEY_ESCAPE)
+		main.countryside.sites[here] = "Stones"
+		await get_tree().create_timer(0.25).timeout
+		check(main.hud.priority_prompt=="[E] Examine standing stones","Stone prompt")
+		await press(KEY_H)
+		check(ui.page=="Book" and int(ui.b.story)==0,"Book does not trigger stones")
+		await press(KEY_ESCAPE)
+		await press(KEY_E)
+		check(ui.visible and ui.page=="Stones" and int(ui.b.story)==1,"E lifts the seal")
+		check(ui.b.has("direction") and ui.note.text==ui.b.get("direction",""),"Stone clue recorded automatically")
+		await capture("stones")
+		await press(KEY_H)
+		check(ui.page=="Book" and ui.b.has("direction"),"Read clue later")
+		await press(KEY_ESCAPE)
+		main.countryside.sites.erase(here)
+		await get_tree().create_timer(0.25).timeout
 		for visit in 2:
 			await press(KEY_E)
 			check(ui.visible and ui.page=="Manor" and ui.b.relics.count("Heron pin")==1,"manor reward once")

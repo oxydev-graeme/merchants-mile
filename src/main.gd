@@ -293,7 +293,7 @@ func _process(delta: float) -> void:
 		var site := Sites.near(player.global_position)
 		hud.context_prompt = Sites.prompt(site) if not site.is_empty() else Mining.prompt(player.global_position, player.facing)
 	if not build_mode.is_active():
-		if countryside.place!="":
+		if countryside.place == "Gate":
 			hud.context_prompt = "[H] "+countryside.place
 		elif hud.context_prompt == "" and countryside.water != "":
 			hud.context_prompt = "[F] Fish"
@@ -310,8 +310,11 @@ func _process(delta: float) -> void:
 	hud.priority_prompt = "[E] Trade with %s, a travelling pedlar" % Pedlars.name_of(pi) if pi >= 0 else ""
 	if hud.priority_prompt == "" and _smuggler_in_reach():
 		hud.priority_prompt = "[E] Deal with %s, a smuggler" % Smugglers.name_of(_smuggler.tile, int(_smuggler.night))
-	if not build_mode.is_active() and countryside.near_manor(player.global_position):
-		hud.priority_prompt = "[E] Investigate abandoned manor"
+	if not build_mode.is_active():
+		if countryside.place in COUNTRY_ACTIONS:
+			hud.priority_prompt = "[E] " + COUNTRY_ACTIONS[countryside.place]
+		elif countryside.near_manor(player.global_position):
+			hud.priority_prompt = "[E] Investigate abandoned manor"
 	_prev_pos = player.global_position
 	_update_cursor()
 
@@ -674,6 +677,13 @@ func _notification(what: int) -> void:
 		pause_menu.open()
 
 
+const COUNTRY_ACTIONS := {
+	"Stones": "Examine standing stones",
+	"Fox": "Approach white fox",
+	"Trader": "Trade with moon trader",
+}
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
 	if mb and mb.pressed and not get_tree().paused and mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
@@ -681,15 +691,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if not get_tree().paused and not build_mode.is_active() and event.is_action_pressed("country"):
-		country_window.open(countryside.place)
+		country_window.open("Gate" if countryside.place == "Gate" else "")
 	elif not get_tree().paused and not build_mode.is_active() and event.is_action_pressed("fish"):
 		var water := preload("res://src/world/country.gd").bank(GameState.world.tile_of(player.global_position))
 		if water=="":
 			Events.message.emit("Stand within two tiles of water to fish.")
 		else:
-			country_window.open(countryside.place,water)
+			country_window.open("",water)
 	elif event.is_action_pressed("console") and not get_tree().paused:
 		console.open()
+	elif event.is_action_pressed("interact") and not get_tree().paused and not build_mode.is_active() and countryside.place in COUNTRY_ACTIONS:
+		country_window.open(countryside.place)
 	elif event.is_action_pressed("interact") and not build_mode.is_active() and countryside.near_manor(player.global_position):
 		country_window.manor_type = countryside.manor_type
 		country_window.open("Manor")

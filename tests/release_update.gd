@@ -16,7 +16,7 @@ func _ready() -> void:
 	assert(not Update.select_release(data,"1.2.0",true).has("tag"))
 	var dir := ProjectSettings.globalize_path("user://update-test-"+str(Time.get_ticks_usec()))
 	assert(DirAccess.make_dir_absolute(dir)==OK)
-	var exe := dir.path_join("MerchantsMile.exe")
+	var exe := dir.path_join("MerchantsMile.exe" if OS.get_name()=="Windows" else "MerchantsMile.x86_64")
 	_write(exe,"old")
 	for success in [false,true]:
 		assert(DirAccess.make_dir_absolute(dir.path_join("stage")) == OK)
@@ -30,10 +30,10 @@ func _ready() -> void:
 	DirAccess.remove_absolute(exe+".previous")
 	DirAccess.remove_absolute(exe)
 	if "--live-check" in OS.get_cmdline_user_args():
-		var info := Update.check("1.1.0")
+		var info := await Update.check(self,"1.1.0")
 		print(info)
 		assert(info.has("tag"))
-		var result := Update.prepare(info,exe)
+		var result := await Update.prepare(self,info,exe)
 		print(result)
 		assert(result.has("ready"))
 		Update.discard(result.ready)

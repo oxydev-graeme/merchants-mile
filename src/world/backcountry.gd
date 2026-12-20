@@ -63,13 +63,15 @@ func _process(delta: float) -> void:
 	if b.get("town","")!="" and (Vector2i(b.x,b.y)-tile).length_squared()<=6:
 		place = "Gate"
 	elif GameState.current_town_id!="":
-		if GameClock.day()%8==0 and GameClock.is_night() and GameState.player_px.distance_to(w.town_position(GameState.current_town_id))<66:
+		if GameClock.day()%8==0 and GameClock.is_night() and GameState.player_px.distance_to(w.town_position(GameState.current_town_id)) < 26:
 			place = "Trader"
 	else:
+		var nearest := 7
 		for p: Vector2i in sites:
-			if (tile-p).length_squared()<=6 and sites[p] not in ["Caps","Manor"]:
+			var distance := (tile-p).length_squared()
+			if distance < nearest and sites[p] in ["Stones","Fox"]:
+				nearest = distance
 				place = sites[p]
-				break
 	queue_redraw()
 
 func _scan(tile: Vector2i) -> void:

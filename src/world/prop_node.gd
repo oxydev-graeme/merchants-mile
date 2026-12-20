@@ -7,6 +7,7 @@ extends Node2D
 
 ## One material shared by every swaying prop; ChunkManager feeds it the wind each frame.
 static var sway_material: ShaderMaterial
+static var _crag_mask: BitMap
 
 var info: Dictionary   ## from WorldModel: prop, anchor, size, variant, nudge
 var entry: Dictionary  ## the props.json entry
@@ -36,15 +37,31 @@ func setup(p: Dictionary, w: WorldModel) -> void:
 	var nudge: Vector2i = p.nudge
 	position = Vector2((a.x + fp.x / 2.0) * ts + nudge.x, (a.y + fp.y) * ts - 3.0 + nudge.y)
 	_sprite = Sprite2D.new()
-	_sprite.texture = Visuals.prop(str(entry.id), int(p.variant))
-	# Vary the silhouette, keeping the foot anchored to the original collider.
+	var variant := int(p.variant)
 	var variation := WorldModel.hash2(a.x, a.y, w.world_seed + 312)
+	if entry.id == "crag":
+		# A shared snowline with local variation for spurs and saddles.
+		var high := w.elevation(a.x, a.y) + (variation - 0.5) * 0.15
+		var tier := 2 if high >= 0.70 else (1 if high >= 0.61 else 0)
+		for offset in [Vector2i(0,-2), Vector2i(-1,0), Vector2i(2,0)]:
+			if w.is_walkable(a + offset):
+				tier = 0
+				break
+		variant = tier * 4 + variant % 4
+		# Stagger the artwork independently of the saved, solid footprints.
+		var drift := WorldModel.hash2(a.x, a.y, w.world_seed + 317)
+		_sprite.position = Vector2(roundf((drift - 0.5) * 14), roundf(6 + (variation - 0.5) * 18))
+		fades = true
+		if _crag_mask == null:
+			_crag_mask = BitMap.new()
+			_crag_mask.create_from_image_alpha(preload("res://art/hd/woodland/crag.png").get_image(), 0.65)
+	_sprite.texture = Visuals.prop(str(entry.id), variant)
 	_sprite.flip_h = not fades and variation < 0.5
 	# Small decorative groups share a prop's lifetime, not its collision shape.
 	var patch := WorldModel.hash2(a.x >> 4, a.y >> 4, w.world_seed + 392)
 	if WorldModel.hash2(a.x, a.y, w.world_seed + 391) < 0.12 + patch * 0.25:
 		_detail_side = -1 if variation < 0.5 else 1
-		if fades:
+		if fades and entry.id != "crag":
 			_detail = "fern" if patch < 0.5 else "fungi"
 		elif entry.id == "boulder":
 			_detail = "cairn" if patch > 0.7 else "shale"
@@ -84,6 +101,8 @@ const DETAIL_INDEX := {"fern": 0, "fungi": 1, "cairn": 2, "shale": 3}
 
 
 func _draw() -> void:
+	if entry.id == "crag":
+		return  # The alpine sheet includes the cast shadow along the whole ridge.
 	var column := 0 if entry.id == "tree_large" else (1 if entry.id == "pine" else 2)
 	var unit := 1.0 / Visuals.density()
 	draw_texture_rect_region(SHADOW, Rect2(Vector2(-25, -16) * unit, Vector2(72, 30) * unit),
@@ -101,6 +120,14 @@ func texture() -> Texture2D:
 ## True if `pos` (the player's feet) is hidden behind this prop's upper part.
 func hides(pos: Vector2) -> bool:
 	var d := pos - global_position
+	if entry.id == "crag":
+		if d.y >= 0:
+			return false
+		var pixel := d - _sprite.position + Vector2(_half_w, _height - 9)
+		if not Rect2(Vector2.ZERO, _sprite.texture.get_size()).has_point(pixel):
+			return false
+		var frame := (_sprite.texture as AtlasTexture).region
+		return _crag_mask.get_bitv(Vector2i((frame.position + pixel) * Visuals.density()))
 	return d.y < -4.0 and d.y > -_height + 4.0 and absf(d.x) < _half_w - 2.0
 
 

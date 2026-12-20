@@ -192,6 +192,7 @@ func _load(c: Vector2i) -> void:
 	var cs := world.chunk_size
 	var tiles := world.chunk_tiles(c)
 	var ground: PackedInt32Array = tiles[0]
+	var mountain := Content.index_of("tiles", "mountain")
 	var objects: PackedInt32Array = tiles[1]
 	var ox := c.x * cs
 	var oy := c.y * cs
@@ -201,7 +202,11 @@ func _load(c: Vector2i) -> void:
 			var y := oy + ly
 			var variant := int(WorldModel.hash2(x, y, 991) * TilePalette.VARIANTS)
 			var i := ly * cs + lx
-			layer.set_cell(Vector2i(x, y), 0, Vector2i(variant, ground[i]))
+			if ground[i] == mountain:
+				var span := TilePalette.ALPINE_SPAN
+				layer.set_cell(Vector2i(x,y), TilePalette.ALPINE_SOURCE, Vector2i(posmod(x,span), posmod(y,span)))
+			else:
+				layer.set_cell(Vector2i(x, y), 0, Vector2i(variant, ground[i]))
 			if objects[i] >= 0:
 				object_layer.set_cell(Vector2i(x, y), 0, Vector2i(variant, objects[i]))
 			else:

@@ -150,7 +150,7 @@ static func item(good_id: String) -> Texture2D:
 ## A tile's art at `art_ts` px per tile (HD art as drawn; older 16 px art scaled up by nearest
 ## neighbour so the two can mix while art is being redrawn), or null.
 static func tile_image(tile_id: String, art_ts: int = 0) -> Image:
-	if tile_id in ["tree", "grass", "forest_floor", "hills", "tall_grass"]:
+	if tile_id in ["tree", "grass", "forest_floor", "hills", "tall_grass", "mountain"]:
 		var painted := load_image(WOODLAND + tile_id + ".png")
 		if painted:
 			return painted
@@ -253,7 +253,7 @@ static func prop(id: String, variant: int) -> Texture2D:
 	var w := int(sz[0])
 	var h := int(sz[1])
 	var sheet: Texture2D
-	if id in ["tree_large", "pine"]:
+	if id in ["tree_large", "pine", "crag"]:
 		sheet = HdTexture.wrap(_texture_from(WOODLAND + id + ".png"), density())
 	if sheet == null:
 		sheet = _art_texture("sprites/" + id + ".png")
