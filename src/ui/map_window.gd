@@ -391,7 +391,7 @@ class MapCanvas:
 				col = Color("#ffe066").lerp(Color("#9a927a"), GameState.staleness(GameState.price_age(t.id)))
 			elif visited:
 				col = Color("#9a927a")
-			if t.id == Legacies.destination():
+			if t.id == Legacies.destination() or (FirstMile.active() and t.id == str(FirstMile.state().tip.get("to", ""))):
 				draw_arc(p, 11, 0, TAU, 24, UiKit.GOLD, 2.0)
 			if t.id == selected:
 				draw_circle(p, 8, Color(1, 1, 1, 0.35))

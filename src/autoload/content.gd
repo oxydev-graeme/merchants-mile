@@ -8,7 +8,7 @@ extends Node
 
 const DATA_DIR := "res://data/"
 const COLLECTIONS: Array[String] = ["tiles", "biomes", "goods", "town_types", "mobs", "quests", "visuals", "transports", "structures", "market_events", "props", "sites", "ships"]
-const SINGLES: Array[String] = ["config", "names", "chatter", "legacies", "travel", "interiors"]
+const SINGLES: Array[String] = ["config", "names", "chatter", "legacies", "travel", "interiors", "finch"]
 const REQUIRED_TILES: Array[String] = ["road", "bridge", "town_floor"]
 
 var errors: PackedStringArray = PackedStringArray()
@@ -222,6 +222,9 @@ func _validate() -> void:
 		var path := str(q.get("script", ""))
 		if not ResourceLoader.exists(path):
 			errors.append("quest '%s' script not found: %s" % [q.id, path])
+	for key in ["loan", "tip", "cart", "lines", "letter"]:
+		if not single("finch").has(key):
+			errors.append("finch.json needs '%s'" % key)
 	var names := single("names")
 	if names.get("town_prefixes", []).is_empty() or names.get("town_suffixes", []).is_empty():
 		errors.append("names.json needs town_prefixes and town_suffixes")

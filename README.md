@@ -4,13 +4,13 @@ A top-down pixel-art trading RPG set on a procedurally generated continent and i
 
 A fishing port has just landed a bumper catch. Do you take the fish inland before it spoils, buy salt and smoke it for a longer voyage, or bring grain back to the hungry port? Each choice changes what you carry, where you travel and how much time you can afford to lose.
 
-**[Download Merchant's Mile v1.4.1 for Windows and Linux](https://github.com/oxydev-graeme/merchants-mile/releases/tag/v1.4.1)**
+**[Download Merchant's Mile v1.5.0 for Windows and Linux](https://github.com/oxydev-graeme/merchants-mile/releases/tag/v1.5.0)**
 
-Extract the archive. Run `MerchantsMile.exe` on Windows or `./MerchantsMile.x86_64` on Linux. Back up older saves before upgrading. Version 1.4.1 keeps save format 24 and supports existing v1.0 through v1.3 saves.
+Extract the archive. Run `MerchantsMile.exe` on Windows or `./MerchantsMile.x86_64` on Linux. Back up older saves before upgrading. Version 1.5.0 uses save format 25 and loads saves from v1.0 onwards. Earlier versions cannot be relied on to load a game saved in v1.5.0.
 
 ## One-click updates
 
-Extract the game to a writable folder and keep the original executable name. Version 1.4.1 checks public releases directly without a GitHub account or GitHub CLI. If you are using v1.3.0 without GitHub CLI or any earlier version, download v1.4.1 manually once. You can play offline.
+Extract the game to a writable folder and keep the original executable name. Version 1.5.0 checks public releases directly without a GitHub account or GitHub CLI. If you are using v1.3.0 without GitHub CLI or any earlier version, download v1.5.0 manually once. You can play offline.
 
 Windows and Linux builds check for stable releases when the title screen opens and every 30 minutes while it stays open. Click **Update to v...** at the bottom right to download, verify and restart. The updater checks the archive against GitHub's SHA-256 digest before replacing the executable. Saves remain in the game data directory. The previous executable stays beside the new one with a `.previous` suffix. To recover manually, close the game, move the new executable aside and remove the suffix from the backup.
 
@@ -20,10 +20,19 @@ Press **H** for your field book, letters and estate. Buy a plot in town for 1,20
 
 ## Your first day
 
-1. **Visit a market stall.** Press **E** to inspect stock and prices. Check how much weight you can carry in your pack with **I**. Leave some gold for the return trip.
-2. **Find a destination.** Ask around at the tavern, read the noticeboard or take a delivery job. A paid errand can cover the cost of exploring a new route.
-3. **Check the road.** Press **M** to see known towns, crossings and local danger. A nearby town across a river may be a long walk from the nearest bridge.
-4. **Keep a record.** Visit the next market to record its prices. Open **J** to compare towns, check deadlines and review transactions in Accounts. For a guided start, choose **Legacies > The Salt Road**.
+Copper Finch, a travelling merchant in a plumed hat, meets you in the square. Of the 200 gold in your purse, 120 is theirs. They want 150 back by the end of day 10.
+
+1. **Hear the tip.** Finch names a good, a price and a town that pays more. The line under your health bars tells you what to do next and a gold ring marks the town on the map (**M**).
+2. **Load up.** Press **E** at the market stall and buy what Finch suggests. Keep a little gold for tolls.
+3. **Take the road.** You may pass a stranded cart. Give the carter one unit of your load, sell it or walk on. They will remember.
+4. **Sell and count your profit.** Close the market to see what the trip made. Finch has a load for the way home.
+5. **Meet the locals.** After the return trip, any resident can introduce you to the fish seller who starts *The Salt Road*.
+
+Pay Finch any amount, in person or from **J > Legacies**. A late loan grows by 5 gold a day until the total reaches 180, and Finch takes one local job a week until you settle it. It never ends the game.
+
+Played before? Tick **I know the road** on the new world screen to start with 200 gold, no loan and no guide.
+
+A few habits help on any trip. Ask around at the tavern, check local danger on the map and remember that a town across a river may be a long walk from the nearest bridge. Open **J** to compare towns and review transactions in Accounts.
 
 ## Beyond the first day
 
@@ -134,7 +143,7 @@ After dusk, a smuggler may visit a lit campfire with brandy, silk or tobacco. Or
 
 ## People, settlements and retirement
 
-Residents remember delivered letters and past favours. Visit friends again for news, personal requests or emergency help. You can sponsor a business, help an experienced trader become independent or dedicate a harbour granary. *The Brass Key* and *The Last Bolt* give you lasting choices about residents' futures. The [Community guide](https://github.com/oxydev-graeme/merchants-mile/blob/v1.4.1/docs/COMMUNITY.md) explains the consequences.
+Residents remember delivered letters and past favours. Visit friends again for news, personal requests or emergency help. You can sponsor a business, help an experienced trader become independent or dedicate a harbour granary. *The Brass Key* and *The Last Bolt* give you lasting choices about residents' futures. The [Community guide](https://github.com/oxydev-graeme/merchants-mile/blob/v1.5.0/docs/COMMUNITY.md) explains the consequences.
 
 Open **J > Legacies** to track an optional story. Press **L** on the map to find the current objective.
 
@@ -142,7 +151,7 @@ Open **J > Legacies** to track an optional story. Press **L** on the map to find
 - **The Last Atlas** takes you to three landmarks. Publishing your discoveries can attract competitors to your routes.
 - **A Town of Our Own** turns a camp into Market Square. Invite weavers or brewers, supply the first market days and build cottages. As the settlement grows, families source materials and export surplus through a neighbouring town.
 
-Manage households and name your settlement under **J > Community > Manage**. See [Living settlements](https://github.com/oxydev-graeme/merchants-mile/blob/v1.4.1/docs/SETTLEMENTS.md) for the founding requirements and delivery schedule. When you retire, your chronicle records the choices you made along the way.
+Manage households and name your settlement under **J > Community > Manage**. See [Living settlements](https://github.com/oxydev-graeme/merchants-mile/blob/v1.5.0/docs/SETTLEMENTS.md) for the founding requirements and delivery schedule. When you retire, your chronicle records the choices you made along the way.
 
 ## Default controls
 
@@ -162,7 +171,7 @@ Manage households and name your settlement under **J > Community > Manage**. See
 
 ## Run from source
 
-Use the [v1.4.1 source tree](https://github.com/oxydev-graeme/merchants-mile/tree/v1.4.1) for the released game. The release builds use Godot 4.7.2 and GDScript. Run these commands from the project root with Godot on your PATH.
+Use the [v1.5.0 source tree](https://github.com/oxydev-graeme/merchants-mile/tree/v1.5.0) for the released game. The release builds use Godot 4.7.2 and GDScript. Run these commands from the project root with Godot on your PATH.
 
 ```bash
 godot --headless --path . --import

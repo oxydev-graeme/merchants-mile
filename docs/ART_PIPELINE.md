@@ -1,4 +1,22 @@
-# Art pipeline (Codex)
+# Art pipeline
+
+## Current: Claude draws it (from run 11, 2026-12-23)
+Codex is no longer available. New art is drawn by Claude with Python and Pillow, the method the
+earlier runs in `art/hd/_work/` used.
+
+1. Add the asset to `docs/ART_SPEC.md` (path, size, description).
+2. Write `art/hd/_work/runN/draw.py`. Reuse the existing helpers: `run2/draw.py` for people and their
+   walk sheets, `run4/common.py` for props, `run8/draw.py` for icons and Pack items. `run11/draw.py`
+   shows how to load all three.
+3. Use only the 48 colours in `art/hd/PALETTE.md`, with light from the top-left.
+4. Write `review.py` beside it to check sizes, palette and walk frames and to build
+   `art/hd/contact_sheet_runN.png` with the new art next to existing art. Look at the sheet.
+5. Import with `godot --headless --path . --import`, look at it in game, then log the run in
+   `art/hd/ART_LOG.md`.
+
+Large portraits and painted key art are outside what this method does well.
+
+# Codex (history, no longer available)
 
 Graeme wants Codex (OpenAI) to make the pixel art, partly to test its pixel-art ability. Token
 cost is not a concern ("burn those codex tokens").

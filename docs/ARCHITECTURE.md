@@ -236,6 +236,8 @@ skipped in headless runs.
 
 ## Personal stories
 
+`src/quests/first_mile.gd` runs the guided opening from `data/finch.json`. Only the title, the pause menu and main's `--new` start it, never `GameState.new_game()`. State is `GameState.player.finch` (save v25). It listens to trades, quests, dawn and the hourly tick, and holds the quoted prices until the goods are bought and sold. `FinchLayer` draws Copper Finch and the stranded cart. `TalkWindow.open_named` shows pages of `{line, buttons}` for anyone who isn't a resident. `Legacies.objective()` asks `FirstMile.goal()` while the opening is tracked.
+
 `src/quests/stories.gd` reads dialogue and tuning from `data/legacies.json` under `stories`. Save v18 keeps one record per story in `GameState.community.stories`. Town and villager index survive regenerated worlds and replacement contact records. The return day, approach and final choice determine the current stage. TalkWindow handles visits and confirmation, JournalWindow reads hints and Community.dawn applies town effects once per day.
 
 ## Quests

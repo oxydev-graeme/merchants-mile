@@ -93,7 +93,11 @@ func open(player_pos: Vector2 = Vector2.ZERO) -> void:
 		tracking.add_child(UiKit.label("Track", 14, UiKit.GOLD))
 		var picker := OptionButton.new()
 		var choices := ["coast", "atlas", "village", "off"]
-		for title in ["The Free Coast", "The Last Atlas", "A Town of Our Own", "Nothing"]:
+		var titles := ["The Free Coast", "The Last Atlas", "A Town of Our Own", "Nothing"]
+		if FirstMile.active():
+			choices.push_front("mile")
+			titles.push_front("The First Mile")
+		for title in titles:
 			picker.add_item(title)
 		picker.select(choices.find(Legacies.tracking()))
 		picker.item_selected.connect(func(i):
@@ -102,6 +106,7 @@ func open(player_pos: Vector2 = Vector2.ZERO) -> void:
 		tracking.add_child(picker)
 		tracking.add_child(UiKit.label("M opens the map. Press L there to find your goal.", 13, UiKit.MUTED))
 		_priorities()
+		_finch()
 		_campaign()
 		_other_stories()
 		return
@@ -316,6 +321,43 @@ func _community() -> void:
 	if c.has("rival"):
 		var r: Dictionary = c.rival
 		_line("Day %d   /   A rival used your atlas to carry %s from %s to %s." % [int(r.day), r.good, GameState.town_name(r.from), GameState.town_name(r.to)])
+
+
+## Copper Finch's ledger: what you owe and buttons to pay it from anywhere.
+func _finch() -> void:
+	var d := FirstMile.debt()
+	if d.is_empty():
+		return
+	_heading("Copper Finch's ledger")
+	if _debt_note != "":
+		_line(_debt_note, UiKit.GOLD)
+		_debt_note = ""
+	if FirstMile.owed() == 0:
+		_line("Settled on day %d%s." % [int(d.cleared), ", late" if bool(d.late) else ", on time"], UiKit.MUTED)
+		return
+	var loan := FirstMile.cfg("loan")
+	_line("Lent %d   /   Paid %d   /   Still owed %d   /   Due by the end of day %d" % [int(loan.lent), int(d.paid), FirstMile.owed(), int(d.due)], UiKit.BAD if bool(d.late) else Color.WHITE)
+	_line("Late payment adds %d gold a day until the total reaches %d. Finch also takes one local job a week until you pay." % [int(loan.late_fee_per_day), int(loan.cap)], UiKit.MUTED)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_list.add_child(row)
+	var icon := TextureRect.new()
+	icon.texture = Visuals.item("debt_ledger")
+	icon.custom_minimum_size = Vector2(32, 32)
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	row.add_child(icon)
+	var most := mini(FirstMile.owed(), GameState.gold())
+	for n in [10, 50, most]:
+		if n > 0 and (n < most or n == most) and not (n == most and row.has_meta("all")):
+			if n == most:
+				row.set_meta("all", true)
+			row.add_child(UiKit.button("Pay all %d" % n if n == FirstMile.owed() else "Pay %d" % n, func():
+				_debt_note = FirstMile.pay(n)
+				open(_player_pos)))
+
+
+var _debt_note := ""
 
 
 func _priorities() -> void:

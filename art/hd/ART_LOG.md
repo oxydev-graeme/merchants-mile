@@ -92,3 +92,9 @@ Drew 23 sea PNGs: five harbour buildings, four night overlays, five boats, three
 Reviewed every sprite at 4x on sand, cobbles or water, and checked the new buildings beside an existing house and the pirate beside the player and pedlar. Also reviewed an eight-tile north-south pier from sand into water and the opposite deck orientation. The second pass strengthened the warehouse roof courses and made all eight pirate walk cels distinct in each direction. The labelled [contact sheet](contact_sheet_run9.png) shows the complete set at 3x in context; [run 9 workspace](_work/run9/) holds the 4x and pier proofs.
 
 Run `python -B art/hd/_work/run9/draw.py` to rebuild the PNGs and metadata, `python -B art/hd/_work/run9/review.py` to rebuild the contact sheet and proofs, and `python -B art/hd/_work/run9/verify.py` for exact dimensions, 48-colour palette, RGBA alpha, bottom anchors, night masks, 32 walk cels and 12 pier variants. The verifier passed. Visual review used exported composites; live Godot playback remains unverified.
+
+## HD run 11
+
+Claude drew Copper Finch (static sprite and 32-cel walk sheet), a stranded cart and a debt ledger icon as a style test after Codex became unavailable. Finch uses the run 2 walking rig with new clothes, hat and cane; the cart uses the run 4 prop canvas and the ledger the run 8 icon canvas. The first ledger read as a box, so it was redrawn as a slim book. The eye in both side views moved clear of the hat brim.
+
+Run `python -B art/hd/_work/run11/draw.py` to rebuild and `python -B art/hd/_work/run11/review.py` to check sizes, palette and walk frames and rebuild the [contact sheet](contact_sheet_run11.png). The game uses them from v1.5.0.

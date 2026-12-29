@@ -17,7 +17,8 @@ Obsidian vault: `~/Dropbox/Obsidian/infinite-pixel-rpg/`. This repo is the "how"
 - **The world is regenerated from the seed**; saves hold only the seed and what changed.
   If you change the save format, bump `SaveSystem.VERSION` and add a migration.
 - **Art is by convention**: drop PNGs at the paths in `docs/ART_SPEC.md`; no code changes.
-  Art is made by Codex. See `docs/ART_PIPELINE.md`. Don't hand-edit `art/` without saying so.
+  Claude draws new art with Python/Pillow scripts in `art/hd/_work/runN/` (Codex drew runs 1 to 10
+  and is no longer available). Change the script and rebuild; don't hand-edit PNGs. See `docs/ART_PIPELINE.md`.
 - Typed GDScript. Inferring from a Variant is an error in this project (Godot's default
   warnings-as-errors for that case), so write `var x: Dictionary = d.get(...)`.
 - Keep the game playable greyboxed: every visual must have a placeholder fallback, and every
@@ -26,7 +27,7 @@ Obsidian vault: `~/Dropbox/Obsidian/infinite-pixel-rpg/`. This repo is the "how"
 
 ## Commands
 - `tools/test.sh`: unit tests + smoke test (real scene, simulated play), headless.
-- `tools/shot.sh <name> [--seed=N --hour=H --town=I --offset=X,Y --mobs=N --open=harbour|shipyard|warehouse|customs|voyage|trade|map|journal|notices|stable|inn|tavern|workshop|traders|build|storage|camp_workshop|pack|menu|settings|controls|load|save_slots --give=good:qty --gold=N --transport=id --build=id@dx,dy --place=id --event=id[@I] --torch --walk=left|right|up|down]`
+- `tools/shot.sh <name> [--seed=N --hour=H --town=I --offset=X,Y --mobs=N --open=harbour|shipyard|warehouse|customs|voyage|trade|map|journal|notices|stable|inn|tavern|workshop|traders|build|storage|camp_workshop|pack|menu|settings|controls|load|save_slots --give=good:qty --gold=N --transport=id --build=id@dx,dy --place=id --event=id[@I] --torch --walk=left|right|up|down --mile]`
   saves `screenshots/<name>.png`. **Look at a screenshot before calling UI work done.**
 - In game, ` or F1 opens the **debug console** (`help`): `tp <town>`, `tp x y`, `find forest|bridge|pedlar`,
   `give`, `drop`, `strike`, `gold`, `time`, `god`, `mobs`, `wait`, `standing`, `grow`, `prosper`, `hire`,
@@ -51,5 +52,5 @@ Obsidian vault: `~/Dropbox/Obsidian/infinite-pixel-rpg/`. This repo is the "how"
 - `docs/ADDING_CONTENT.md`: recipes for towns, goods, mobs, biomes, quests, art
 - `docs/DECISIONS.md`: design and tech decisions with reasons
 - `docs/ART_SPEC.md`: art contract (paths, sizes, style)
-- `docs/ART_PIPELINE.md`: how to get Codex to make art
+- `docs/ART_PIPELINE.md`: how art is drawn, checked and logged
 - `docs/AUDIO.md`: sound ids, placeholder synth, how to drop in real sounds

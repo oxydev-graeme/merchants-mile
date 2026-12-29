@@ -84,8 +84,10 @@ static func destination() -> String:
 
 ## A bearing points to a destination, never promises a walkable route.
 static func tracking() -> String:
-	if GameState.player.has("tracking"):
+	if GameState.player.has("tracking") and (GameState.player.tracking != "mile" or FirstMile.active()):
 		return GameState.player.tracking
+	if FirstMile.active():
+		return "mile"
 	if not GameState.legacy.is_empty():
 		return "coast"
 	if GameState.player.has("atlas"):
@@ -101,6 +103,18 @@ static func objective(pos: Vector2) -> Dictionary:
 	match tracking():
 		"off":
 			return {}
+		"mile":
+			var goal := FirstMile.goal()
+			tid = str(goal.town)
+			title = str(goal.title)
+			if tid == "":
+				return {"text": title}
+			if tid == GameState.current_town_id:
+				point = w.town_position(tid)
+				for s in TownNode.services(w.town_by_id[tid]):
+					if s.tab == goal.get("tab", ""):
+						point = TownNode.door_of(s.rect)
+				return {"text": goal.here, "pos": point, "town": tid}
 		"atlas":
 			var site := survey_target()
 			if site.is_empty():

@@ -7,7 +7,7 @@ extends Node
 ## the file older builds wrote). Saving, autosaves and loading all use the current slot; the
 ## title and the Esc menu pick which one that is.
 
-const VERSION := 24
+const VERSION := 25
 const MAX_SLOTS := 8
 
 var slot: int = 1
@@ -294,5 +294,9 @@ func _migrate(data: Dictionary) -> Dictionary:
 			if person is Dictionary:
 				person.merge({"promise": {}})
 		v = 24
+	if v < 25:  # v25: Copper Finch. Older games owe nothing and get a letter at the next dawn.
+		if data.game.has("player"):
+			data.game.player.merge({"finch": {"mode": "letter", "day": 0, "sent": false}})
+		v = 25
 	data.version = v
 	return data

@@ -17,6 +17,7 @@ extends Node2D
 ##   --mobs=N (spawn N mobs nearby)  --open=harbour|shipyard|warehouse|customs|voyage|trade|map|journal|notices|stable|inn|tavern|workshop|traders|build|storage|camp_workshop|pack|menu|settings|controls|load|save_slots|pedlar|smuggler
 ##   --build=id@dx,dy+id@dx,dy (place structures, tiles from the player, materials free)  --place=id (enter build mode)
 ##   --event=id[@I] (start a market event in the start town, or the I-th town, and hear of it)
+##   --mile (with --shot: start the guided opening; every other new game has it)  --know-road (skip it)
 ##   --cmd="tp 100 200;give stone 5" (run console commands)  --zoom=Z (camera zoom; 3 is normal)
 ##   --torch (give a torch and hold it up)  --walk=left|right|up|down (walking when the shot is taken)  --give=good:qty,...  --transport=id  --gold=N  --shot=/abs/path.png  --frames=N (wait before shot)
 
@@ -41,6 +42,7 @@ var pedlar_window: PedlarWindow
 var talk_window: TalkWindow
 var voyage_window: VoyageWindow
 var traders: TraderLayer
+var finches: FinchLayer
 var workshop_window: WorkshopWindow
 var build_mode: BuildMode
 var structure_layer: StructureLayer
@@ -65,6 +67,10 @@ func _ready() -> void:
 			if fresh_requested and SaveSystem.has_save() and SaveSystem.free_slot() > 0:
 				SaveSystem.use_slot(SaveSystem.free_slot())  # a fresh world doesn't save over the last one
 			GameState.new_game(int(_args.get("seed", "-1")))
+			if _args.has("know-road"):
+				FirstMile.by_letter(int(Content.single("finch").letter_day))
+			elif not _args.has("shot") or _args.has("mile"):
+				FirstMile.begin()
 		else:
 			Events.message.emit.call_deferred("Welcome back. Your game was loaded (start fresh with --new).")
 	var w := GameState.world
@@ -143,6 +149,11 @@ func _ready() -> void:
 	traders.entities = entities
 	traders.player = player
 	add_child(traders)
+	finches = FinchLayer.new()
+	finches.entities = entities
+	finches.player = player
+	add_child(finches)
+	finches.finch_arrived.connect(_talk_finch)
 	var traffic := preload("res://src/entities/traffic.gd").new()
 	traffic.entities = entities
 	traffic.player = player
@@ -206,6 +217,7 @@ func _ready() -> void:
 	ui.add_child(hud)
 	trade = TradeWindow.new()
 	ui.add_child(trade)
+	trade.closed.connect(FirstMile.settle)
 	map_window = MapWindow.new()
 	ui.add_child(map_window)
 	journal = JournalWindow.new()
@@ -254,7 +266,8 @@ func _ready() -> void:
 	var fresh := GameState.visited.is_empty()
 	_update_town_presence()
 	if fresh:
-		Events.message.emit("You arrive in %s with %d gold and an empty pack. Open J to start The Salt Road." % [GameState.town_name(GameState.current_town_id), GameState.gold()])
+		var next := "Someone in a plumed hat is walking over." if FirstMile.active() else "Open J to start The Salt Road."
+		Events.message.emit("You arrive in %s with %d gold and an empty pack. %s" % [GameState.town_name(GameState.current_town_id), GameState.gold(), next])
 	if not Content.errors.is_empty():
 		Events.message.emit("Content has %d errors; see the debugger output." % Content.errors.size())
 	Fog.reveal(player.global_position, Content.cfg_f("fog.sight_tiles", 40.0))
@@ -310,7 +323,11 @@ func _process(delta: float) -> void:
 	hud.priority_prompt = "[E] Trade with %s, a travelling pedlar" % Pedlars.name_of(pi) if pi >= 0 else ""
 	if hud.priority_prompt == "" and _smuggler_in_reach():
 		hud.priority_prompt = "[E] Deal with %s, a smuggler" % Smugglers.name_of(_smuggler.tile, int(_smuggler.night))
-	if not build_mode.is_active():
+	if not build_mode.is_active() and finches.finch_near(TALK_PX):
+		hud.priority_prompt = "[E] Talk to Copper Finch"
+	elif not build_mode.is_active() and finches.cart_near(TALK_PX + 8.0):
+		hud.priority_prompt = "[E] Talk to the carter"
+	elif not build_mode.is_active():
 		if countryside.place in COUNTRY_ACTIONS:
 			hud.priority_prompt = "[E] " + COUNTRY_ACTIONS[countryside.place]
 		elif countryside.near_manor(player.global_position):
@@ -320,6 +337,7 @@ func _process(delta: float) -> void:
 
 
 const REACH_PX := 22.0
+const TALK_PX := 30.0  ## Copper Finch and the carter
 var _zoom_target := 3.0
 var _zoom_tween: Tween
 
@@ -551,6 +569,15 @@ func villager_near(reach: float = REACH_PX + 6.0) -> Villager:
 func use_at(pos: Vector2) -> Dictionary:
 	if build_mode.is_active():
 		return {}
+	var who := finches.hit(pos)
+	if who != "":
+		var figure := finches.finch if who == "finch" else finches.cart
+		var stand := Vector2.ZERO if who == "finch" else Vector2(-20, 6)
+		return {
+			"goal": func() -> Vector2: return figure.global_position + stand if is_instance_valid(figure) else player.global_position,
+			"reached": func() -> bool: return finches.finch_near(TALK_PX) if who == "finch" else finches.cart_near(TALK_PX + 8.0),
+			"use": _talk_finch if who == "finch" else _talk_carter,
+		}
 	var w := GameState.world
 	var near := w.nearest_town(pos)
 	if near.is_empty() or near.distance > w.town_radius_px(near.town) + 2.0 * w.tile_size:
@@ -576,6 +603,18 @@ func use_at(pos: Vector2) -> Dictionary:
 				"use": func() -> void: trade.visit(tid, tab),
 			}
 	return {}
+
+
+func _talk_finch() -> void:
+	if not get_tree().paused:
+		player.cancel_path()
+		talk_window.open_named(str(Content.single("finch").name), "copper_finch", FirstMile.finch_page())
+
+
+func _talk_carter() -> void:
+	if not get_tree().paused:
+		var sprite: String = ["villager_a", "villager_b", "villager_c"][int(FirstMile.cart().idx) % 3]
+		talk_window.open_named(FirstMile.carter_name() + "  /  Carter", sprite, FirstMile.carter_page())
 
 
 func _talk_to(vil: Villager) -> void:
@@ -700,6 +739,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			country_window.open("",water)
 	elif event.is_action_pressed("console") and not get_tree().paused:
 		console.open()
+	elif event.is_action_pressed("interact") and not build_mode.is_active() and finches.finch_near(TALK_PX):
+		_talk_finch()
+	elif event.is_action_pressed("interact") and not build_mode.is_active() and finches.cart_near(TALK_PX + 8.0):
+		_talk_carter()
 	elif event.is_action_pressed("interact") and not get_tree().paused and not build_mode.is_active() and countryside.place in COUNTRY_ACTIONS:
 		country_window.open(countryside.place)
 	elif event.is_action_pressed("interact") and not build_mode.is_active() and countryside.near_manor(player.global_position):
@@ -789,6 +832,10 @@ func _new_world(n: int) -> void:
 	SaveSystem.delete_slot(n)  # the player agreed to replace it; Continue mustn't bring it back
 	get_tree().paused = false
 	GameState.new_game(-1)
+	if pause_menu.know_road:
+		FirstMile.by_letter(int(Content.single("finch").letter_day))
+	else:
+		FirstMile.begin()
 	get_tree().reload_current_scene()
 
 

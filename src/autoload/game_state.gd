@@ -46,6 +46,10 @@ func _ready() -> void:
 	Events.trade_done.connect(func(tid, g, _n, total, is_buy): Standing.on_trade(tid, g, total, is_buy))
 	Events.trade_done.connect(_on_trade_for_growth)
 	Events.quest_completed.connect(func(q): Prosperity.note_quest(str(q.town_id)))
+	Events.trade_done.connect(FirstMile.on_trade)
+	Events.quest_completed.connect(FirstMile.on_quest_completed)
+	Events.player_entered_town.connect(func(_tid): FirstMile.refresh(), CONNECT_DEFERRED)
+	Events.player_left_town.connect(func(_tid): FirstMile.settle())
 	Events.player_left_town.connect(func(tid): Prosperity.on_left_town(tid))
 
 
@@ -137,6 +141,8 @@ func _on_hour(_day: int, _hour: int) -> void:
 	Perish.tick()
 	_regrow()
 	_expire_ground()
+	FirstMile.hold()
+	FirstMile.refresh()
 
 
 func _on_day(day: int) -> void:
@@ -158,6 +164,8 @@ func _on_day(day: int) -> void:
 	Almanac.grow(day)
 	Home.dawn(day)
 	Company.dawn(day)
+	FirstMile.dawn(day)
+	FirstMile.hold()
 
 
 ## Hear the news in a town (on entering it, or when something starts while you're there).

@@ -88,7 +88,7 @@ func _show_main() -> void:
 	_wide("Load game", _show_slots.bind("load"))
 	_wide("Settings", _show_settings)
 	_wide("Controls", _show_controls)
-	_wide("New world", _confirmed.bind("new", "Really start a new world? Unsaved progress here is lost", _new_world))
+	_wide("New world", _confirmed.bind("new", "Really start a new world? Unsaved progress here is lost", _show_new))
 	_page.add_child(_gap(4))
 	_wide("Save and go to title", func(): title_requested.emit())
 	_wide("Save and quit", func(): quit_requested.emit(true))
@@ -117,6 +117,20 @@ func _last_saved() -> String:
 	if not SaveSystem.has_save():
 		return "not saved yet"
 	return SaveSlotsPanel.ago(int(FileAccess.get_modified_time(SaveSystem.save_path)))
+
+
+var know_road := false  ## the tick box: skip the guided opening (FirstMile)
+
+
+func _show_new() -> void:
+	_begin("New world")
+	know_road = false
+	var skip := CheckBox.new()
+	skip.text = "I know the road (no loan and no guide)"
+	skip.toggled.connect(func(on: bool): know_road = on)
+	_page.add_child(skip)
+	_wide("Start journey", _new_world).grab_focus()
+	_wide("Back", _show_main)
 
 
 ## A new world goes into the first empty slot; with every slot full, pick one to replace.

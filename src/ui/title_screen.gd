@@ -700,6 +700,9 @@ func _play_slot(n: int) -> void:
 	get_tree().change_scene_to_file(SCENE_MAIN)
 
 
+var _know_road := false  ## the tick box: skip the guided opening (FirstMile)
+
+
 ## A new world goes into the first empty slot; with every slot full, pick one to replace.
 func _new_world() -> void:
 	_coin()
@@ -714,6 +717,11 @@ func _new_world() -> void:
 	body.add_child(field)
 	var hint := UiKit.label("Use a number from 1 to 999999999.", 14, UiKit.MUTED)
 	body.add_child(hint)
+	var skip := CheckBox.new()
+	skip.text = "I know the road (no loan and no guide)"
+	skip.toggled.connect(func(on: bool): _know_road = on)
+	_know_road = false
+	body.add_child(skip)
 	var start := UiKit.button("Start journey", _choose_seed.bind(field, hint))
 	field.text_submitted.connect(func(_value): _choose_seed(field, hint))
 	body.add_child(start)
@@ -740,6 +748,10 @@ func _start_new(n: int) -> void:
 	SaveSystem.use_slot(n)
 	SaveSystem.delete_slot(n)
 	GameState.new_game(_world_seed)
+	if _know_road:
+		FirstMile.by_letter(int(Content.single("finch").letter_day))
+	else:
+		FirstMile.begin()
 	get_tree().change_scene_to_file(SCENE_MAIN)
 
 

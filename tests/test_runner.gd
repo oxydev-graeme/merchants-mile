@@ -2108,7 +2108,7 @@ func test_promises() -> void:
 	const Stories := preload("res://src/quests/stories.gd")
 	var migrated := SaveSystem._migrate({"version": 23, "game": {"contacts": {"a": {"count": 2, "helped": 1}}}})
 	var old: Dictionary = migrated.game.contacts.a
-	check(migrated.version == 24 and Bonds.status(old) == "offer" and old.helped == 1, "old contacts keep history")
+	check(migrated.version == SaveSystem.VERSION and Bonds.status(old) == "offer" and old.helped == 1, "old contacts keep history")
 	GameState.new_game(4242)
 	GameClock.set_time(8)
 	var tid: String = GameState.world.towns[0].id

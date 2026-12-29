@@ -2,6 +2,15 @@
 
 Update this at the end of every session: what changed, what's next, known issues.
 
+## v1.5.0 | The First Mile (2026-12-29)
+
+Step 1 of the vault plan `Copper Finch and the First Mile`, built with its recommended answers. New games open with Copper Finch's loan, a tip from live prices, a stranded cart, a return load and an introduction to The Salt Road. "I know the road" skips it. Save v25 adds `player.finch`. Code in `src/quests/first_mile.gd` and `src/entities/finch_layer.gd`, words and numbers in `data/finch.json`. See [release notes](releases/v1.5.0.md).
+
+- `tests/first_mile.tscn` checks 12 seeds, the whole path, the debt, the carter, saves and the real scene. Run it with `-- 1-100` for the full tip sweep or `-- scene` for everything except the tips.
+- On seeds 1 to 100, 81 start with a trade and 19 with a delivery. The buyer is 134 to 478 tiles away by road (median 354, about 90 seconds on foot). Expected profit runs from 24 to 363 gold (median 124).
+- Balance to watch: the median tip nearly covers the whole 150 gold loan in one trip, so the deadline rarely bites. Lower the tip's quantity or raise the loan in `data/finch.json` if testers never think about it.
+- Next: watch three to five new players before starting the rivalry (step 2, planned as v1.6). Regard, Finch's purse, the journal page and the story beats are not built.
+
 ## v1.1.0 | The Living Village (2026-12-19)
 
 Residents walk to work, visit the market and shelter from rain. Meet them inside town buildings, listen for price leads at tavern tables and inspect stock on display. The home and ten service interiors share continuous walking, diagonal input and click paths. Expeditions use the same controls. Save format remains 24.

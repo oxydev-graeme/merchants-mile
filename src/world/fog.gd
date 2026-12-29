@@ -93,6 +93,8 @@ static func town_known(town_id: String) -> bool:
 		return false
 	if GameState.player.get("village", {}).get("town", "") == town_id or Legacies.destination() == town_id:
 		return true
+	if FirstMile.active() and town_id in [str(FirstMile.goal().town), str(FirstMile.state().tip.get("to", ""))]:
+		return true
 	if GameState.visited.has(town_id) or GameState.known_prices.has(town_id) or is_explored_chunk(w.chunk_of_tile(t.tile)):
 		return true
 	if GameState.quests:

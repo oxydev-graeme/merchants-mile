@@ -62,6 +62,36 @@ func open(v: Villager) -> void:
 	get_tree().paused = true
 
 
+## Talk to someone who isn't a resident (FirstMile). A page is {"line", "buttons": [[text, Callable]],
+## ["icon"]}; each button's Callable returns the next page, or {} to close.
+func open_named(who: String, sprite: String, page: Dictionary) -> void:
+	villager = null
+	_face.texture = Visuals.sprite(sprite)
+	_who.text = who
+	visible = true
+	get_tree().paused = true
+	_page(page)
+
+
+func _page(page: Dictionary) -> void:
+	if page.is_empty():
+		close()
+		return
+	UiKit.clear(_buttons)
+	_line.text = page.line
+	if page.has("icon"):
+		var icon := TextureRect.new()
+		icon.texture = Visuals.item(page.icon)
+		icon.custom_minimum_size = Vector2(32, 32)
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_buttons.add_child(icon)
+	for pair in page.buttons:
+		var next: Callable = pair[1]
+		_buttons.add_child(UiKit.button(pair[0], func(): _page(next.call())))
+	_focus_first.call_deferred()
+
+
 func _still_id(v: Villager) -> String:
 	return v.sprite_id if v.sprite_id != "" else "villager_a"
 
@@ -88,6 +118,22 @@ func _say() -> void:
 		_line.text = Errands.reminder_text(q, tid, idx)
 		_promise_link(tid, idx)
 		_bye("Goodbye")
+		return
+	var carter := FirstMile.memory(tid, idx)
+	if carter != "":
+		FirstMile.cart().heard = true
+		_line.text = "\"%s\"" % carter
+		_buttons.add_child(UiKit.button("Other news", _say))
+		_bye("Goodbye")
+		return
+	if FirstMile.step() == "road":
+		_line.text = "\"%s\"" % FirstMile.say("intro")
+		_buttons.add_child(UiKit.button("Who is it?", func():
+			UiKit.clear(_buttons)
+			_line.text = "\"%s\"" % FirstMile.introduce()
+			_bye("Goodbye")))
+		_buttons.add_child(UiKit.button("Other news", _ordinary_talk))
+		_bye("Not now")
 		return
 	var memory := Legacies.memory(tid) if idx == 0 else ""
 	if memory != "":
@@ -272,8 +318,12 @@ func _friendship(msg: String="") -> void:
 	_buttons.add_child(UiKit.button("Back",_say))
 
 func _focus_first() -> void:
-	if visible and _buttons.get_child_count() > 0:
-		(_buttons.get_child(0) as Button).grab_focus()
+	if not visible:
+		return
+	for child in _buttons.get_children():
+		if child is Button:
+			child.grab_focus()
+			return
 
 
 func close() -> void:
